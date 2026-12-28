@@ -219,38 +219,28 @@ function* teamPartitions(ids, sideSize) {
   yield* pairings(ids);
 }
 
-export function* arrangements(pools, m) {
-  if (m.mixedVersus) {
-    const [a1, a2, b1, b2] = pools;
-    for (const permA of permutations(a2)) {
-      const teamsA = a1.map((id, i) => [id, permA[i]]);
-      for (const permB of permutations(b2)) {
-        const teamsB = b1.map((id, i) => [id, permB[i]]);
-        for (const permM of permutations(teamsB)) yield teamsA.map((team, i) => [team, permM[i]]);
-      }
-    }
-    return;
-  }
+// Teams from one side's pools: mixed pairs zips the two classes, other modes partition one pool.
+function* teamSets(pools, m) {
   if (m.mixed) {
     const [p1, p2] = pools;
-    for (const perm of permutations(p2)) {
-      const teams = p1.map((id, i) => [id, perm[i]]);
-      yield* pairings(teams);
-    }
-    return;
+    for (const perm of permutations(p2)) yield p1.map((id, i) => [id, perm[i]]);
+  } else {
+    yield* teamPartitions(pools[0], m.sideSize);
   }
+}
+
+export function* arrangements(pools, m) {
   if (m.versus) {
-    const [p1, p2] = pools;
-    for (const t1 of teamPartitions(p1, m.sideSize)) {
-      for (const t2 of teamPartitions(p2, m.sideSize)) {
-        for (const perm of permutations(t2)) {
-          yield t1.map((team, i) => [team, perm[i]]);
-        }
+    const a = m.mixed ? pools.slice(0, 2) : pools.slice(0, 1);
+    const b = m.mixed ? pools.slice(2) : pools.slice(1);
+    for (const t1 of teamSets(a, m)) {
+      for (const t2 of teamSets(b, m)) {
+        for (const perm of permutations(t2)) yield t1.map((team, i) => [team, perm[i]]);
       }
     }
     return;
   }
-  for (const teams of teamPartitions(pools[0], m.sideSize)) yield* pairings(teams);
+  for (const teams of teamSets(pools, m)) yield* pairings(teams);
 }
 
 function randomPairs(items, rng) {
@@ -265,26 +255,21 @@ function randomTeams(ids, sideSize, rng) {
   return randomPairs(ids, rng);
 }
 
-function randomArrangement(pools, m, rng) {
-  if (m.mixedVersus) {
-    const [a1, a2, b1, b2] = pools;
-    const pa = shuffle(a2.slice(), rng);
-    const teamsA = a1.map((id, i) => [id, pa[i]]);
-    const pb = shuffle(b2.slice(), rng);
-    const teamsB = shuffle(b1.map((id, i) => [id, pb[i]]), rng);
-    return teamsA.map((team, i) => [team, teamsB[i]]);
-  }
+function randomTeamSet(pools, m, rng) {
   if (m.mixed) {
     const s2 = shuffle(pools[1].slice(), rng);
-    const teams = pools[0].map((id, i) => [id, s2[i]]);
-    return randomPairs(teams, rng);
+    return pools[0].map((id, i) => [id, s2[i]]);
   }
-  if (m.versus) {
-    const t1 = randomTeams(pools[0], m.sideSize, rng);
-    const t2 = shuffle(randomTeams(pools[1], m.sideSize, rng), rng);
-    return t1.map((team, i) => [team, t2[i]]);
-  }
-  return randomPairs(randomTeams(pools[0], m.sideSize, rng), rng);
+  return randomTeams(pools[0], m.sideSize, rng);
+}
+
+function randomArrangement(pools, m, rng) {
+  if (!m.versus) return randomPairs(randomTeamSet(pools, m, rng), rng);
+  const a = m.mixed ? pools.slice(0, 2) : pools.slice(0, 1);
+  const b = m.mixed ? pools.slice(2) : pools.slice(1);
+  const t1 = randomTeamSet(a, m, rng);
+  const t2 = shuffle(randomTeamSet(b, m, rng), rng);
+  return t1.map((team, i) => [team, t2[i]]);
 }
 
 function tupleLess(a, b) {
