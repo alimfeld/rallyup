@@ -70,7 +70,7 @@ header { display: flex; align-items: center; justify-content: space-between; }
 }
 .chip.paused { opacity: .5; }
 .chip.paused > span:first-child { text-decoration: line-through; }
-.chip-glyph { font-size: .75rem; color: var(--muted); }
+.chip-glyph { width: 1.4em; text-align: center; font-size: .75rem; color: var(--muted); }
 .add-row { display: flex; gap: 8px; }
 .add-row input { flex: 1; }
 
