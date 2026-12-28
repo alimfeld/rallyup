@@ -318,4 +318,32 @@ const seeded = (seed = 1) => () => {
   assert.equal(repeats, 0, 'swiss mixed must avoid partner repeats before rank balance');
 }
 
+// 20. Bench rotation: previous bench gets priority to play; oldest last bench breaks ties
+{
+  const ps = players(10);
+  const rounds = [];
+  for (let i = 0; i < 5; i++) {
+    const bench = ['p' + (2 * i + 1), 'p' + (2 * i + 2)];
+    const playing = ids(10).filter(id => !bench.includes(id));
+    rounds.push({
+      matches: [
+        { a: [playing[0], playing[1]], b: [playing[2], playing[3]] },
+        { a: [playing[4], playing[5]], b: [playing[6], playing[7]] },
+      ],
+      bench,
+    });
+  }
+  const state = { format: 'americano', type: 'doubles', composition: 'open', courts: 2, players: ps, paused: [], rounds };
+  const r = generateRound(state, () => 0.42);
+  assert.ok(!r.bench.includes('p9') && !r.bench.includes('p10'), 'previous bench plays when slots allow');
+
+  const tieRounds = Array.from({ length: 5 }, (_, i) => ({
+    matches: [],
+    bench: ['p' + (2 * i + 1), 'p' + (2 * i + 2)],
+  }));
+  const tieState = { format: 'americano', type: 'doubles', composition: 'open', courts: 2, players: ps, paused: [], rounds: tieRounds };
+  const rt = generateRound(tieState, () => 0.42);
+  assert.deepEqual(rt.bench.slice().sort(), ['p1', 'p2'], 'oldest last bench breaks equal-cost ties');
+}
+
 console.log('all algo tests passed');

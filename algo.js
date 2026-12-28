@@ -132,27 +132,42 @@ function choose(n, k) {
   return Math.round(r);
 }
 
-function fairInfo(pool, k, counts) {
+// fair = { counts, preferPlay, lastBench }; preferPlay gets priority to play on a games-count tie.
+function fairInfo(pool, k, fair) {
   if (k <= 0) return { mandatory: [], tied: [], need: 0 };
   if (k >= pool.length) return { mandatory: pool.slice(), tied: [], need: 0 };
+  const { counts, preferPlay } = fair;
   const cutoff = pool.map(p => counts.get(p.id) || 0).sort((a, b) => a - b)[k - 1];
   const mandatory = pool.filter(p => (counts.get(p.id) || 0) < cutoff);
-  const tied = pool.filter(p => (counts.get(p.id) || 0) === cutoff);
-  return { mandatory, tied, need: k - mandatory.length };
+  let tied = pool.filter(p => (counts.get(p.id) || 0) === cutoff);
+  let need = k - mandatory.length;
+  if (need === tied.length) return { mandatory: mandatory.concat(tied), tied: [], need: 0 };
+  if (preferPlay && preferPlay.size) {
+    const preferred = tied.filter(p => preferPlay.has(p.id));
+    if (preferred.length >= need) {
+      tied = preferred;
+    } else if (preferred.length) {
+      mandatory.push(...preferred);
+      tied = tied.filter(p => !preferPlay.has(p.id));
+      need -= preferred.length;
+    }
+  }
+  if (need === tied.length) return { mandatory: mandatory.concat(tied), tied: [], need: 0 };
+  return { mandatory, tied, need };
 }
 
-function fairCount(pool, k, counts) {
-  const { tied, need } = fairInfo(pool, k, counts);
+function fairCount(pool, k, fair) {
+  const { tied, need } = fairInfo(pool, k, fair);
   return choose(tied.length, need);
 }
 
-function* fairSelections(pool, k, counts) {
-  const { mandatory, tied, need } = fairInfo(pool, k, counts);
+function* fairSelections(pool, k, fair) {
+  const { mandatory, tied, need } = fairInfo(pool, k, fair);
   for (const pick of combinations(tied, need)) yield mandatory.concat(pick);
 }
 
-function fairRandom(pool, k, counts, rng) {
-  const { mandatory, tied, need } = fairInfo(pool, k, counts);
+function fairRandom(pool, k, fair, rng) {
+  const { mandatory, tied, need } = fairInfo(pool, k, fair);
   return mandatory.concat(shuffle(tied.slice(), rng).slice(0, need));
 }
 
@@ -238,6 +253,13 @@ function tupleLess(a, b) {
   return false;
 }
 
+// Lower is better: prefer benching players whose last bench was furthest in the past.
+function benchScore(bench, lastBench) {
+  let score = 0;
+  for (const id of bench) score += lastBench.get(id) || 0;
+  return score;
+}
+
 function arrangeCost(matches, h, ranks, swiss) {
   let partner = 0, opp = 0, gap = 0;
   for (const [a, b] of matches) {
@@ -262,19 +284,20 @@ function ranksFor(ids, order) {
   return ranks;
 }
 
-function optimizeOpen({ pool, nCourts, m, counts, h, order, format, rng }) {
+function optimizeOpen({ pool, nCourts, m, fair, h, order, format, rng }) {
   const take = nCourts * m.perMatch;
   const swiss = format === 'swiss';
   let best = null, bestCost = null, bestBench = null;
   const choose = (matches, bench, ranks) => {
     const cost = arrangeCost(matches, h, ranks, swiss);
+    cost.push(benchScore(bench, fair.lastBench));
     if (!bestCost || tupleLess(cost, bestCost)) {
       bestCost = cost; best = matches; bestBench = bench;
     }
   };
-  const exactCount = fairCount(pool, take, counts) * arrangementCount(m, nCourts);
+  const exactCount = fairCount(pool, take, fair) * arrangementCount(m, nCourts);
   if (exactCount <= EXACT_LIMIT) {
-    for (const selected of fairSelections(pool, take, counts)) {
+    for (const selected of fairSelections(pool, take, fair)) {
       const ids = selected.map(p => p.id);
       const set = new Set(ids);
       const bench = pool.filter(p => !set.has(p.id)).map(p => p.id);
@@ -283,7 +306,7 @@ function optimizeOpen({ pool, nCourts, m, counts, h, order, format, rng }) {
     }
   } else {
     for (let i = 0; i < SAMPLE_TRIALS; i++) {
-      const selected = fairRandom(pool, take, counts, rng);
+      const selected = fairRandom(pool, take, fair, rng);
       const ids = selected.map(p => p.id);
       const set = new Set(ids);
       const bench = pool.filter(p => !set.has(p.id)).map(p => p.id);
@@ -295,23 +318,24 @@ function optimizeOpen({ pool, nCourts, m, counts, h, order, format, rng }) {
   return { matches: best.map(([a, b]) => ({ a, b })), bench: bestBench };
 }
 
-function optimizeGrouped({ g1, g2, nCourts, m, counts, h, order, format, rng }) {
+function optimizeGrouped({ g1, g2, nCourts, m, fair, h, order, format, rng }) {
   const take = nCourts * m.sideSize;
   const swiss = format === 'swiss';
   let best = null, bestCost = null, bestBench = null;
   const choose = (matches, bench, ranks) => {
     const cost = arrangeCost(matches, h, ranks, swiss);
+    cost.push(benchScore(bench, fair.lastBench));
     if (!bestCost || tupleLess(cost, bestCost)) {
       bestCost = cost; best = matches; bestBench = bench;
     }
   };
-  const exactCount = fairCount(g1, take, counts) * fairCount(g2, take, counts) * arrangementCount(m, nCourts);
+  const exactCount = fairCount(g1, take, fair) * fairCount(g2, take, fair) * arrangementCount(m, nCourts);
   if (exactCount <= EXACT_LIMIT) {
-    for (const sel1 of fairSelections(g1, take, counts)) {
+    for (const sel1 of fairSelections(g1, take, fair)) {
       const ids1 = sel1.map(p => p.id);
       const set1 = new Set(ids1);
       const bench1 = g1.filter(p => !set1.has(p.id)).map(p => p.id);
-      for (const sel2 of fairSelections(g2, take, counts)) {
+      for (const sel2 of fairSelections(g2, take, fair)) {
         const ids2 = sel2.map(p => p.id);
         const set2 = new Set(ids2);
         const bench = [...bench1, ...g2.filter(p => !set2.has(p.id)).map(p => p.id)];
@@ -321,8 +345,8 @@ function optimizeGrouped({ g1, g2, nCourts, m, counts, h, order, format, rng }) 
     }
   } else {
     for (let i = 0; i < SAMPLE_TRIALS; i++) {
-      const sel1 = fairRandom(g1, take, counts, rng);
-      const sel2 = fairRandom(g2, take, counts, rng);
+      const sel1 = fairRandom(g1, take, fair, rng);
+      const sel2 = fairRandom(g2, take, fair, rng);
       const ids1 = sel1.map(p => p.id);
       const ids2 = sel2.map(p => p.id);
       const set1 = new Set(ids1), set2 = new Set(ids2);
@@ -389,7 +413,16 @@ export function generateRound(state, rng = Math.random) {
     for (const id of mt.a) counts.set(id, (counts.get(id) || 0) + 1);
     for (const id of mt.b) counts.set(id, (counts.get(id) || 0) + 1);
   }
-  const byPlayed = list => shuffle(list.slice(), rng).sort((x, y) => (counts.get(x.id) || 0) - (counts.get(y.id) || 0));
+  const lastBench = new Map();
+  rounds.forEach((r, i) => {
+    for (const id of r.bench || []) lastBench.set(id, i + 1);
+  });
+  const preferPlay = new Set(rounds.length ? (rounds[rounds.length - 1].bench || []) : []);
+  const fair = { counts, preferPlay, lastBench };
+  const byPlayed = list => shuffle(list.slice(), rng).sort((x, y) =>
+    (counts.get(x.id) || 0) - (counts.get(y.id) || 0) ||
+    (preferPlay.has(y.id) ? 1 : 0) - (preferPlay.has(x.id) ? 1 : 0) ||
+    (lastBench.get(y.id) || 0) - (lastBench.get(x.id) || 0));
 
   if (format === 'mexicano') {
     if (m.mixed || m.versus) {
@@ -425,9 +458,9 @@ export function generateRound(state, rng = Math.random) {
     const g2 = pool.filter(p => p.group === 2);
     const nCourts = Math.min(courts, Math.floor(g1.length / m.sideSize), Math.floor(g2.length / m.sideSize));
     if (nCourts < 1) return null;
-    return optimizeGrouped({ g1, g2, nCourts, m, counts, h, order, format, rng });
+    return optimizeGrouped({ g1, g2, nCourts, m, fair, h, order, format, rng });
   }
   const nCourts = Math.min(courts, Math.floor(pool.length / m.perMatch));
   if (nCourts < 1) return null;
-  return optimizeOpen({ pool, nCourts, m, counts, h, order, format, rng });
+  return optimizeOpen({ pool, nCourts, m, fair, h, order, format, rng });
 }
