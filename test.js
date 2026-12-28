@@ -658,3 +658,21 @@ test('Saved verses state keeps extra groups and their players intact', () => {
   assert.equal(p.groupNames.length, 3);
   assert.equal(p.players.filter(x => x.group === 3).length, 2);
 });
+
+test('parseState rejects corrupt scores and unsafe ids', () => {
+  const raw = JSON.stringify({
+    format: 'americano', teams: 'rotating', groups: 'open', courts: 2,
+    players: [
+      { id: 'p1', name: 'Ann' }, { id: 'p2', name: 'Bob' },
+      { id: 'bad" onclick="x', name: 'Eve' },
+    ],
+    paused: [], rounds: [
+      { matches: [{ a: ['p1', 'p2'], b: ['p1', 'p2'], sa: 'abc', sb: 3 }], bench: [] },
+      { matches: [{ a: ['p1', 'p2'], b: ['p1', 'p2'], sa: 5, sb: 3 }], bench: [] },
+    ],
+  });
+  const s = parseState(raw);
+  assert.deepEqual(s.players.map(p => p.id), ['p1', 'p2']);
+  assert.equal(s.rounds.length, 1, 'only the round with numeric scores is kept');
+  assert.equal(s.rounds[0].matches[0].sa, 5);
+});

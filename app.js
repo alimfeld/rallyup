@@ -51,7 +51,7 @@ export function parseState(raw) {
       typeof names[i] === 'string' && names[i].trim() ? names[i] : defaultGroupName(s.groups, i));
     const rawPlayers = Array.isArray(saved.players) ? saved.players : [];
     s.players = rawPlayers
-      .filter(p => p && typeof p.id === 'string' && typeof p.name === 'string')
+      .filter(p => p && typeof p.id === 'string' && /^[\w-]+$/.test(p.id) && typeof p.name === 'string')
       .map(p => {
         const out = { id: p.id, name: p.name };
         if (s.groups !== 'open') {
@@ -66,8 +66,9 @@ export function parseState(raw) {
       });
     const ids = new Set(s.players.map(p => p.id));
     s.paused = Array.isArray(saved.paused) ? saved.paused.filter(id => ids.has(id)) : [];
+    const validScore = v => v === null || v === undefined || v === '' || (typeof v !== 'boolean' && Number.isFinite(Number(v)));
     const validMatch = m => m && Array.isArray(m.a) && Array.isArray(m.b) &&
-      [...m.a, ...m.b].every(id => ids.has(id));
+      validScore(m.sa) && validScore(m.sb) && [...m.a, ...m.b].every(id => ids.has(id));
     const validRound = r => r && Array.isArray(r.matches) && Array.isArray(r.bench) &&
       r.matches.every(validMatch) && r.bench.every(id => ids.has(id));
     s.rounds = Array.isArray(saved.rounds) ? saved.rounds.filter(validRound) : [];
@@ -143,7 +144,7 @@ function chipHTML(p) {
   const played = participated(p.id);
   const label = played ? `${paused ? 'Resume' : 'Pause'} ${esc(p.name)}` : `Remove ${esc(p.name)}`;
   const glyph = played ? (paused ? '▶' : '❚❚') : '✕';
-  return `<button class="chip ${paused ? 'paused' : ''}" data-action="${played ? 'toggle-pause' : 'remove-player'}" data-id="${p.id}" aria-label="${label}"><span>${esc(p.name)}</span><span class="chip-glyph" aria-hidden="true">${glyph}</span></button>`;
+  return `<button class="chip ${paused ? 'paused' : ''}" data-action="${played ? 'toggle-pause' : 'remove-player'}" data-id="${esc(p.id)}" aria-label="${label}"><span>${esc(p.name)}</span><span class="chip-glyph" aria-hidden="true">${glyph}</span></button>`;
 }
 
 function classColHTML(group, cls) {
