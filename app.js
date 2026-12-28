@@ -75,33 +75,27 @@ let standView = 'overall';
 
 // --- mode screen ---
 function modeHTML() {
-  const btn = (action, id, label, desc, on, disabled = false) => `
-    <button class="mode-card ${on ? 'on' : ''}" data-action="${action}" data-id="${id}" ${disabled ? 'disabled' : ''}>
+  const card = (name, id, label, desc, on, disabled = false) => `
+    <label class="mode-card">
+      <input type="radio" name="${name}" value="${id}" ${on ? 'checked' : ''} ${disabled ? 'disabled' : ''}>
       <strong>${label}</strong><span>${desc}</span>
-    </button>`;
+    </label>`;
+  const fieldset = (legend, name, entries, current, disabled = () => false) => `
+  <fieldset class="block">
+    <legend>${legend}</legend>
+    <div class="mode-grid">
+      ${Object.entries(entries).map(([id, o]) => card(name, id, o.name, o.desc, current === id, disabled(id))).join('')}
+    </div>
+  </fieldset>`;
   return `
   <header><h1>RallyUp</h1></header>
-  <section class="block">
-    <h2>Format</h2>
-    <div class="mode-grid">
-      ${Object.entries(FORMATS).map(([id, f]) => btn('pick-format', id, f.name, f.desc, state.format === id)).join('')}
-    </div>
-  </section>
-  <section class="block">
-    <h2>Teams</h2>
-    <div class="mode-grid">
-      ${Object.entries(TEAMS).map(([id, t]) => btn('pick-teams', id, t.name, t.desc, state.type === id)).join('')}
-    </div>
-  </section>
-  <section class="block">
-    <h2>Grouping</h2>
-    <div class="mode-grid">
-      ${Object.entries(COMPOSITIONS)
-        .map(([id, t]) => btn('pick-comp', id, t.name, t.desc, state.composition === id, id === 'mixed' && state.type !== 'doubles')).join('')}
-    </div>
-  </section>
+  <form id="modes" class="modes">
+    ${fieldset('Format', 'format', FORMATS, state.format)}
+    ${fieldset('Teams', 'type', TEAMS, state.type)}
+    ${fieldset('Grouping', 'composition', COMPOSITIONS, state.composition, id => id === 'mixed' && state.type !== 'doubles')}
+  </form>
   <footer class="bar"><div class="inner">
-    <button class="primary" data-action="enter">Continue</button>
+    <button class="primary" type="submit" form="modes">Continue</button>
   </div></footer>`;
 }
 
@@ -137,9 +131,7 @@ function groupBlockHTML(group) {
 
 function playersPanelHTML() {
   return `
-  <div class="controls">
-    <label>Courts <input id="courts" type="number" min="1" max="10" inputmode="numeric" value="${state.courts}"></label>
-  </div>
+  <label>Courts <input id="courts" type="number" min="1" max="10" inputmode="numeric" value="${state.courts}"></label>
   ${usesGroups() ? groupIds().map(groupBlockHTML).join('') : groupBlockHTML(0)}
   ${started() ? '<p class="note">Tap ❚❚ to pause from next round; new players join from next round. Scores already entered are kept.</p>' : ''}`;
 }
@@ -211,10 +203,11 @@ function standingsList() {
 function standingsBodyHTML() {
   const note = `<p class="note">Ranked by win %, then point difference (+/−).</p>`;
   if (!usesGroups()) return standingsTableHTML(state.players, 'standing-rows') + note;
-  const seg = ['overall', ...groupIds().map(String), 'totals'].map(f => {
+  const options = ['overall', ...groupIds().map(String), 'totals'].map(f => {
     const label = f === 'overall' ? 'Overall' : f === 'totals' ? 'Totals' : esc(state.groupNames[Number(f) - 1]);
-    return `<button class="seg-btn ${standView === f ? 'on' : ''}" data-action="stand-view" data-f="${f}">${label}</button>`;
+    return `<option value="${f}" ${standView === f ? 'selected' : ''}>${label}</option>`;
   }).join('');
+  const view = `<label>View <select id="stand-view">${options}</select></label>`;
   let body;
   if (standView === 'totals') {
     const rows = groupTotals()
@@ -227,7 +220,7 @@ function standingsBodyHTML() {
   } else {
     body = standingsTableHTML(standingsList(), 'standing-rows');
   }
-  return `<div class="seg">${seg}</div>${body}${note}`;
+  return `${view}${body}${note}`;
 }
 
 function playersSummary() {
@@ -260,14 +253,13 @@ function standingsSummary() {
 function accHTML(panel, title, summary, body, hidden = false) {
   const open = openPanel === panel && !hidden;
   return `
-  <section class="acc ${open ? 'open' : ''} ${hidden ? 'hidden' : ''}" data-acc="${panel}">
-    <button class="acc-head" data-action="toggle-panel" data-panel="${panel}">
+  <details class="acc" data-acc="${panel}" name="panels" ${open ? 'open' : ''} ${hidden ? 'hidden' : ''}>
+    <summary class="acc-head">
       <span class="acc-title">${title}</span>
       <span class="acc-sum" data-sum="${panel}">${summary}</span>
-      <span class="acc-arrow">${open ? '▾' : '▸'}</span>
-    </button>
-    ${open ? `<div class="acc-body">${body}</div>` : ''}
-  </section>`;
+    </summary>
+    <div class="acc-body">${body}</div>
+  </details>`;
 }
 
 function modeLabel() {
@@ -339,7 +331,7 @@ function refreshDerived(ri) {
   const sSum = document.querySelector('[data-sum="standings"]');
   if (sSum) sSum.textContent = standingsSummary();
   const sAcc = document.querySelector('[data-acc="standings"]');
-  if (sAcc) sAcc.classList.toggle('hidden', !standingsHasScores());
+  if (sAcc) sAcc.hidden = !standingsHasScores();
   if (ri !== undefined) {
     const rSum = document.querySelector(`[data-sum="round:${ri}"]`);
     if (rSum) rSum.textContent = roundSummary(ri);
@@ -355,15 +347,7 @@ document.addEventListener('click', e => {
   const t = e.target.closest('[data-action]');
   if (!t) return;
   const { action } = t.dataset;
-  if (action === 'pick-format') { state.format = t.dataset.id; save(); render(); }
-  else if (action === 'pick-teams') {
-    state.type = t.dataset.id;
-    if (state.type === 'fixed' && state.composition === 'mixed') state.composition = 'open';
-    save(); render();
-  }
-  else if (action === 'pick-comp') { state.composition = t.dataset.id; save(); render(); }
-  else if (action === 'enter') { state.entered = true; openPanel = 'players'; save(); render(); }
-  else if (action === 'next') nextRound();
+  if (action === 'next') nextRound();
   else if (action === 'delete-round') {
     if (!state.rounds.length) return;
     if (!confirm(`Delete round ${state.rounds.length} and its scores?`)) return;
@@ -371,12 +355,6 @@ document.addEventListener('click', e => {
     openPanel = started() ? 'round:' + (state.rounds.length - 1) : 'players';
     save(); render();
   }
-  else if (action === 'toggle-panel') {
-    const p = t.dataset.panel;
-    openPanel = openPanel === p ? null : p;
-    render();
-  }
-  else if (action === 'stand-view') { standView = t.dataset.f; render(); }
   else if (action === 'reset') {
     if (confirm('End this tournament and start over?')) {
       state = emptyState();
@@ -397,16 +375,37 @@ document.addEventListener('click', e => {
 });
 
 document.addEventListener('submit', e => {
-  const form = e.target.closest('.add-row');
-  if (!form) return;
   e.preventDefault();
-  const group = Number(form.dataset.group) || 0;
-  addPlayer(form.querySelector('input').value, group);
+  const form = e.target;
+  if (form.id === 'modes') {
+    state.entered = true;
+    openPanel = 'players';
+    save(); render();
+  } else if (form.matches('.add-row')) {
+    addPlayer(form.querySelector('input').value, Number(form.dataset.group) || 0);
+  }
 });
+
+document.addEventListener('toggle', e => {
+  const d = e.target;
+  if (!d.isConnected || !d.matches || !d.matches('details.acc')) return;
+  if (d.open) openPanel = d.dataset.acc;
+  else if (openPanel === d.dataset.acc) openPanel = null;
+}, true);
 
 document.addEventListener('change', e => {
   const t = e.target;
-  if (t.id === 'courts') {
+  if (t.matches('input[type=radio]')) {
+    if (t.name === 'format') state.format = t.value;
+    else if (t.name === 'type') {
+      state.type = t.value;
+      if (state.type === 'fixed' && state.composition === 'mixed') state.composition = 'open';
+    } else if (t.name === 'composition') state.composition = t.value;
+    save(); render();
+  } else if (t.id === 'stand-view') {
+    standView = t.value;
+    render();
+  } else if (t.id === 'courts') {
     state.courts = Math.min(10, Math.max(1, Number(t.value) || 1));
     t.value = state.courts;
     save();
