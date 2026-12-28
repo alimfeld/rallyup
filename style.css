@@ -63,20 +63,14 @@ header { display: flex; align-items: center; justify-content: space-between; }
   align-items: center;
   gap: 4px;
   background: #e8edea;
+  border: 0;
   border-radius: 999px;
-  padding: 3px 4px 3px 10px;
+  padding: 3px 10px;
   font-size: .88rem;
 }
-.chip.paused { opacity: .5; text-decoration: line-through; }
-.chip-btn {
-  border: none;
-  background: transparent;
-  padding: 2px 6px;
-  font-size: .75rem;
-  line-height: 1.4;
-  color: var(--muted);
-  border-radius: 999px;
-}
+.chip.paused { opacity: .5; }
+.chip.paused > span:first-child { text-decoration: line-through; }
+.chip-glyph { font-size: .75rem; color: var(--muted); }
 .add-row { display: flex; gap: 8px; }
 .add-row input { flex: 1; }
 
@@ -101,7 +95,6 @@ header { display: flex; align-items: center; justify-content: space-between; }
   padding: 5px 4px;
 }
 .bench { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: .85rem; color: var(--muted); margin-top: 10px; }
-.bench .chip { padding: 3px 10px; }
 .round-actions { display: flex; justify-content: flex-end; }
 
 table { width: 100%; border-collapse: collapse; font-size: .95rem; }
@@ -184,6 +177,5 @@ header .actions button.ghost { padding: 6px 4px; }
 /* touch targets: 44px minimum on touch devices */
 @media (pointer: coarse) {
   button, input, select { min-height: 44px; }
-  .chip-btn { min-height: 0; padding: 14px 15px; margin: -12px -9px -12px 0; }
 }
 

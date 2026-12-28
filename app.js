@@ -122,10 +122,10 @@ function participated(id) {
 }
 function chipHTML(p) {
   const paused = state.paused.includes(p.id);
-  const btn = participated(p.id)
-    ? `<button class="chip-btn" data-action="toggle-pause" data-id="${p.id}" aria-label="${paused ? 'Resume' : 'Pause'} ${esc(p.name)}">${paused ? '▶' : '❚❚'}</button>`
-    : `<button class="chip-btn" data-action="remove-player" data-id="${p.id}" aria-label="Remove ${esc(p.name)}">✕</button>`;
-  return `<span class="chip ${paused ? 'paused' : ''}"><span>${esc(p.name)}</span>${btn}</span>`;
+  const played = participated(p.id);
+  const label = played ? `${paused ? 'Resume' : 'Pause'} ${esc(p.name)}` : `Remove ${esc(p.name)}`;
+  const glyph = played ? (paused ? '▶' : '❚❚') : '✕';
+  return `<button class="chip ${paused ? 'paused' : ''}" data-action="${played ? 'toggle-pause' : 'remove-player'}" data-id="${p.id}" aria-label="${label}"><span>${esc(p.name)}</span><span class="chip-glyph" aria-hidden="true">${glyph}</span></button>`;
 }
 
 function groupBlockHTML(group) {
