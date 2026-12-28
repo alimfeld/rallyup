@@ -3,7 +3,7 @@ import { generateRound, canGenerate, computeStandings, isMatchDone } from './alg
 const KEY = 'rallyup-v2';
 const FORMATS = {
   americano: { name: 'Americano', desc: 'Avoids repeats' },
-  mexicano: { name: 'Mexicano', desc: 'Ranked pairings' },
+  mexicano: { name: 'Mexicano', desc: 'Ranked pairings', needsScores: true },
 };
 const TEAMS = {
   doubles: { name: 'Doubles', desc: 'Rotating partners' },
@@ -55,9 +55,15 @@ const currentRound = () => state.rounds[state.rounds.length - 1];
 
 const canStartRound = () => canGenerate(state);
 
+const roundComplete = r => r.matches.every(isMatchDone);
+const missingScores = () => FORMATS[state.format].needsScores && started() && !roundComplete(currentRound());
+
 function footerState() {
   if (!started()) {
     return canStartRound() ? { label: 'Start tournament', disabled: false } : { label: 'Need more players', disabled: true };
+  }
+  if (missingScores()) {
+    return { label: `Enter all scores (${roundSummary(state.rounds.length - 1)}) to continue`, disabled: true };
   }
   return canStartRound() ? { label: 'Next round', disabled: false } : { label: 'Need more active players', disabled: true };
 }
@@ -282,7 +288,7 @@ function tournamentHTML() {
   return `
   <header>
     <div class="title"><h1>RallyUp</h1><span class="sub">${FORMATS[state.format].name} · ${modeLabel()}</span></div>
-    <div class="actions"><button class="ghost" data-action="reset">End</button></div>
+    <div class="actions">${started() ? '<button class="ghost" data-action="delete-round">Delete round</button>' : ''}<button class="ghost" data-action="reset">End</button></div>
   </header>
   <div class="accordions">${panels.join('')}</div>
   <footer class="bar"><div class="inner">
@@ -297,8 +303,7 @@ function render() {
 
 // --- actions ---
 function nextRound() {
-  if (started() && state.format === 'mexicano' && !currentRound().matches.every(isMatchDone) &&
-      !confirm('Some scores are missing. Unplayed matches will be ignored in standings. Continue?')) return;
+  if (missingScores()) return;
   const round = generateRound(state);
   if (!round) {
     alert(started()
@@ -357,6 +362,13 @@ document.addEventListener('click', e => {
   else if (action === 'pick-comp') { state.composition = t.dataset.id; save(); render(); }
   else if (action === 'enter') { state.entered = true; openPanel = 'players'; save(); render(); }
   else if (action === 'next') nextRound();
+  else if (action === 'delete-round') {
+    if (!state.rounds.length) return;
+    if (!confirm(`Delete round ${state.rounds.length} and its scores?`)) return;
+    state.rounds.pop();
+    openPanel = started() ? 'round:' + (state.rounds.length - 1) : 'players';
+    save(); render();
+  }
   else if (action === 'toggle-panel') {
     const p = t.dataset.panel;
     openPanel = openPanel === p ? null : p;
