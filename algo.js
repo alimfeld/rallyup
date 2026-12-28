@@ -94,99 +94,248 @@ function shuffle(arr, rng) {
   return arr;
 }
 
-// shortcut: randomized greedy search, 200 trials. Good for small groups; upgrade to exact solver if groups > 16 participants.
-const TRIALS = 200;
+// shortcut: exact enumeration capped at 300k full-round candidates; larger groups use 1000 random full-round samples.
+const EXACT_LIMIT = 300000;
+const SAMPLE_TRIALS = 1000;
 
-function greedyPairs(units, costFn, rng) {
-  const pool = shuffle(units.slice(), rng);
-  const pairs = [];
-  let cost = 0;
-  while (pool.length) {
-    const a = pool.shift();
-    let bi = 0, bc = Infinity;
-    for (let i = 0; i < pool.length; i++) {
-      const c = costFn(a, pool[i]);
-      if (c < bc) { bc = c; bi = i; }
-    }
-    cost += bc;
-    pairs.push([a, pool.splice(bi, 1)[0]]);
+function* pairings(list) {
+  if (!list.length) { yield []; return; }
+  const [first, ...rest] = list;
+  for (let i = 0; i < rest.length; i++) {
+    const next = rest[i];
+    const rem = rest.slice(0, i).concat(rest.slice(i + 1));
+    for (const p of pairings(rem)) yield [[first, next], ...p];
   }
-  return { pairs, cost };
 }
 
-function greedyCross(g1, g2, costFn, rng) {
-  const a = shuffle(g1.slice(), rng);
-  const remaining = shuffle(g2.slice(), rng);
-  const pairs = [];
-  let cost = 0;
-  for (const x of a) {
-    let bi = 0, bc = Infinity;
-    for (let i = 0; i < remaining.length; i++) {
-      const c = costFn(x, remaining[i]);
-      if (c < bc) { bc = c; bi = i; }
-    }
-    cost += bc;
-    pairs.push([x, remaining.splice(bi, 1)[0]]);
+function* permutations(list) {
+  if (!list.length) { yield []; return; }
+  for (let i = 0; i < list.length; i++) {
+    const rest = list.slice(0, i).concat(list.slice(i + 1));
+    for (const p of permutations(rest)) yield [list[i], ...p];
   }
-  return { pairs, cost };
 }
 
-function optimalPairing(units, costFn, rng) {
-  let best = null, bestCost = Infinity;
-  for (let iter = 0; iter < TRIALS; iter++) {
-    const { pairs, cost } = greedyPairs(units, costFn, rng);
-    if (cost < bestCost) { bestCost = cost; best = pairs; }
+function* combinations(arr, k, start = 0, out = []) {
+  if (out.length === k) { yield out.slice(); return; }
+  for (let i = start; i <= arr.length - (k - out.length); i++) {
+    out.push(arr[i]);
+    yield* combinations(arr, k, i + 1, out);
+    out.pop();
   }
-  return best;
 }
 
-function teamOppCost(h, t1, t2) {
-  let c = 0;
-  for (const x of t1) for (const y of t2) c += h.opp(x, y);
-  return c;
+function choose(n, k) {
+  k = Math.min(k, n - k);
+  let r = 1;
+  for (let i = 1; i <= k; i++) r = r * (n - k + i) / i;
+  return Math.round(r);
 }
 
-// Rotating-partner doubles: pair players, then pair teams into courts.
-function americanDoubles(playing, rounds, rng) {
-  const h = pairHistory(rounds);
-  const teams = optimalPairing(playing, (a, b) => h.partner(a, b) * 2, rng);
-  return optimalPairing(teams, (t1, t2) => teamOppCost(h, t1, t2), rng)
-    .map(([a, b]) => ({ a, b }));
+function fairInfo(pool, k, counts) {
+  if (k <= 0) return { mandatory: [], tied: [], need: 0 };
+  if (k >= pool.length) return { mandatory: pool.slice(), tied: [], need: 0 };
+  const cutoff = pool.map(p => counts.get(p.id) || 0).sort((a, b) => a - b)[k - 1];
+  const mandatory = pool.filter(p => (counts.get(p.id) || 0) < cutoff);
+  const tied = pool.filter(p => (counts.get(p.id) || 0) === cutoff);
+  return { mandatory, tied, need: k - mandatory.length };
 }
 
-// Mixed doubles: teams are one player from each group, opponents cross the net.
-function americanMixed(g1, g2, rounds, rng) {
-  const h = pairHistory(rounds);
-  const partnerCost = (x, y) => h.partner(x, y) * 2;
-  const oppCost = (t1, t2) => teamOppCost(h, t1, t2);
-  let best = null, bestCost = Infinity;
-  for (let iter = 0; iter < TRIALS; iter++) {
-    const { pairs: teams, cost: c1 } = greedyCross(g1, g2, partnerCost, rng);
-    const { pairs, cost: c2 } = greedyPairs(teams, oppCost, rng);
-    if (c1 + c2 < bestCost) { bestCost = c1 + c2; best = pairs.map(([a, b]) => ({ a, b })); }
+function fairCount(pool, k, counts) {
+  const { tied, need } = fairInfo(pool, k, counts);
+  return choose(tied.length, need);
+}
+
+function* fairSelections(pool, k, counts) {
+  const { mandatory, tied, need } = fairInfo(pool, k, counts);
+  for (const pick of combinations(tied, need)) yield mandatory.concat(pick);
+}
+
+function fairRandom(pool, k, counts, rng) {
+  const { mandatory, tied, need } = fairInfo(pool, k, counts);
+  return mandatory.concat(shuffle(tied.slice(), rng).slice(0, need));
+}
+
+function factorial(n) {
+  let r = 1;
+  for (let i = 2; i <= n; i++) r *= i;
+  return r;
+}
+
+function pairingCount(n) {
+  let r = 1;
+  for (let x = n - 1; x > 1; x -= 2) r *= x;
+  return r;
+}
+
+function arrangementCount(m, courts) {
+  if (m.mixed) return factorial(2 * courts) * pairingCount(2 * courts);
+  if (m.versus) {
+    if (m.sideSize === 1) return factorial(courts);
+    return pairingCount(2 * courts) ** 2 * factorial(courts);
   }
-  return best;
+  if (m.shape === 'fixed') return pairingCount(2 * courts);
+  return pairingCount(4 * courts) * pairingCount(2 * courts);
 }
 
-// Versus: two groups play against each other. sideSize 1 = fixed sides, 2 = rotating doubles within each group.
-function americanVersus(g1, g2, rounds, rng, sideSize) {
-  const h = pairHistory(rounds);
-  let teams1, teams2;
-  if (sideSize === 1) {
-    teams1 = g1.map(x => [x]);
-    teams2 = g2.map(x => [x]);
+function* openArrangements(ids, m) {
+  if (m.shape === 'fixed') {
+    yield* pairings(ids.map(id => [id]));
   } else {
-    const partnerCost = (a, b) => h.partner(a, b) * 2;
-    teams1 = optimalPairing(g1, partnerCost, rng);
-    teams2 = optimalPairing(g2, partnerCost, rng);
+    for (const teams of pairings(ids)) yield* pairings(teams);
   }
-  const oppCost = (t1, t2) => teamOppCost(h, t1, t2);
-  let best = null, bestCost = Infinity;
-  for (let iter = 0; iter < TRIALS; iter++) {
-    const { pairs, cost } = greedyCross(teams1, teams2, oppCost, rng);
-    if (cost < bestCost) { bestCost = cost; best = pairs.map(([a, b]) => ({ a, b })); }
+}
+
+function* groupedArrangements(s1, s2, m) {
+  if (m.mixed) {
+    for (const perm of permutations(s2)) {
+      const teams = s1.map((id, i) => [id, perm[i]]);
+      yield* pairings(teams);
+    }
+  } else if (m.sideSize === 1) {
+    for (const perm of permutations(s2)) {
+      yield s1.map((id, i) => [[id], [perm[i]]]);
+    }
+  } else {
+    for (const t1 of pairings(s1)) {
+      for (const t2 of pairings(s2)) {
+        for (const perm of permutations(t2)) {
+          yield t1.map((team, i) => [team, perm[i]]);
+        }
+      }
+    }
   }
-  return best;
+}
+
+function randomPairs(items, rng) {
+  const a = shuffle(items.slice(), rng);
+  const pairs = [];
+  for (let i = 0; i < a.length; i += 2) pairs.push([a[i], a[i + 1]]);
+  return pairs;
+}
+
+function randomArrangement(sel1, sel2, m, rng) {
+  if (m.mixed) {
+    const s2 = shuffle(sel2.slice(), rng);
+    const teams = sel1.map((id, i) => [id, s2[i]]);
+    return randomPairs(teams, rng);
+  }
+  if (m.versus) {
+    if (m.sideSize === 1) {
+      const s2 = shuffle(sel2.slice(), rng);
+      return sel1.map((id, i) => [[id], [s2[i]]]);
+    }
+    const t1 = randomPairs(sel1, rng);
+    const t2 = shuffle(randomPairs(sel2, rng), rng);
+    return t1.map((team, i) => [team, t2[i]]);
+  }
+  if (m.shape === 'fixed') return randomPairs(sel1.map(id => [id]), rng);
+  return randomPairs(randomPairs(sel1, rng), rng);
+}
+
+function tupleLess(a, b) {
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i];
+  return false;
+}
+
+function arrangeCost(matches, h, ranks, swiss) {
+  let partner = 0, opp = 0, gap = 0;
+  for (const [a, b] of matches) {
+    if (a.length > 1) partner += h.partner(a[0], a[1]);
+    if (b.length > 1) partner += h.partner(b[0], b[1]);
+    for (const x of a) for (const y of b) opp += h.opp(x, y);
+    if (swiss) {
+      let sa = 0, sb = 0;
+      for (const x of a) sa += ranks.get(x) || 0;
+      for (const y of b) sb += ranks.get(y) || 0;
+      gap += Math.abs(sa - sb);
+    }
+  }
+  return swiss ? [partner, gap, opp] : [partner, opp];
+}
+
+function ranksFor(ids, order) {
+  const set = new Set(ids);
+  const ranks = new Map();
+  let rank = 0;
+  for (const id of order) if (set.has(id)) ranks.set(id, ++rank);
+  return ranks;
+}
+
+function optimizeOpen({ pool, nCourts, m, counts, h, order, format, rng }) {
+  const take = nCourts * m.perMatch;
+  const swiss = format === 'swiss';
+  let best = null, bestCost = null, bestBench = null;
+  const choose = (matches, bench, ranks) => {
+    const cost = arrangeCost(matches, h, ranks, swiss);
+    if (!bestCost || tupleLess(cost, bestCost)) {
+      bestCost = cost; best = matches; bestBench = bench;
+    }
+  };
+  const exactCount = fairCount(pool, take, counts) * arrangementCount(m, nCourts);
+  if (exactCount <= EXACT_LIMIT) {
+    for (const selected of fairSelections(pool, take, counts)) {
+      const ids = selected.map(p => p.id);
+      const set = new Set(ids);
+      const bench = pool.filter(p => !set.has(p.id)).map(p => p.id);
+      const ranks = swiss ? ranksFor(ids, order) : null;
+      for (const matches of openArrangements(ids, m)) choose(matches, bench, ranks);
+    }
+  } else {
+    for (let i = 0; i < SAMPLE_TRIALS; i++) {
+      const selected = fairRandom(pool, take, counts, rng);
+      const ids = selected.map(p => p.id);
+      const set = new Set(ids);
+      const bench = pool.filter(p => !set.has(p.id)).map(p => p.id);
+      const ranks = swiss ? ranksFor(ids, order) : null;
+      choose(randomArrangement(ids, null, m, rng), bench, ranks);
+    }
+  }
+  if (!best) return null;
+  return { matches: best.map(([a, b]) => ({ a, b })), bench: bestBench };
+}
+
+function optimizeGrouped({ g1, g2, nCourts, m, counts, h, order, format, rng }) {
+  const take = nCourts * m.sideSize;
+  const swiss = format === 'swiss';
+  let best = null, bestCost = null, bestBench = null;
+  const choose = (matches, bench, ranks) => {
+    const cost = arrangeCost(matches, h, ranks, swiss);
+    if (!bestCost || tupleLess(cost, bestCost)) {
+      bestCost = cost; best = matches; bestBench = bench;
+    }
+  };
+  const exactCount = fairCount(g1, take, counts) * fairCount(g2, take, counts) * arrangementCount(m, nCourts);
+  if (exactCount <= EXACT_LIMIT) {
+    for (const sel1 of fairSelections(g1, take, counts)) {
+      const ids1 = sel1.map(p => p.id);
+      const set1 = new Set(ids1);
+      const bench1 = g1.filter(p => !set1.has(p.id)).map(p => p.id);
+      for (const sel2 of fairSelections(g2, take, counts)) {
+        const ids2 = sel2.map(p => p.id);
+        const set2 = new Set(ids2);
+        const bench = [...bench1, ...g2.filter(p => !set2.has(p.id)).map(p => p.id)];
+        const ranks = swiss ? ranksFor([...ids1, ...ids2], order) : null;
+        for (const matches of groupedArrangements(ids1, ids2, m)) choose(matches, bench, ranks);
+      }
+    }
+  } else {
+    for (let i = 0; i < SAMPLE_TRIALS; i++) {
+      const sel1 = fairRandom(g1, take, counts, rng);
+      const sel2 = fairRandom(g2, take, counts, rng);
+      const ids1 = sel1.map(p => p.id);
+      const ids2 = sel2.map(p => p.id);
+      const set1 = new Set(ids1), set2 = new Set(ids2);
+      const bench = [
+        ...g1.filter(p => !set1.has(p.id)).map(p => p.id),
+        ...g2.filter(p => !set2.has(p.id)).map(p => p.id),
+      ];
+      const ranks = swiss ? ranksFor([...ids1, ...ids2], order) : null;
+      choose(randomArrangement(ids1, ids2, m, rng), bench, ranks);
+    }
+  }
+  if (!best) return null;
+  return { matches: best.map(([a, b]) => ({ a, b })), bench: bestBench };
 }
 
 const rankedIds = (ids, players, rounds) =>
@@ -231,53 +380,6 @@ function mexicanoVersus(g1, g2, players, rounds, sideSize) {
   return matches;
 }
 
-function rankMap(ids, players, rounds) {
-  return new Map(rankedIds(ids, players, rounds).map((id, i) => [id, i + 1]));
-}
-
-// Cost for matching two teams: combined-rank gap dominates, repeat opponents only break ties.
-function swissCost(ranks, h, teams) {
-  const strength = t => t.reduce((s, id) => s + (ranks.get(id) || 0), 0);
-  const w = teams + 1;
-  return (t1, t2) => Math.abs(strength(t1) - strength(t2)) * w + (teamOppCost(h, t1, t2) > 0 ? 1 : 0);
-}
-
-// Swiss doubles: partners formed like Americano, teams matched by combined standing rank.
-function swissDoubles(playing, players, rounds, rng) {
-  const h = pairHistory(rounds);
-  const teams = optimalPairing(playing, (a, b) => h.partner(a, b) * 2, rng);
-  const cost = swissCost(rankMap(playing, players, rounds), h, teams.length);
-  return optimalPairing(teams, cost, rng).map(([a, b]) => ({ a, b }));
-}
-
-function swissMixed(g1, g2, players, rounds, rng) {
-  const h = pairHistory(rounds);
-  const ranks = rankMap([...g1, ...g2], players, rounds);
-  const partnerCost = (x, y) => h.partner(x, y) * 2;
-  let best = null, bestCost = Infinity;
-  for (let iter = 0; iter < TRIALS; iter++) {
-    const { pairs: teams } = greedyCross(g1, g2, partnerCost, rng);
-    const { pairs, cost } = greedyPairs(teams, swissCost(ranks, h, teams.length), rng);
-    if (cost < bestCost) { bestCost = cost; best = pairs.map(([a, b]) => ({ a, b })); }
-  }
-  return best;
-}
-
-function swissVersus(g1, g2, players, rounds, sideSize, rng) {
-  const h = pairHistory(rounds);
-  const ranks = rankMap([...g1, ...g2], players, rounds);
-  const partnerCost = (a, b) => h.partner(a, b) * 2;
-  const teams1 = sideSize === 1 ? g1.map(x => [x]) : optimalPairing(g1, partnerCost, rng);
-  const teams2 = sideSize === 1 ? g2.map(x => [x]) : optimalPairing(g2, partnerCost, rng);
-  const cost = swissCost(ranks, h, teams1.length + teams2.length);
-  let best = null, bestCost = Infinity;
-  for (let iter = 0; iter < TRIALS; iter++) {
-    const { pairs, cost: c } = greedyCross(teams1, teams2, cost, rng);
-    if (c < bestCost) { bestCost = c; best = pairs; }
-  }
-  return best.map(([a, b]) => ({ a, b }));
-}
-
 export function generateRound(state, rng = Math.random) {
   const { players, rounds = [], courts, format = 'americano' } = state;
   const m = resolveMode(state);
@@ -289,42 +391,43 @@ export function generateRound(state, rng = Math.random) {
   }
   const byPlayed = list => shuffle(list.slice(), rng).sort((x, y) => (counts.get(x.id) || 0) - (counts.get(y.id) || 0));
 
-  if (m.mixed || m.versus) {
-    const g1 = byPlayed(eligible.filter(p => p.group === 1));
-    const g2 = byPlayed(eligible.filter(p => p.group === 2));
-    const nCourts = Math.min(courts, Math.floor(g1.length / m.sideSize), Math.floor(g2.length / m.sideSize));
+  if (format === 'mexicano') {
+    if (m.mixed || m.versus) {
+      const g1 = byPlayed(eligible.filter(p => p.group === 1));
+      const g2 = byPlayed(eligible.filter(p => p.group === 2));
+      const nCourts = Math.min(courts, Math.floor(g1.length / m.sideSize), Math.floor(g2.length / m.sideSize));
+      if (nCourts < 1) return null;
+      const take = nCourts * m.sideSize;
+      const p1 = g1.slice(0, take).map(p => p.id);
+      const p2 = g2.slice(0, take).map(p => p.id);
+      const bench = [...g1.slice(take), ...g2.slice(take)].map(p => p.id);
+      const matches = m.mixed
+        ? mexicanoMixed(p1, p2, players, rounds)
+        : mexicanoVersus(p1, p2, players, rounds, m.sideSize);
+      return { matches, bench };
+    }
+    const nCourts = Math.min(courts, Math.floor(eligible.length / m.perMatch));
     if (nCourts < 1) return null;
-    const take = nCourts * m.sideSize;
-    const p1 = g1.slice(0, take).map(p => p.id);
-    const p2 = g2.slice(0, take).map(p => p.id);
-    const bench = [...g1.slice(take), ...g2.slice(take)].map(p => p.id);
-    const matches = m.mixed
-      ? format === 'mexicano' ? mexicanoMixed(p1, p2, players, rounds)
-        : format === 'swiss' ? swissMixed(p1, p2, players, rounds, rng)
-        : americanMixed(p1, p2, rounds, rng)
-      : format === 'mexicano' ? mexicanoVersus(p1, p2, players, rounds, m.sideSize)
-        : format === 'swiss' ? swissVersus(p1, p2, players, rounds, m.sideSize, rng)
-        : americanVersus(p1, p2, rounds, rng, m.sideSize);
+    const sorted = byPlayed(eligible);
+    const playing = sorted.slice(0, nCourts * m.perMatch).map(p => p.id);
+    const bench = sorted.slice(nCourts * m.perMatch).map(p => p.id);
+    const matches = m.shape === 'fixed'
+      ? mexicanoSingles(playing, players, rounds)
+      : mexicanoDoubles(playing, players, rounds);
     return { matches, bench };
   }
 
-  const nCourts = Math.min(courts, Math.floor(eligible.length / m.perMatch));
-  if (nCourts < 1) return null;
-  const sorted = byPlayed(eligible);
-  const playing = sorted.slice(0, nCourts * m.perMatch).map(p => p.id);
-  const bench = sorted.slice(nCourts * m.perMatch).map(p => p.id);
-  let matches;
-  if (m.shape === 'fixed') {
-    if (format === 'mexicano' || format === 'swiss') {
-      matches = mexicanoSingles(playing, players, rounds);
-    } else {
-      const h = pairHistory(rounds);
-      matches = optimalPairing(playing, (a, b) => h.opp(a, b), rng).map(([a, b]) => ({ a: [a], b: [b] }));
-    }
-  } else {
-    matches = format === 'mexicano' ? mexicanoDoubles(playing, players, rounds)
-      : format === 'swiss' ? swissDoubles(playing, players, rounds, rng)
-      : americanDoubles(playing, rounds, rng);
+  const pool = shuffle(eligible.slice(), rng);
+  const h = pairHistory(rounds);
+  const order = format === 'swiss' ? rankedIds(pool.map(p => p.id), players, rounds) : null;
+  if (m.mixed || m.versus) {
+    const g1 = pool.filter(p => p.group === 1);
+    const g2 = pool.filter(p => p.group === 2);
+    const nCourts = Math.min(courts, Math.floor(g1.length / m.sideSize), Math.floor(g2.length / m.sideSize));
+    if (nCourts < 1) return null;
+    return optimizeGrouped({ g1, g2, nCourts, m, counts, h, order, format, rng });
   }
-  return { matches, bench };
+  const nCourts = Math.min(courts, Math.floor(pool.length / m.perMatch));
+  if (nCourts < 1) return null;
+  return optimizeOpen({ pool, nCourts, m, counts, h, order, format, rng });
 }

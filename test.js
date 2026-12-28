@@ -258,4 +258,64 @@ const seeded = (seed = 1) => () => {
   }
 }
 
+// 18. Americano optimizes partners and opponents jointly; bench choice participates too
+{
+  const history = [{ matches: [{ a: ['p3', 'p8'], b: ['p7', 'p1'] }, { a: ['p5', 'p6'], b: ['p4', 'p2'] }], bench: [] }];
+  const state = { format: 'americano', type: 'doubles', composition: 'open', courts: 2, players: players(8), paused: [], rounds: history };
+  const key = (a, b) => [a, b].sort().join('|');
+  const oldPartners = new Set(), oldOpps = new Set();
+  for (const m of history[0].matches) {
+    oldPartners.add(key(m.a[0], m.a[1]));
+    oldPartners.add(key(m.b[0], m.b[1]));
+    for (const x of m.a) for (const y of m.b) oldOpps.add(key(x, y));
+  }
+  const r = generateRound(state, () => 0.42);
+  let partners = 0, opps = 0;
+  for (const m of r.matches) {
+    if (oldPartners.has(key(m.a[0], m.a[1]))) partners++;
+    if (oldPartners.has(key(m.b[0], m.b[1]))) partners++;
+    for (const x of m.a) for (const y of m.b) if (oldOpps.has(key(x, y))) opps++;
+  }
+  assert.equal(partners, 0, 'no repeated partners');
+  assert.equal(opps, 0, 'joint search should find zero repeated opponents');
+}
+
+// 19. Swiss priority: partner repeats, then rank balance, then opponent repeats
+{
+  const sd = {
+    format: 'swiss', type: 'doubles', composition: 'open', courts: 2, players: players(8), paused: [],
+    rounds: [{ matches: [
+      { a: ['p1', 'p2'], b: ['p3', 'p4'], sa: 11, sb: 3 },
+      { a: ['p5', 'p6'], b: ['p7', 'p8'], sa: 11, sb: 7 },
+    ], bench: [] }],
+  };
+  const rs = generateRound(sd, () => 0.42);
+  const order = computeStandings(sd.players, sd.rounds).map(x => x.id);
+  const rank = new Map(order.map((id, i) => [id, i + 1]));
+  const strength = t => t.reduce((s, id) => s + rank.get(id), 0);
+  const gap = rs.matches.reduce((s, m) => s + Math.abs(strength(m.a) - strength(m.b)), 0);
+  assert.equal(gap, 0, 'swiss doubles forms balanced teams globally');
+
+  const mixed = {
+    format: 'swiss', type: 'doubles', composition: 'mixed', courts: 2, players: grouped(4, 4), paused: [],
+    rounds: [
+      { matches: [{ a: ['p1', 'p6'], b: ['p2', 'p8'], sa: 11, sb: 21 }, { a: ['p3', 'p7'], b: ['p4', 'p5'], sa: 11, sb: 24 }] },
+      { matches: [{ a: ['p1', 'p7'], b: ['p2', 'p8'], sa: 11, sb: 21 }, { a: ['p3', 'p5'], b: ['p4', 'p6'], sa: 11, sb: 37 }] },
+      { matches: [{ a: ['p1', 'p8'], b: ['p2', 'p5'], sa: 11, sb: 22 }, { a: ['p3', 'p7'], b: ['p4', 'p6'], sa: 11, sb: 39 }] },
+    ],
+  };
+  const key = (a, b) => [a, b].sort().join('|');
+  const oldPartners = new Set();
+  for (const rd of mixed.rounds) for (const m of rd.matches) {
+    oldPartners.add(key(...m.a)); oldPartners.add(key(...m.b));
+  }
+  const rm = generateRound(mixed, () => 0.42);
+  let repeats = 0;
+  for (const m of rm.matches) {
+    if (oldPartners.has(key(...m.a))) repeats++;
+    if (oldPartners.has(key(...m.b))) repeats++;
+  }
+  assert.equal(repeats, 0, 'swiss mixed must avoid partner repeats before rank balance');
+}
+
 console.log('all algo tests passed');
