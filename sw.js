@@ -1,4 +1,4 @@
-const CACHE = 'rallyup-v32';
+const CACHE = 'rallyup';
 const ASSETS = ['./', './index.html', './style.css', './app.js', './algo.js', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', e => {
@@ -9,7 +9,7 @@ self.addEventListener('activate', e => {
     caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())
   );
 });
-// Network-first so code changes ship without a manual cache bump; cache keeps offline working.
+// Network-first, so every successful load refreshes the cache and no version bump is needed.
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   if (new URL(e.request.url).origin !== location.origin) return;
