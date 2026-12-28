@@ -1,3 +1,4 @@
+import { test } from 'node:test';
 import assert from 'node:assert';
 import { generateRound, computeStandings, canGenerate, isMatchDone } from './algo.js';
 import { parseState, footerState, modeLabel } from './app.js';
@@ -23,8 +24,7 @@ const seeded = (seed = 1) => () => {
   return seed / 2 ** 32;
 };
 
-// 1. Doubles Americano: structure, bench rotation, no repeated partners
-{
+test("1. Doubles Americano: structure, bench rotation, no repeated partners", () => {
   const state = { format: 'americano', teams: 'rotating', groups: 'open', courts: 2, players: players(10), paused: [], rounds: [] };
   const round = generateRound(state, () => 0.42);
   assert.equal(round.matches.length, 2);
@@ -44,10 +44,9 @@ const seeded = (seed = 1) => () => {
   const partnerKeys = s2.rounds.flatMap(r => r.matches.flatMap(m => [m.a.sort().join('|'), m.b.sort().join('|')]));
   assert.equal(new Set(partnerKeys).size, partnerKeys.length, 'partners should not repeat: ' + partnerKeys);
   assert.ok(pairs.length === 4);
-}
+});
 
-// 2. Singles: 1v1, bench fairness, avoids repeat opponents
-{
+test("2. Singles: 1v1, bench fairness, avoids repeat opponents", () => {
   const state = { format: 'americano', teams: 'singles', groups: 'open', courts: 2, players: players(6), paused: [], rounds: [] };
   const r = generateRound(state, () => 0.3);
   assert.equal(r.matches.length, 2);
@@ -58,10 +57,9 @@ const seeded = (seed = 1) => () => {
   assert.ok(Math.max(...counts) - Math.min(...counts) <= 1, 'singles bench rotates: ' + counts);
   const opps = state.rounds.flatMap(r => r.matches.map(m => [m.a[0], m.b[0]].sort().join('|')));
   assert.equal(new Set(opps).size, opps.length, 'opponents should not repeat: ' + opps);
-}
+});
 
-// 3. Fixed teams: each entrant is one team (single id), ranked and matched as units
-{
+test("3. Fixed teams: each entrant is one team (single id), ranked and matched as units", () => {
   const teams = ids(4).map(id => ({ id, name: id + ' & ' + id + 'b' }));
   const state = { format: 'mexicano', teams: 'fixed', groups: 'open', courts: 2, players: teams, paused: [], rounds: [] };
   state.rounds.push({ matches: [{ a: ['p1'], b: ['p2'], sa: 11, sb: 5 }, { a: ['p3'], b: ['p4'], sa: 11, sb: 2 }], bench: [] });
@@ -71,10 +69,9 @@ const seeded = (seed = 1) => () => {
   const st = computeStandings(teams, state.rounds);
   assert.equal(st[0].id, 'p3');
   assert.equal(st[0].points, 11);
-}
+});
 
-// 4. Mixed Americano: every team has one player from each class
-{
+test("4. Mixed Americano: every team has one player from each class", () => {
   const state = { format: 'americano', teams: 'mixed', groups: 'open', courts: 2, players: classed(4, 4), paused: [], rounds: [] };
   const grp = id => state.players.find(p => p.id === id).cls;
   const rng = seeded(7);
@@ -92,19 +89,17 @@ const seeded = (seed = 1) => () => {
   }
   const partnerKeys = state.rounds.flatMap(r => r.matches.flatMap(m => [m.a, m.b].map(t => t.slice().sort().join('|'))));
   assert.equal(new Set(partnerKeys).size, partnerKeys.length, 'mixed partners should not repeat: ' + partnerKeys);
-}
+});
 
-// 5. Mixed Mexicano: strongest from each group split across teams
-{
+test("5. Mixed Mexicano: strongest from each group split across teams", () => {
   const state = { format: 'mexicano', teams: 'mixed', groups: 'open', courts: 1, players: classed(2, 2), paused: [], rounds: [] };
   state.rounds.push({ matches: [{ a: ['p1', 'p4'], b: ['p2', 'p3'], sa: 11, sb: 5 }], bench: [] });
   // class 1 ranks: p1 > p2, class 2 ranks: p4 > p3 -> p1+p3 vs p2+p4
   const r = generateRound(state);
   assert.deepEqual(r.matches, [{ a: ['p1', 'p3'], b: ['p2', 'p4'] }]);
-}
+});
 
-// 6. Versus Americano: same-group teams, cross-group opponents, even groups rotate bench
-{
+test("6. Versus Americano: same-group teams, cross-group opponents, even groups rotate bench", () => {
   const state = { format: 'americano', teams: 'rotating', groups: 'versus', courts: 2, players: grouped(5, 5), paused: [], rounds: [] };
   const grp = id => state.players.find(p => p.id === id).group;
   const rng = seeded(7);
@@ -122,37 +117,33 @@ const seeded = (seed = 1) => () => {
   }
   const counts = ids(10).map(id => gamesPlayed(state.rounds, id));
   assert.ok(Math.max(...counts) - Math.min(...counts) <= 1, 'versus bench rotates: ' + counts);
-}
+});
 
-// 7. Versus Mexicano: top two of each group meet
-{
+test("7. Versus Mexicano: top two of each group meet", () => {
   const state = { format: 'mexicano', teams: 'rotating', groups: 'versus', courts: 1, players: grouped(2, 2), paused: [], rounds: [] };
   state.rounds.push({ matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'], sa: 11, sb: 4 }], bench: [] });
   const r = generateRound(state);
   assert.deepEqual(r.matches.map(m => [m.a.slice().sort(), m.b.slice().sort()]), [[['p1', 'p2'], ['p3', 'p4']]]);
-}
+});
 
-// 8. Mixed with uneven groups: extra players benched, not dropped
-{
+test("8. Mixed with uneven groups: extra players benched, not dropped", () => {
   const state = { format: 'americano', teams: 'mixed', groups: 'open', courts: 2, players: classed(5, 4), paused: [], rounds: [] };
   const r = generateRound(state);
   assert.equal(r.matches.length, 2);
   assert.equal(r.bench.length, 1);
   assert.equal(state.players.find(p => p.id === r.bench[0]).cls, 1);
-}
+});
 
-// 9. Paused players sit out; too few eligible -> null
-{
+test("9. Paused players sit out; too few eligible -> null", () => {
   const state = { format: 'americano', teams: 'rotating', groups: 'open', courts: 1, players: players(6), paused: ['p1', 'p2', 'p3'], rounds: [] };
   assert.equal(generateRound(state), null);
   state.paused = ['p1'];
   const r = generateRound(state);
   assert.ok(!allIds(r.matches).includes('p1') && !r.bench.includes('p1'));
   assert.equal(allIds(r.matches).length + r.bench.length, 5);
-}
+});
 
-// 10. Mexicano doubles stats + standings
-{
+test("10. Mexicano doubles stats + standings", () => {
   const state = { format: 'mexicano', teams: 'rotating', groups: 'open', courts: 1, players: players(4), paused: [], rounds: [] };
   state.rounds.push({ matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'], sa: 11, sb: 3 }], bench: [] });
   const r = generateRound(state);
@@ -165,26 +156,23 @@ const seeded = (seed = 1) => () => {
   assert.equal(s[0].wins, 1);
   assert.equal(s[3].points, 3);
   assert.ok(isMatchDone(state.rounds[0].matches[0]));
-}
+});
 
-// 11. Fresh matches have no scores and are not done
-{
+test("11. Fresh matches have no scores and are not done", () => {
   const fresh = generateRound({ format: 'americano', teams: 'rotating', groups: 'open', courts: 1, players: players(4), paused: [], rounds: [] });
   assert.equal(isMatchDone(fresh.matches[0]), false);
   fresh.matches[0].sa = 0; fresh.matches[0].sb = null;
   assert.equal(isMatchDone(fresh.matches[0]), false);
   fresh.matches[0].sb = 0;
   assert.equal(isMatchDone(fresh.matches[0]), true);
-}
+});
 
-// 12. Equal points share the same rank (1, 1, 3, 3)
-{
+test("12. Equal points share the same rank (1, 1, 3, 3)", () => {
   const st = computeStandings(players(4), [{ matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'], sa: 11, sb: 5 }], bench: [] }]);
   assert.deepEqual(st.map(r => r.rank), [1, 1, 3, 3]);
-}
+});
 
-// 13. Win % primary, point diff tiebreak, draws count as half a win
-{
+test("13. Win % primary, point diff tiebreak, draws count as half a win", () => {
   const st = computeStandings(players(5), [
     { matches: [{ a: ['p1'], b: ['p3'], sa: 11, sb: 9 }, { a: ['p2'], b: ['p4'], sa: 11, sb: 2 }], bench: [] },
     { matches: [{ a: ['p1'], b: ['p4'], sa: 11, sb: 9 }, { a: ['p3'], b: ['p2'], sa: 11, sb: 9 }], bench: [] },
@@ -201,10 +189,9 @@ const seeded = (seed = 1) => () => {
   assert.equal(d.find(r => r.id === 'p1').wins, 1.5);
   assert.equal(d.find(r => r.id === 'p2').pct, 0.5);
   assert.equal(d[0].id, 'p1');
-}
+});
 
-// 14. Versus with fixed sides: groups play each other, one entrant per side
-{
+test("14. Versus with fixed sides: groups play each other, one entrant per side", () => {
   const state = { format: 'americano', teams: 'fixed', groups: 'versus', courts: 2, players: grouped(3, 3), paused: [], rounds: [] };
   const r = generateRound(state, () => 0.4);
   assert.equal(r.matches.length, 2);
@@ -216,18 +203,16 @@ const seeded = (seed = 1) => () => {
   }
   const counts = ids(6).map(id => gamesPlayed([r], id));
   assert.deepEqual(counts.filter(c => c === 1).length, 4);
-}
+});
 
-// 15. Versus + fixed + Mexicano: rank 1 of each group meet
-{
+test("15. Versus + fixed + Mexicano: rank 1 of each group meet", () => {
   const state = { format: 'mexicano', teams: 'fixed', groups: 'versus', courts: 2, players: grouped(2, 2), paused: [], rounds: [] };
   state.rounds.push({ matches: [{ a: ['p1'], b: ['p3'], sa: 11, sb: 2 }, { a: ['p2'], b: ['p4'], sa: 11, sb: 8 }], bench: [] });
   // g1: p1(11) > p2(11, tie by name) ; g2: p4(8) > p3(2)
   const r = generateRound(state);
   assert.deepEqual(r.matches, [{ a: ['p1'], b: ['p4'] }, { a: ['p2'], b: ['p3'] }]);
-}
-// 16. Swiss doubles: fair partners, teams matched for the smallest combined-rank gap
-{
+});
+test("16. Swiss doubles: fair partners, teams matched for the smallest combined-rank gap", () => {
   const state = { format: 'swiss', teams: 'rotating', groups: 'open', courts: 2, players: players(8), paused: [], rounds: [] };
   state.rounds.push({ matches: [
     { a: ['p1', 'p2'], b: ['p3', 'p4'], sa: 11, sb: 2 },
@@ -249,10 +234,9 @@ const seeded = (seed = 1) => () => {
     ];
     assert.ok(gaps[0] <= Math.min(...gaps), 'swiss matches same-level teams: ' + gaps);
   }
-}
+});
 
-// 17. Swiss mixed and versus respect group rules
-{
+test("17. Swiss mixed and versus respect group rules", () => {
   const mixed = { format: 'swiss', teams: 'mixed', groups: 'open', courts: 2, players: classed(4, 4), paused: [], rounds: [] };
   const grp = id => mixed.players.find(p => p.id === id).cls;
   const r = generateRound(mixed, seeded(5));
@@ -268,10 +252,9 @@ const seeded = (seed = 1) => () => {
     assert.equal(versus.players.find(p => p.id === m.a[0]).group, 1);
     assert.equal(versus.players.find(p => p.id === m.b[0]).group, 2);
   }
-}
+});
 
-// 18. Americano optimizes partners and opponents jointly; bench choice participates too
-{
+test("18. Americano optimizes partners and opponents jointly; bench choice participates too", () => {
   const history = [{ matches: [{ a: ['p3', 'p8'], b: ['p7', 'p1'] }, { a: ['p5', 'p6'], b: ['p4', 'p2'] }], bench: [] }];
   const state = { format: 'americano', teams: 'rotating', groups: 'open', courts: 2, players: players(8), paused: [], rounds: history };
   const key = (a, b) => [a, b].sort().join('|');
@@ -290,10 +273,9 @@ const seeded = (seed = 1) => () => {
   }
   assert.equal(partners, 0, 'no repeated partners');
   assert.equal(opps, 0, 'joint search should find zero repeated opponents');
-}
+});
 
-// 19. Swiss priority: partner repeats, then rank balance, then opponent repeats
-{
+test("19. Swiss priority: partner repeats, then rank balance, then opponent repeats", () => {
   const sd = {
     format: 'swiss', teams: 'rotating', groups: 'open', courts: 2, players: players(8), paused: [],
     rounds: [{ matches: [
@@ -328,10 +310,9 @@ const seeded = (seed = 1) => () => {
     if (oldPartners.has(key(...m.b))) repeats++;
   }
   assert.equal(repeats, 0, 'swiss mixed must avoid partner repeats before rank balance');
-}
+});
 
-// 20. Bench rotation: previous bench gets priority to play; oldest last bench breaks ties
-{
+test("20. Bench rotation: previous bench gets priority to play; oldest last bench breaks ties", () => {
   const ps = players(10);
   const rounds = [];
   for (let i = 0; i < 5; i++) {
@@ -356,10 +337,9 @@ const seeded = (seed = 1) => () => {
   const tieState = { format: 'americano', teams: 'rotating', groups: 'open', courts: 2, players: ps, paused: [], rounds: tieRounds };
   const rt = generateRound(tieState, () => 0.42);
   assert.deepEqual(rt.bench.slice().sort(), ['p1', 'p2'], 'oldest last bench breaks equal-cost ties');
-}
+});
 
-// 21. Mexicano breaks ties by random selection order, not player name
-{
+test("21. Mexicano breaks ties by random selection order, not player name", () => {
   const ps = [
     { id: 'p1', name: 'D' },
     { id: 'p2', name: 'C' },
@@ -370,10 +350,9 @@ const seeded = (seed = 1) => () => {
   const r = generateRound(state, () => 0);
   // shuffle order is p2,p3,p4,p1; name order would be p4,p3,p2,p1
   assert.deepEqual(r.matches, [{ a: ['p2', 'p1'], b: ['p3', 'p4'] }]);
-}
+});
 
-// 22. canGenerate covers open, fixed and grouped minimums
-{
+test("22. canGenerate covers open, fixed and grouped minimums", () => {
   const base = { format: 'americano', teams: 'rotating', groups: 'open', courts: 1, paused: [], rounds: [] };
   assert.equal(canGenerate({ ...base, players: players(4) }), true);
   assert.equal(canGenerate({ ...base, players: players(3) }), false);
@@ -386,10 +365,9 @@ const seeded = (seed = 1) => () => {
   assert.equal(canGenerate({ ...base, teams: 'mixed', groups: 'pools', players: [...classedIn(1, 1, 2), ...classedIn(2, 1, 2)] }), false, 'mixed pool needs 2 per class');
   assert.equal(canGenerate({ ...base, teams: 'mixed', groups: 'versus', players: [...classedIn(1, 1, 1), ...classedIn(2, 1, 1)] }), true, 'mixed versus needs 1 per class per side');
   assert.equal(canGenerate({ ...base, teams: 'mixed', groups: 'versus', players: [...classedIn(1, 1, 1), ...classedIn(2, 1, 0)] }), false);
-}
+});
 
-// 23. parseState keeps good data when part of the saved state is malformed
-{
+test("23. parseState keeps good data when part of the saved state is malformed", () => {
   const raw = JSON.stringify({
     format: 'americano', teams: 'mixed', groups: 'pools', courts: 2,
     classNames: ['Men', ''],
@@ -420,10 +398,9 @@ const seeded = (seed = 1) => () => {
   const empty = parseState('{bad');
   assert.deepEqual(empty.players, []);
   assert.equal(empty.format, 'americano');
-}
+});
 
-// 24. footerState reflects setup, missing scores and next round
-{
+test("24. footerState reflects setup, missing scores and next round", () => {
   const base = { format: 'mexicano', teams: 'rotating', groups: 'open', courts: 1, players: players(4), paused: [], rounds: [] };
   assert.deepEqual(footerState(base), { label: 'Start tournament', disabled: false });
   assert.deepEqual(footerState({ ...base, players: players(2) }), { label: 'Need more players', disabled: true });
@@ -434,20 +411,18 @@ const seeded = (seed = 1) => () => {
   const done = { matches: [{ ...round.matches[0], sa: 11, sb: 5 }], bench: [] };
   assert.deepEqual(footerState({ ...base, rounds: [done] }), { label: 'Next round', disabled: false });
   assert.deepEqual(footerState({ ...base, format: 'americano', rounds: [round] }), { label: 'Next round', disabled: false });
-}
+});
 
-// 25. modeLabel names fixed versus setups
-{
+test("25. modeLabel names fixed versus setups", () => {
   assert.equal(modeLabel({ teams: 'rotating', groups: 'open' }), 'Rotating');
   assert.equal(modeLabel({ teams: 'mixed', groups: 'open' }), 'Mixed');
   assert.equal(modeLabel({ teams: 'rotating', groups: 'versus' }), 'Rotating · Versus');
   assert.equal(modeLabel({ teams: 'fixed', groups: 'open' }), 'Fixed');
   assert.equal(modeLabel({ teams: 'fixed', groups: 'versus' }), 'Fixed · Versus');
   assert.equal(modeLabel({ teams: 'mixed', groups: 'pools' }), 'Mixed · Pools');
-}
+});
 
-// 26. Pools: each group plays only within itself, bench rotates per group
-{
+test("26. Pools: each group plays only within itself, bench rotates per group", () => {
   const players3 = [];
   for (let g = 1; g <= 3; g++) for (let i = 1; i <= 6; i++) players3.push({ id: `g${g}p${i}`, name: `g${g}p${i}`, group: g });
   const state = { format: 'americano', teams: 'rotating', groups: 'pools', courts: 3, groupNames: ['A', 'B', 'C'], players: players3, paused: [], rounds: [] };
@@ -471,10 +446,9 @@ const seeded = (seed = 1) => () => {
   }
   const counts = players3.map(p => gamesPlayed(state.rounds, p.id));
   assert.ok(Math.max(...counts) - Math.min(...counts) <= 1, 'pools bench rotates within each group: ' + counts);
-}
+});
 
-// 27. Pools: court budget splits across groups and rotates when there are fewer courts than groups
-{
+test("27. Pools: court budget splits across groups and rotates when there are fewer courts than groups", () => {
   const players3 = [];
   for (let g = 1; g <= 3; g++) for (let i = 1; i <= 4; i++) players3.push({ id: `g${g}p${i}`, name: `g${g}p${i}`, group: g });
   const state = { format: 'americano', teams: 'rotating', groups: 'pools', courts: 2, groupNames: ['A', 'B', 'C'], players: players3, paused: [], rounds: [] };
@@ -491,10 +465,9 @@ const seeded = (seed = 1) => () => {
     state.rounds.push(r);
   }
   assert.deepEqual(seen, ['1,2', '2,3', '1,3'], 'idle pool rotates');
-}
+});
 
-// 28. Pools: fixed singles and canGenerate
-{
+test("28. Pools: fixed singles and canGenerate", () => {
   const ps = [];
   for (let g = 1; g <= 2; g++) for (let i = 1; i <= 3; i++) ps.push({ id: `g${g}p${i}`, name: `g${g}p${i}`, group: g });
   const state = { format: 'americano', teams: 'singles', groups: 'pools', courts: 2, players: ps, paused: [], rounds: [] };
@@ -508,10 +481,9 @@ const seeded = (seed = 1) => () => {
   const base = { format: 'americano', teams: 'rotating', groups: 'pools', courts: 1, paused: [], rounds: [] };
   assert.equal(canGenerate({ ...base, players: [{ id: 'a', name: 'a', group: 1 }, { id: 'b', name: 'b', group: 2 }] }), false);
   assert.equal(canGenerate({ ...base, players: grouped(4, 1) }), true, 'one playable pool is enough');
-}
+});
 
-// 29. Pools: Mexicano ranks within each pool; saved pools state keeps 3 groups
-{
+test("29. Pools: Mexicano ranks within each pool; saved pools state keeps 3 groups", () => {
   const ps = [
     { id: 'a1', name: 'a1', group: 1 }, { id: 'a2', name: 'a2', group: 1 },
     { id: 'b1', name: 'b1', group: 2 }, { id: 'b2', name: 'b2', group: 2 },
@@ -529,10 +501,9 @@ const seeded = (seed = 1) => () => {
   assert.equal(saved.groups, 'pools');
   assert.deepEqual(saved.groupNames, ['A', 'B', 'C']);
   assert.equal(modeLabel({ teams: 'rotating', groups: 'pools' }), 'Rotating · Pools');
-}
+});
 
-// 31. Mixed + Pools: every pool has its own classes; matches are mixed within the pool
-{
+test("31. Mixed + Pools: every pool has its own classes; matches are mixed within the pool", () => {
   const ps = [...classedIn(1, 4, 4), ...classedIn(2, 4, 4)];
   const state = { format: 'americano', teams: 'mixed', groups: 'pools', courts: 3, groupNames: ['Pool A', 'Pool B'], players: ps, paused: [], rounds: [] };
   const rng = seeded(17);
@@ -554,10 +525,9 @@ const seeded = (seed = 1) => () => {
   }
   const counts = ps.map(p => gamesPlayed(state.rounds, p.id));
   assert.ok(Math.max(...counts) - Math.min(...counts) <= 1, 'mixed pools bench rotates: ' + counts);
-}
+});
 
-// 32. Mixed + Versus: mixed teams formed inside each side, matches across sides
-{
+test("32. Mixed + Versus: mixed teams formed inside each side, matches across sides", () => {
   const ps = [...classedIn(1, 4, 4), ...classedIn(2, 4, 4)];
   const state = { format: 'americano', teams: 'mixed', groups: 'versus', courts: 2, groupNames: ['Side A', 'Side B'], players: ps, paused: [], rounds: [] };
   const rng = seeded(19);
@@ -581,10 +551,9 @@ const seeded = (seed = 1) => () => {
   }
   const counts = ps.map(p => gamesPlayed(state.rounds, p.id));
   assert.ok(Math.max(...counts) - Math.min(...counts) <= 1, 'mixed versus bench rotates: ' + counts);
-}
+});
 
-// 33. Mixed + Versus Mexicano: ranks each class per side, mirrors ranks into teams, matches team j of each side
-{
+test("33. Mixed + Versus Mexicano: ranks each class per side, mirrors ranks into teams, matches team j of each side", () => {
   const ps = [
     { id: 'a1', name: 'a1', group: 1, cls: 1 }, { id: 'a2', name: 'a2', group: 1, cls: 1 },
     { id: 'a3', name: 'a3', group: 1, cls: 2 }, { id: 'a4', name: 'a4', group: 1, cls: 2 },
@@ -603,10 +572,9 @@ const seeded = (seed = 1) => () => {
     { a: ['a1', 'a3'], b: ['b1', 'b3'] },
     { a: ['a2', 'a4'], b: ['b2', 'b4'] },
   ]);
-}
+});
 
-// 30. Pools: court budget follows group size and redistributes capped courts
-{
+test("30. Pools: court budget follows group size and redistributes capped courts", () => {
   const ps = [];
   for (let g = 1; g <= 2; g++) for (let i = 1; i <= (g === 1 ? 8 : 4); i++) ps.push({ id: `g${g}p${i}`, name: `g${g}p${i}`, group: g });
   const state = { format: 'americano', teams: 'rotating', groups: 'pools', courts: 3, players: ps, paused: [], rounds: [] };
@@ -625,6 +593,4 @@ const seeded = (seed = 1) => () => {
   s2.rounds.push(r0);
   const r1 = generateRound(s2, seeded(2));
   assert.deepEqual(r1.matches.map(m => grp2(m.a[0])).sort(), [1, 2], 'round 1 gives small group a court');
-}
-
-console.log('all tests passed');
+});
