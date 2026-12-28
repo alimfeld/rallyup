@@ -237,15 +237,15 @@ function topSummary(list) {
     if (r.rank > 3) break;
     const last = groups[groups.length - 1];
     if (last && last.rank === r.rank) last.names.push(r.name);
-    else groups.push({ rank: r.rank, pct: r.pct, names: [r.name] });
+    else groups.push({ rank: r.rank, names: [r.name] });
   }
-  return groups.map(g => `${g.names.join(' / ')} ${fmtPct(g.pct)}`).join(' · ');
+  return groups.map(g => g.names.join(' / ')).join(' · ');
 }
 
 function standingsSummary() {
   if (!standingsHasScores()) return '';
   if (usesGroups() && standView === 'totals') {
-    return groupTotals().map(t => `${t.name} ${fmtPct(t.pct)}`).join(' · ');
+    return groupTotals().slice(0, 3).map(t => t.name).join(' · ');
   }
   return topSummary(standingsList());
 }
