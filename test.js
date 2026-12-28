@@ -52,9 +52,10 @@ const allIds = ms => ms.flatMap(m => [...m.a, ...m.b]);
   const state = { format: 'mexicano', type: 'fixed', courts: 2, players: teams, paused: [], rounds: [] };
   state.rounds.push({ matches: [{ a: ['p1'], b: ['p2'], sa: 11, sb: 5 }, { a: ['p3'], b: ['p4'], sa: 11, sb: 2 }], bench: [] });
   const r = generateRound(state);
-  assert.deepEqual(r.matches, [{ a: ['p1'], b: ['p3'] }, { a: ['p2'], b: ['p4'] }]);
+  // p3 (11-2, +9) edges p1 (11-5, +6) on average point diff
+  assert.deepEqual(r.matches, [{ a: ['p3'], b: ['p1'] }, { a: ['p2'], b: ['p4'] }]);
   const st = computeStandings(teams, state.rounds);
-  assert.equal(st[0].id, 'p1');
+  assert.equal(st[0].id, 'p3');
   assert.equal(st[0].points, 11);
 }
 
@@ -160,6 +161,26 @@ const allIds = ms => ms.flatMap(m => [...m.a, ...m.b]);
 {
   const st = computeStandings(players(4), [{ matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'], sa: 11, sb: 5 }], bench: [] }]);
   assert.deepEqual(st.map(r => r.rank), [1, 1, 3, 3]);
+}
+
+// 15. Win % primary, point diff tiebreak, draws count as half a win
+{
+  const st = computeStandings(players(5), [
+    { matches: [{ a: ['p1'], b: ['p3'], sa: 11, sb: 9 }, { a: ['p2'], b: ['p4'], sa: 11, sb: 2 }], bench: [] },
+    { matches: [{ a: ['p1'], b: ['p4'], sa: 11, sb: 9 }, { a: ['p3'], b: ['p2'], sa: 11, sb: 9 }], bench: [] },
+  ]);
+  // p1 2-0 (100%, +4) > p2 1-1 (50%, +7) > p3 1-1 (50%, 0) > p4 0-2 > p5 never played
+  assert.deepEqual(st.map(r => r.id), ['p1', 'p2', 'p3', 'p4', 'p5']);
+  assert.equal(st[0].pct, 1);
+  assert.equal(st[0].diff, 4);
+  assert.equal(st[4].pct, 0); // never played: no NaN
+  // draw counts as half a win; 1-0 (100%) outranks 1-1 (50%) regardless of games played
+  const d = computeStandings(players(3), [
+    { matches: [{ a: ['p1'], b: ['p2'], sa: 5, sb: 5 }, { a: ['p1'], b: ['p3'], sa: 11, sb: 1 }], bench: [] },
+  ]);
+  assert.equal(d.find(r => r.id === 'p1').wins, 1.5);
+  assert.equal(d.find(r => r.id === 'p2').pct, 0.5);
+  assert.equal(d[0].id, 'p1');
 }
 
 console.log('all algo tests passed');

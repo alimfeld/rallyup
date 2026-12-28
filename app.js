@@ -60,7 +60,7 @@ function footerState() {
   if (!started()) {
     return canStartRound() ? { label: 'Start tournament', disabled: false } : { label: 'Need more players', disabled: true };
   }
-  if (!currentRound().matches.every(isMatchDone)) return { label: 'Enter all scores', disabled: true };
+  if (state.format === 'mexicano' && !currentRound().matches.every(isMatchDone)) return { label: 'Enter all scores', disabled: true };
   return canStartRound() ? { label: 'Next round', disabled: false } : { label: 'Need more active players', disabled: true };
 }
 
@@ -171,13 +171,16 @@ function roundBodyHTML(ri) {
   </div>`;
 }
 
+const fmtPct = p => Math.round(p * 100) + '%';
+const fmtDiff = d => d > 0 ? '+' + d : String(d);
+
 function standingsTableHTML(list, id) {
   const rows = computeStandings(list, state.rounds)
-    .map(r => `<tr><td>${r.rank}. ${esc(r.name)}</td><td>${r.played}</td><td>${r.wins}</td><td class="pts">${r.points}</td></tr>`)
+    .map(r => `<tr><td>${r.rank}. ${esc(r.name)}</td><td>${r.played}</td><td>${r.wins}</td><td>${fmtDiff(r.diff)}</td><td class="pts">${fmtPct(r.pct)}</td></tr>`)
     .join('');
   return `
   <table>
-    <thead><tr><th>Player</th><th>GP</th><th>W</th><th>Pts</th></tr></thead>
+    <thead><tr><th>Player</th><th>GP</th><th>W</th><th>+/−</th><th class="pts">Win%</th></tr></thead>
     <tbody ${id ? `id="${id}"` : ''}>${rows}</tbody>
   </table>`;
 }
@@ -185,12 +188,15 @@ function standingsTableHTML(list, id) {
 function groupTotals() {
   return [1, 2].map(g => {
     const rows = computeStandings(state.players.filter(p => p.group === g), state.rounds);
+    const wins = rows.reduce((n, r) => n + r.wins, 0);
+    const played = rows.reduce((n, r) => n + r.played, 0);
+    const diff = rows.reduce((n, r) => n + r.diff, 0);
     return {
       name: state.groupNames[g - 1],
-      points: rows.reduce((n, r) => n + r.points, 0),
-      wins: rows.reduce((n, r) => n + r.wins, 0),
+      wins, diff,
+      pct: played ? wins / played : 0,
     };
-  }).sort((a, b) => b.points - a.points || b.wins - a.wins || a.name.localeCompare(b.name));
+  }).sort((a, b) => b.pct - a.pct || b.diff - a.diff || a.name.localeCompare(b.name));
 }
 
 function standingsList() {
@@ -201,7 +207,7 @@ function standingsList() {
 }
 
 function standingsBodyHTML() {
-  const note = `<p class="note">Each player/team receives their side's score. Ranked by points, then wins.</p>`;
+  const note = `<p class="note">Ranked by win %, then point difference (+/−).</p>`;
   if (!usesGroups()) return standingsTableHTML(state.players, 'standing-rows') + note;
   const seg = ['overall', '1', '2', 'totals'].map(f => {
     const label = f === 'overall' ? 'Overall' : f === 'totals' ? 'Totals' : esc(state.groupNames[Number(f) - 1]);
@@ -210,10 +216,10 @@ function standingsBodyHTML() {
   let body;
   if (standView === 'totals') {
     const rows = groupTotals()
-      .map((t, i) => `<tr><td>${i + 1}. ${esc(t.name)}</td><td>${t.wins}</td><td class="pts">${t.points}</td></tr>`)
+      .map((t, i) => `<tr><td>${i + 1}. ${esc(t.name)}</td><td>${t.wins}</td><td>${fmtDiff(t.diff)}</td><td class="pts">${fmtPct(t.pct)}</td></tr>`)
       .join('');
     body = `<table>
-      <thead><tr><th>Group</th><th>W</th><th>Pts</th></tr></thead>
+      <thead><tr><th>Group</th><th>W</th><th>+/−</th><th class="pts">Win%</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>`;
   } else {
@@ -236,15 +242,15 @@ function topSummary(list) {
     if (r.rank > 3) break;
     const last = groups[groups.length - 1];
     if (last && last.rank === r.rank) last.names.push(r.name);
-    else groups.push({ rank: r.rank, points: r.points, names: [r.name] });
+    else groups.push({ rank: r.rank, pct: r.pct, names: [r.name] });
   }
-  return groups.map(g => `${g.names.join(' / ')} ${g.points}`).join(' · ');
+  return groups.map(g => `${g.names.join(' / ')} ${fmtPct(g.pct)}`).join(' · ');
 }
 
 function standingsSummary() {
   if (!standingsHasScores()) return '';
   if (usesGroups() && standView === 'totals') {
-    return groupTotals().map(t => `${t.name} ${t.points}`).join(' · ');
+    return groupTotals().map(t => `${t.name} ${fmtPct(t.pct)}`).join(' · ');
   }
   return topSummary(standingsList());
 }
@@ -299,7 +305,7 @@ function nextRound() {
     state.rounds.push(r);
     openPanel = 'round:0';
   } else {
-    if (!current.matches.every(isMatchDone)) return;
+    if (state.format === 'mexicano' && !current.matches.every(isMatchDone)) return;
     const round = generateRound(state);
     if (!round) { alert('Not enough active players for another round.'); return; }
     state.rounds.push(round);

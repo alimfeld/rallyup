@@ -1,4 +1,4 @@
-const CACHE = 'rallyup-v24';
+const CACHE = 'rallyup-v31';
 const ASSETS = ['./', './index.html', './style.css', './app.js', './algo.js', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', e => {

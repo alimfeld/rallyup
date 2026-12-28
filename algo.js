@@ -11,24 +11,32 @@ export function gamesPlayed(rounds, id) {
   return n;
 }
 
+// Ranked by win %, then point difference (draws count as half a win).
 export function computeStandings(players, rounds) {
-  const rows = new Map(players.map(p => [p.id, { id: p.id, name: p.name, points: 0, wins: 0, played: 0 }]));
+  const rows = new Map(players.map(p => [p.id, { id: p.id, name: p.name, points: 0, against: 0, wins: 0, played: 0, diff: 0, pct: 0 }]));
   for (const r of rounds) for (const m of r.matches) {
     if (!isMatchDone(m)) continue;
     const sa = Number(m.sa), sb = Number(m.sb);
-    for (const id of m.a) {
-      const x = rows.get(id); if (!x) continue;
-      x.points += sa; x.played++; if (sa > sb) x.wins++;
-    }
-    for (const id of m.b) {
-      const x = rows.get(id); if (!x) continue;
-      x.points += sb; x.played++; if (sb > sa) x.wins++;
-    }
+    const add = (x, sf, sA) => {
+      x.points += sf; x.against += sA; x.played++;
+      if (sf > sA) x.wins++; else if (sf === sA) x.wins += 0.5;
+    };
+    for (const id of m.a) { const x = rows.get(id); if (x) add(x, sa, sb); }
+    for (const id of m.b) { const x = rows.get(id); if (x) add(x, sb, sa); }
   }
-  const sorted = [...rows.values()].sort((x, y) => y.points - x.points || y.wins - x.wins || x.name.localeCompare(y.name));
-  let prevPoints = null, prevRank = 0;
+  for (const x of rows.values()) {
+    x.diff = x.points - x.against;
+    if (x.played) x.pct = x.wins / x.played;
+  }
+  const same = (x, y) =>
+    !!x.played === !!y.played &&
+    Math.abs(x.pct - y.pct) <= 1e-9 && x.diff === y.diff;
+  const sorted = [...rows.values()].sort((x, y) =>
+    (y.played ? 1 : 0) - (x.played ? 1 : 0) ||
+    y.pct - x.pct || y.diff - x.diff || x.name.localeCompare(y.name));
+  let prev = null, prevRank = 0;
   sorted.forEach((row, i) => {
-    if (row.points !== prevPoints) { prevRank = i + 1; prevPoints = row.points; }
+    if (!prev || !same(row, prev)) { prevRank = i + 1; prev = row; }
     row.rank = prevRank;
   });
   return sorted;

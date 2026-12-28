@@ -7,7 +7,7 @@ Minimal single-screen PWA to run a small tournament (pickleball, etc.).
 3. Pick **grouping**: **Open** (no split), **Versus** (two groups play against each other — works with Fixed or Rotating doubles), or **Mixed** (two groups, every team one from each — Rotating doubles only). Grouped setups split players into two named groups.
 4. Press Continue, set courts and add players, then press Start tournament. Rounds show up as you play; press Next round after entering scores.
 5. Header buttons toggle the Players panel (courts, pause/resume, late arrivals) and Standings, which stays hidden until clicked.
-- Enter team scores; standings (points, wins, games played) update live.
+- Enter team scores; standings (win %, point difference +/−, wins, games played) update live.
 - Players can be paused/resumed or added late; they join from the next round.
 - State is saved in localStorage; works offline after first load.
 
