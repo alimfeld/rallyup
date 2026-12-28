@@ -116,8 +116,6 @@ footer.bar {
 footer.bar .inner { width: 100%; max-width: 532px; display: flex; gap: 8px; }
 footer.bar button { flex: 1; padding: 14px; }
 
-/* hide the fixed bar while the soft keyboard is up so it doesn't cover the focused field */
-body.keyboard-open footer.bar { display: none; }
 
 /* mode picker */
 .mode-card {
