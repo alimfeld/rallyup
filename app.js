@@ -33,8 +33,15 @@ export function parseState(raw) {
     if (!saved || typeof saved !== 'object') return emptyState();
     const s = { ...emptyState(), ...saved };
     if (!FORMATS[s.format]) s.format = 'americano';
-    if (!TEAMS[s.teams]) s.teams = 'rotating';
-    if (!GROUPS[s.groups]) s.groups = 'open';
+    // Old saves stored one mode as type/composition; keep fixed pairs as one side.
+    if (!TEAMS[saved.teams]) {
+      s.teams = saved.type === 'fixed' ? 'fixed'
+        : saved.composition === 'mixed' ? 'mixed'
+        : saved.type === 'singles' ? 'singles' : 'rotating';
+    }
+    if (!GROUPS[saved.groups]) {
+      s.groups = saved.composition === 'pools' || saved.composition === 'versus' ? saved.composition : 'open';
+    }
     s.courts = Math.min(10, Math.max(1, Number(s.courts) || 2));
     const classes = Array.isArray(saved.classNames) ? saved.classNames : [];
     s.classNames = [0, 1].map(i => typeof classes[i] === 'string' && classes[i].trim() ? classes[i] : defaultClassName(i));
@@ -455,6 +462,7 @@ doc?.addEventListener('submit', e => {
   } else if (form.matches('.add-row')) {
     const group = Number(form.dataset.group) || 0;
     if (state.teams === 'fixed') {
+      // shortcut: a fixed pair is one pseudo-player named "A & B"; split it if per-player stats are ever needed.
       const [a, b] = [...form.querySelectorAll('input')].map(i => i.value.trim());
       if (a && b) addPlayer(`${a} & ${b}`, group);
     } else {

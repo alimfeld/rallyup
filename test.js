@@ -594,3 +594,41 @@ test("30. Pools: court budget follows group size and redistributes capped courts
   const r1 = generateRound(s2, seeded(2));
   assert.deepEqual(r1.matches.map(m => grp2(m.a[0])).sort(), [1, 2], 'round 1 gives small group a court');
 });
+
+test('Legacy saved fixed state keeps each pair on its own side', () => {
+  // Pre-split save format: type/composition with one entrant per fixed pair.
+  const legacy = JSON.stringify({
+    format: 'americano', type: 'fixed', composition: 'open', courts: 2,
+    players: [{ id: 'p1', name: 'A & B' }, { id: 'p2', name: 'C & D' }, { id: 'p3', name: 'E & F' }, { id: 'p4', name: 'G & H' }],
+    paused: [], rounds: [],
+  });
+  const s = parseState(legacy);
+  assert.equal(s.teams, 'fixed');
+  assert.equal(s.groups, 'open');
+  for (let i = 0; i < 3; i++) {
+    const r = generateRound(s, seeded(i + 1));
+    assert.equal(r.matches.length, 2);
+    for (const m of r.matches) {
+      assert.equal(m.a.length, 1, 'one pair per side');
+      assert.equal(m.b.length, 1, 'one pair per side');
+    }
+    s.rounds.push(r);
+  }
+});
+
+test('Fixed pairs never get paired into a team in any format or grouping', () => {
+  const ps = Array.from({ length: 8 }, (_, i) => ({ id: 'p' + (i + 1), name: `T${i + 1} & U${i + 1}`, group: i < 4 ? 1 : 2 }));
+  for (const format of ['americano', 'mexicano', 'swiss']) {
+    for (const groups of ['open', 'pools', 'versus']) {
+      for (const courts of [1, 2]) {
+        const state = { format, teams: 'fixed', groups, courts, groupNames: ['A', 'B'], players: ps, paused: [], rounds: [] };
+        const r = generateRound(state, seeded(5));
+        assert.ok(r, `${format}/${groups}/${courts} generates`);
+        for (const m of r.matches) {
+          assert.equal(m.a.length, 1, `${format}/${groups}: one pair per side`);
+          assert.equal(m.b.length, 1, `${format}/${groups}: one pair per side`);
+        }
+      }
+    }
+  }
+});
