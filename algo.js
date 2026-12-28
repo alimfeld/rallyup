@@ -54,10 +54,15 @@ export function resolveMode(state) {
   };
 }
 
+function eligiblePlayers(state) {
+  const { players, paused = [] } = state;
+  return players.filter(p => !paused.includes(p.id));
+}
+
 export function canGenerate(state) {
-  const { players, paused = [], courts } = state;
+  const { courts } = state;
   const m = resolveMode(state);
-  const eligible = players.filter(p => !paused.includes(p.id));
+  const eligible = eligiblePlayers(state);
   if (m.versus || m.mixed) {
     const g1 = eligible.filter(p => p.group === 1).length;
     const g2 = eligible.filter(p => p.group === 2).length;
@@ -227,10 +232,9 @@ function mexicanoVersus(g1, g2, players, rounds, sideSize) {
 }
 
 export function generateRound(state, rng = Math.random) {
-  if (!canGenerate(state)) return null;
-  const { players, paused = [], rounds = [], courts, format = 'americano', type = 'doubles', composition = 'open' } = state;
+  const { players, rounds = [], courts, format = 'americano' } = state;
   const m = resolveMode(state);
-  const eligible = players.filter(p => !paused.includes(p.id));
+  const eligible = eligiblePlayers(state);
   const counts = new Map();
   for (const r of rounds) for (const mt of r.matches) {
     for (const id of mt.a) counts.set(id, (counts.get(id) || 0) + 1);
@@ -242,6 +246,7 @@ export function generateRound(state, rng = Math.random) {
     const g1 = byPlayed(eligible.filter(p => p.group === 1));
     const g2 = byPlayed(eligible.filter(p => p.group === 2));
     const nCourts = Math.min(courts, Math.floor(g1.length / m.sideSize), Math.floor(g2.length / m.sideSize));
+    if (nCourts < 1) return null;
     const take = nCourts * m.sideSize;
     const p1 = g1.slice(0, take).map(p => p.id);
     const p2 = g2.slice(0, take).map(p => p.id);
@@ -255,6 +260,7 @@ export function generateRound(state, rng = Math.random) {
   }
 
   const nCourts = Math.min(courts, Math.floor(eligible.length / m.perMatch));
+  if (nCourts < 1) return null;
   const sorted = byPlayed(eligible);
   const playing = sorted.slice(0, nCourts * m.perMatch).map(p => p.id);
   const bench = sorted.slice(nCourts * m.perMatch).map(p => p.id);

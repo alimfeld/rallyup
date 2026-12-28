@@ -23,14 +23,19 @@ function load() {
     const saved = JSON.parse(localStorage.getItem(KEY));
     if (!saved || typeof saved !== 'object') return emptyState();
     const s = { ...emptyState(), ...saved };
+    const validMatch = m => m && Array.isArray(m.a) && Array.isArray(m.b);
     if (!Array.isArray(s.players) || !Array.isArray(s.paused) || !Array.isArray(s.rounds) ||
         !Array.isArray(s.groupNames) ||
-        s.rounds.some(r => !r || !Array.isArray(r.matches) || !Array.isArray(r.bench))) return emptyState();
+        s.players.some(p => !p || typeof p.id !== 'string') ||
+        s.rounds.some(r => !r || !Array.isArray(r.matches) || !Array.isArray(r.bench) || !r.matches.every(validMatch)))
+      return emptyState();
     if (!FORMATS[s.format]) s.format = 'americano';
     if (!TEAMS[s.type]) s.type = 'doubles';
     if (!COMPOSITIONS[s.composition] || (s.type !== 'doubles' && s.composition === 'mixed')) s.composition = 'open';
     s.courts = Math.min(10, Math.max(1, Number(s.courts) || 2));
     s.groupNames = [0, 1].map(i => String(s.groupNames[i] || (i ? 'Group B' : 'Group A')));
+    const ids = new Set(s.players.map(p => p.id));
+    s.paused = s.paused.filter(id => ids.has(id));
     if (s.rounds.length) s.entered = true;
     return s;
   } catch {
@@ -57,13 +62,6 @@ function footerState() {
   return canStartRound() ? { label: 'Next round', disabled: false } : { label: 'Need more active players', disabled: true };
 }
 
-function syncFooter() {
-  const btn = document.getElementById('next');
-  if (!btn) return;
-  const f = footerState();
-  btn.disabled = f.disabled;
-  btn.textContent = f.label;
-}
 let state = load();
 let openPanel = started() ? 'round:' + (state.rounds.length - 1) : 'players';
 let standView = 'overall';
@@ -140,11 +138,14 @@ function playersPanelHTML() {
 }
 
 function matchHTML(m, mi, ri) {
-  const team = (ids, side) => `
+  const team = (ids, side) => {
+    const names = esc(ids.map(nameOf).join(' & '));
+    return `
     <div class="team">
-      <span class="names">${ids.map(id => esc(nameOf(id))).join(' & ')}</span>
-      <input class="score" type="number" inputmode="numeric" min="0" data-r="${ri}" data-m="${mi}" data-side="${side}" value="${m['s' + side] ?? ''}" aria-label="Score ${side === 'a' ? 'team 1' : 'team 2'}">
+      <span class="names">${names}</span>
+      <input class="score" type="number" inputmode="numeric" min="0" data-r="${ri}" data-m="${mi}" data-side="${side}" value="${m['s' + side] ?? ''}" aria-label="Court ${mi + 1} team ${side === 'a' ? 1 : 2} score, ${names}">
     </div>`;
+  };
   return `<div class="match"><div class="court">Court ${mi + 1}</div>${team(m.a, 'a')}${team(m.b, 'b')}</div>`;
 }
 
@@ -323,7 +324,7 @@ function addPlayer(name, group) {
   document.querySelector(`.add-row[data-group="${group || 0}"] input`)?.focus();
 }
 
-function updateFooterAndSummaries(ri) {
+function refreshDerived(ri) {
   if (openPanel === 'standings') {
     const body = document.querySelector('[data-acc="standings"] .acc-body');
     if (body) body.innerHTML = standingsBodyHTML();
@@ -332,9 +333,15 @@ function updateFooterAndSummaries(ri) {
   if (sSum) sSum.textContent = standingsSummary();
   const sAcc = document.querySelector('[data-acc="standings"]');
   if (sAcc) sAcc.classList.toggle('hidden', !standingsHasScores());
-  const rSum = document.querySelector(`[data-sum="round:${ri}"]`);
-  if (rSum) rSum.textContent = roundSummary(ri);
-  syncFooter();
+  if (ri !== undefined) {
+    const rSum = document.querySelector(`[data-sum="round:${ri}"]`);
+    if (rSum) rSum.textContent = roundSummary(ri);
+  }
+  const btn = document.getElementById('next');
+  if (!btn) return;
+  const f = footerState();
+  btn.disabled = f.disabled;
+  btn.textContent = f.label;
 }
 
 document.addEventListener('click', e => {
@@ -391,10 +398,12 @@ document.addEventListener('change', e => {
     save();
     const sum = document.querySelector('[data-sum="players"]');
     if (sum) sum.textContent = playersSummary();
-    syncFooter();
+    refreshDerived();
   } else if (t.classList.contains('group-name')) {
     state.groupNames[Number(t.dataset.g) - 1] = t.value.trim() || (Number(t.dataset.g) === 1 ? 'Group A' : 'Group B');
     t.value = state.groupNames[Number(t.dataset.g) - 1];
+    save();
+  } else if (t.matches('input.score')) {
     save();
   }
 });
@@ -405,8 +414,7 @@ document.addEventListener('input', e => {
   const ri = Number(t.dataset.r);
   const m = state.rounds[ri].matches[Number(t.dataset.m)];
   m['s' + t.dataset.side] = t.value === '' ? null : Math.max(0, Number(t.value) || 0);
-  save();
-  updateFooterAndSummaries(ri);
+  refreshDerived(ri);
 });
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
