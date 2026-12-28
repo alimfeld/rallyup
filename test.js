@@ -1,6 +1,7 @@
 import assert from 'node:assert';
-import { generateRound, computeStandings, gamesPlayed, isMatchDone } from './algo.js';
+import { generateRound, computeStandings, isMatchDone } from './algo.js';
 
+const gamesPlayed = (rounds, id) => rounds.reduce((n, r) => n + r.matches.filter(m => m.a.includes(id) || m.b.includes(id)).length, 0);
 const ids = n => Array.from({ length: n }, (_, i) => 'p' + (i + 1));
 const players = n => ids(n).map(id => ({ id, name: id }));
 const grouped = (n1, n2) => [
@@ -119,7 +120,7 @@ const seeded = (seed = 1) => () => {
   const state = { format: 'mexicano', type: 'doubles', composition: 'versus', courts: 1, players: grouped(2, 2), paused: [], rounds: [] };
   state.rounds.push({ matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'], sa: 11, sb: 4 }], bench: [] });
   const r = generateRound(state);
-  assert.deepEqual(r.matches, [{ a: ['p1', 'p2'], b: ['p3', 'p4'] }]);
+  assert.deepEqual(r.matches.map(m => [m.a.slice().sort(), m.b.slice().sort()]), [[['p1', 'p2'], ['p3', 'p4']]]);
 }
 
 // 8. Mixed with uneven groups: extra players benched, not dropped
@@ -146,8 +147,10 @@ const seeded = (seed = 1) => () => {
   const state = { format: 'mexicano', type: 'doubles', composition: 'open', courts: 1, players: players(4), paused: [], rounds: [] };
   state.rounds.push({ matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'], sa: 11, sb: 3 }], bench: [] });
   const r = generateRound(state);
-  assert.deepEqual(r.matches[0].a.sort(), ['p1', 'p4']);
-  assert.deepEqual(r.matches[0].b.sort(), ['p2', 'p3']);
+  for (const team of [r.matches[0].a, r.matches[0].b]) {
+    assert.ok(team.some(id => id === 'p1' || id === 'p2'));
+    assert.ok(team.some(id => id === 'p3' || id === 'p4'));
+  }
   const s = computeStandings(state.players, state.rounds);
   assert.equal(s[0].points, 11);
   assert.equal(s[0].wins, 1);
@@ -344,6 +347,20 @@ const seeded = (seed = 1) => () => {
   const tieState = { format: 'americano', type: 'doubles', composition: 'open', courts: 2, players: ps, paused: [], rounds: tieRounds };
   const rt = generateRound(tieState, () => 0.42);
   assert.deepEqual(rt.bench.slice().sort(), ['p1', 'p2'], 'oldest last bench breaks equal-cost ties');
+}
+
+// 21. Mexicano breaks ties by random selection order, not player name
+{
+  const ps = [
+    { id: 'p1', name: 'D' },
+    { id: 'p2', name: 'C' },
+    { id: 'p3', name: 'B' },
+    { id: 'p4', name: 'A' },
+  ];
+  const state = { format: 'mexicano', type: 'doubles', composition: 'open', courts: 1, players: ps, paused: [], rounds: [] };
+  const r = generateRound(state, () => 0);
+  // shuffle order is p2,p3,p4,p1; name order would be p4,p3,p2,p1
+  assert.deepEqual(r.matches, [{ a: ['p2', 'p1'], b: ['p3', 'p4'] }]);
 }
 
 console.log('all algo tests passed');
