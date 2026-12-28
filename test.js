@@ -1,0 +1,190 @@
+import assert from 'node:assert';
+import { generateRound, computeStandings, gamesPlayed, isMatchDone } from './algo.js';
+
+const ids = n => Array.from({ length: n }, (_, i) => 'p' + (i + 1));
+const players = n => ids(n).map(id => ({ id, name: id }));
+const grouped = (n1, n2) => [
+  ...ids(n1).map((id, i) => ({ id, name: id, group: 1 })),
+  ...Array.from({ length: n2 }, (_, i) => ({ id: 'p' + (n1 + i + 1), name: 'p' + (n1 + i + 1), group: 2 })),
+];
+const allIds = ms => ms.flatMap(m => [...m.a, ...m.b]);
+
+// 1. Doubles Americano: structure, bench rotation, no repeated partners
+{
+  const state = { format: 'americano', type: 'doubles', composition: 'open', courts: 2, players: players(10), paused: [], rounds: [] };
+  const round = generateRound(state, () => 0.42);
+  assert.equal(round.matches.length, 2);
+  assert.equal(round.bench.length, 2);
+  assert.equal(new Set(allIds(round.matches)).size, 8);
+  for (let i = 0; i < 6; i++) state.rounds.push(generateRound(state));
+  const counts = ids(10).map(id => gamesPlayed(state.rounds, id));
+  assert.ok(Math.max(...counts) - Math.min(...counts) <= 1, 'bench rotates: ' + counts);
+
+  const s2 = { format: 'americano', type: 'doubles', composition: 'open', courts: 2, players: players(8), paused: [], rounds: [] };
+  for (let i = 0; i < 2; i++) {
+    const r = generateRound(s2);
+    r.matches.forEach(m => { m.sa = 5; m.sb = 3; });
+    s2.rounds.push(r);
+  }
+  const pairs = s2.rounds.flatMap(r => r.matches.flatMap(m => [...m.a].sort().join('|') + ',' + [...m.b].sort().join('|')));
+  const partnerKeys = s2.rounds.flatMap(r => r.matches.flatMap(m => [m.a.sort().join('|'), m.b.sort().join('|')]));
+  assert.equal(new Set(partnerKeys).size, partnerKeys.length, 'partners should not repeat: ' + partnerKeys);
+  assert.ok(pairs.length === 4);
+}
+
+// 2. Singles: 1v1, bench fairness, avoids repeat opponents
+{
+  const state = { format: 'americano', type: 'fixed', courts: 2, players: players(6), paused: [], rounds: [] };
+  const r = generateRound(state, () => 0.3);
+  assert.equal(r.matches.length, 2);
+  assert.equal(r.bench.length, 2);
+  for (const m of r.matches) assert.equal(m.a.length, 1), assert.equal(m.b.length, 1);
+  for (let i = 0; i < 3; i++) state.rounds.push(generateRound(state));
+  const counts = ids(6).map(id => gamesPlayed(state.rounds, id));
+  assert.ok(Math.max(...counts) - Math.min(...counts) <= 1, 'singles bench rotates: ' + counts);
+  const opps = state.rounds.flatMap(r => r.matches.map(m => [m.a[0], m.b[0]].sort().join('|')));
+  assert.equal(new Set(opps).size, opps.length, 'opponents should not repeat: ' + opps);
+}
+
+// 3. Fixed teams: each entrant is one team (single id), ranked and matched as units
+{
+  const teams = ids(4).map(id => ({ id, name: id + ' & ' + id + 'b' }));
+  const state = { format: 'mexicano', type: 'fixed', courts: 2, players: teams, paused: [], rounds: [] };
+  state.rounds.push({ matches: [{ a: ['p1'], b: ['p2'], sa: 11, sb: 5 }, { a: ['p3'], b: ['p4'], sa: 11, sb: 2 }], bench: [] });
+  const r = generateRound(state);
+  assert.deepEqual(r.matches, [{ a: ['p1'], b: ['p3'] }, { a: ['p2'], b: ['p4'] }]);
+  const st = computeStandings(teams, state.rounds);
+  assert.equal(st[0].id, 'p1');
+  assert.equal(st[0].points, 11);
+}
+
+// 4. Mixed Americano: every team has one player from each group
+{
+  const state = { format: 'americano', type: 'doubles', composition: 'mixed', courts: 2, players: grouped(4, 4), paused: [], rounds: [] };
+  const grp = id => state.players.find(p => p.id === id).group;
+  for (let i = 0; i < 4; i++) {
+    const r = generateRound(state);
+    assert.equal(r.matches.length, 2);
+    assert.equal(r.bench.length, 0);
+    assert.equal(new Set(allIds(r.matches)).size, 8);
+    for (const m of r.matches) {
+      assert.notEqual(grp(m.a[0]), grp(m.a[1]), 'team A mixed');
+      assert.notEqual(grp(m.b[0]), grp(m.b[1]), 'team B mixed');
+    }
+    r.matches.forEach(m => { m.sa = 11; m.sb = 7; });
+    state.rounds.push(r);
+  }
+}
+
+// 5. Mixed Mexicano: strongest from each group split across teams
+{
+  const state = { format: 'mexicano', type: 'doubles', composition: 'mixed', courts: 1, players: grouped(2, 2), paused: [], rounds: [] };
+  state.rounds.push({ matches: [{ a: ['p1', 'p4'], b: ['p2', 'p3'], sa: 11, sb: 5 }], bench: [] });
+  // g1 ranks: p1 > p2, g2 ranks: p4 > p3 -> p1+p3 vs p2+p4
+  const r = generateRound(state);
+  assert.deepEqual(r.matches, [{ a: ['p1', 'p3'], b: ['p2', 'p4'] }]);
+}
+
+// 6. Versus Americano: same-group teams, cross-group opponents, even groups rotate bench
+{
+  const state = { format: 'americano', type: 'doubles', composition: 'versus', courts: 2, players: grouped(5, 5), paused: [], rounds: [] };
+  const grp = id => state.players.find(p => p.id === id).group;
+  for (let i = 0; i < 4; i++) {
+    const r = generateRound(state);
+    assert.equal(r.matches.length, 2);
+    assert.equal(r.bench.length, 2);
+    assert.equal(r.bench.filter(id => grp(id) === 1).length, 1, 'one benched per group');
+    for (const m of r.matches) {
+      assert.equal(grp(m.a[0]), grp(m.a[1]), 'team A same group');
+      assert.equal(grp(m.b[0]), grp(m.b[1]), 'team B same group');
+      assert.notEqual(grp(m.a[0]), grp(m.b[0]), 'opponents cross group');
+    }
+    state.rounds.push(r);
+  }
+  const counts = ids(10).map(id => gamesPlayed(state.rounds, id));
+  assert.ok(Math.max(...counts) - Math.min(...counts) <= 1, 'versus bench rotates: ' + counts);
+}
+
+// 7. Versus Mexicano: top two of each group meet
+{
+  const state = { format: 'mexicano', type: 'doubles', composition: 'versus', courts: 1, players: grouped(2, 2), paused: [], rounds: [] };
+  state.rounds.push({ matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'], sa: 11, sb: 4 }], bench: [] });
+  const r = generateRound(state);
+  assert.deepEqual(r.matches, [{ a: ['p1', 'p2'], b: ['p3', 'p4'] }]);
+}
+
+// 8. Mixed with uneven groups: extra players benched, not dropped
+{
+  const state = { format: 'americano', type: 'doubles', composition: 'mixed', courts: 2, players: grouped(5, 4), paused: [], rounds: [] };
+  const r = generateRound(state);
+  assert.equal(r.matches.length, 2);
+  assert.equal(r.bench.length, 1);
+  assert.equal(state.players.find(p => p.id === r.bench[0]).group, 1);
+}
+
+// 9. Paused players sit out; too few eligible -> null
+{
+  const state = { format: 'americano', type: 'doubles', composition: 'open', courts: 1, players: players(6), paused: ['p1', 'p2', 'p3'], rounds: [] };
+  assert.equal(generateRound(state), null);
+  state.paused = ['p1'];
+  const r = generateRound(state);
+  assert.ok(!allIds(r.matches).includes('p1') && !r.bench.includes('p1'));
+  assert.equal(allIds(r.matches).length + r.bench.length, 5);
+}
+
+// 10. Mexicano doubles stats + standings
+{
+  const state = { format: 'mexicano', type: 'doubles', composition: 'open', courts: 1, players: players(4), paused: [], rounds: [] };
+  state.rounds.push({ matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'], sa: 11, sb: 3 }], bench: [] });
+  const r = generateRound(state);
+  assert.deepEqual(r.matches[0].a.sort(), ['p1', 'p4']);
+  assert.deepEqual(r.matches[0].b.sort(), ['p2', 'p3']);
+  const s = computeStandings(state.players, state.rounds);
+  assert.equal(s[0].points, 11);
+  assert.equal(s[0].wins, 1);
+  assert.equal(s[3].points, 3);
+  assert.ok(isMatchDone(state.rounds[0].matches[0]));
+}
+
+// 13. Fresh matches have no scores and are not done
+{
+  const fresh = generateRound({ format: 'americano', type: 'doubles', courts: 1, players: players(4), paused: [], rounds: [] });
+  assert.equal(isMatchDone(fresh.matches[0]), false);
+  fresh.matches[0].sa = 0; fresh.matches[0].sb = null;
+  assert.equal(isMatchDone(fresh.matches[0]), false);
+  fresh.matches[0].sb = 0;
+  assert.equal(isMatchDone(fresh.matches[0]), true);
+}
+
+// 14. Equal points share the same rank (1, 1, 3, 3)
+{
+  const st = computeStandings(players(4), [{ matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'], sa: 11, sb: 5 }], bench: [] }]);
+  assert.deepEqual(st.map(r => r.rank), [1, 1, 3, 3]);
+}
+
+console.log('all algo tests passed');
+
+// 11. Versus with fixed sides: groups play each other, one entrant per side
+{
+  const state = { format: 'americano', type: 'fixed', composition: 'versus', courts: 2, players: grouped(3, 3), paused: [], rounds: [] };
+  const r = generateRound(state, () => 0.4);
+  assert.equal(r.matches.length, 2);
+  assert.equal(r.bench.length, 2);
+  for (const m of r.matches) {
+    assert.equal(m.a.length, 1); assert.equal(m.b.length, 1);
+    assert.equal(state.players.find(p => p.id === m.a[0]).group, 1);
+    assert.equal(state.players.find(p => p.id === m.b[0]).group, 2);
+  }
+  const counts = ids(6).map(id => gamesPlayed([r], id));
+  assert.deepEqual(counts.filter(c => c === 1).length, 4);
+}
+
+// 12. Versus + fixed + Mexicano: rank 1 of each group meet
+{
+  const state = { format: 'mexicano', type: 'fixed', composition: 'versus', courts: 2, players: grouped(2, 2), paused: [], rounds: [] };
+  state.rounds.push({ matches: [{ a: ['p1'], b: ['p3'], sa: 11, sb: 2 }, { a: ['p2'], b: ['p4'], sa: 11, sb: 8 }], bench: [] });
+  // g1: p1(11) > p2(11, tie by name) ; g2: p4(8) > p3(2)
+  const r = generateRound(state);
+  assert.deepEqual(r.matches, [{ a: ['p1'], b: ['p4'] }, { a: ['p2'], b: ['p3'] }]);
+}
+console.log('versus-fixed tests passed');
