@@ -176,4 +176,11 @@ header .actions button.ghost { padding: 6px 4px; }
 .acc-title { font-weight: 600; white-space: nowrap; }
 .acc-sum { flex: 1; min-width: 0; text-align: right; font-size: .8rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .acc-body { padding: 0 14px 14px; display: flex; flex-direction: column; gap: 10px; }
+.acc-head:active { background: var(--bg); }
+
+/* touch targets: 44px minimum on touch devices */
+@media (pointer: coarse) {
+  button, input, select { min-height: 44px; }
+  .chip-btn { min-height: 0; padding: 14px 15px; margin: -12px -9px -12px 0; }
+}
 
