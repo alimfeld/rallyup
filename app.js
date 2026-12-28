@@ -2,27 +2,30 @@ import { generateRound, canGenerate, computeStandings, isMatchDone } from './alg
 
 const doc = typeof document !== 'undefined' ? document : null;
 
-const KEY = 'rallyup-v2';
+const KEY = 'rallyup-v3';
 const FORMATS = {
   americano: { name: 'Americano', desc: 'Avoids repeats' },
   mexicano: { name: 'Mexicano', desc: 'Ranked pairings', needsScores: true },
   swiss: { name: 'Swiss', desc: 'Level matchups', needsScores: true },
 };
 const TEAMS = {
-  doubles: { name: 'Doubles', desc: 'Rotating partners' },
-  fixed: { name: 'Fixed', desc: 'Singles or fixed pairs' },
+  rotating: { name: 'Rotating', desc: 'Rotating partners' },
+  mixed: { name: 'Mixed', desc: 'One from each class' },
+  fixed: { name: 'Fixed', desc: 'Pre-entered pairs' },
+  singles: { name: 'Singles', desc: 'One player per side' },
 };
-const COMPOSITIONS = {
+const GROUPS = {
   open: { name: 'Open', desc: 'No split' },
-  mixed: { name: 'Mixed', desc: 'One from each group' },
-  versus: { name: 'Versus', desc: 'Groups play each other' },
   pools: { name: 'Pools', desc: 'Each group plays itself' },
+  versus: { name: 'Versus', desc: 'Groups play each other' },
 };
 
 function emptyState() {
-  return { format: 'americano', type: 'doubles', composition: 'open', entered: false, courts: 2, groupNames: ['Group A', 'Group B'], players: [], paused: [], rounds: [] };
+  return { format: 'americano', teams: 'rotating', groups: 'open', entered: false, courts: 2, classNames: ['Class A', 'Class B'], groupNames: ['Group A', 'Group B'], players: [], paused: [], rounds: [] };
 }
-const defaultGroupName = i => i < 26 ? 'Group ' + String.fromCharCode(65 + i) : 'Group ' + (i + 1);
+const letter = i => i < 26 ? String.fromCharCode(65 + i) : String(i + 1);
+const defaultGroupName = (groups, i) => (groups === 'pools' ? 'Pool ' : 'Group ') + letter(i);
+const defaultClassName = i => 'Class ' + letter(i);
 
 export function parseState(raw) {
   try {
@@ -30,22 +33,29 @@ export function parseState(raw) {
     if (!saved || typeof saved !== 'object') return emptyState();
     const s = { ...emptyState(), ...saved };
     if (!FORMATS[s.format]) s.format = 'americano';
-    if (!TEAMS[s.type]) s.type = 'doubles';
-    if (!COMPOSITIONS[s.composition] || (s.type !== 'doubles' && s.composition === 'mixed')) s.composition = 'open';
+    if (!TEAMS[s.teams]) s.teams = 'rotating';
+    if (!GROUPS[s.groups]) s.groups = 'open';
     s.courts = Math.min(10, Math.max(1, Number(s.courts) || 2));
+    const classes = Array.isArray(saved.classNames) ? saved.classNames : [];
+    s.classNames = [0, 1].map(i => typeof classes[i] === 'string' && classes[i].trim() ? classes[i] : defaultClassName(i));
     const names = Array.isArray(saved.groupNames) ? saved.groupNames : [];
-    s.groupNames = names.length >= 2
-      ? names.map((n, i) => typeof n === 'string' && n.trim() ? n : defaultGroupName(i))
-      : ['Group A', 'Group B'];
-    if (s.groupNames.length !== 2 && (s.composition === 'mixed' || s.composition === 'versus')) s.composition = 'open';
+    const groupCount = s.groups === 'versus' ? 2 : Math.max(2, Math.min(26, names.length || 2));
+    s.groupNames = Array.from({ length: groupCount }, (_, i) =>
+      typeof names[i] === 'string' && names[i].trim() ? names[i] : defaultGroupName(s.groups, i));
     const rawPlayers = Array.isArray(saved.players) ? saved.players : [];
     s.players = rawPlayers
       .filter(p => p && typeof p.id === 'string' && typeof p.name === 'string')
       .map(p => {
-        const group = Number(p.group);
-        return Number.isInteger(group) && group >= 1 && group <= s.groupNames.length
-          ? { id: p.id, name: p.name, group }
-          : { id: p.id, name: p.name };
+        const out = { id: p.id, name: p.name };
+        if (s.groups !== 'open') {
+          const group = Number(p.group);
+          if (Number.isInteger(group) && group >= 1 && group <= s.groupNames.length) out.group = group;
+        }
+        if (s.teams === 'mixed') {
+          const cls = Number(p.cls);
+          if (cls === 1 || cls === 2) out.cls = cls;
+        }
+        return out;
       });
     const ids = new Set(s.players.map(p => p.id));
     s.paused = Array.isArray(saved.paused) ? saved.paused.filter(id => ids.has(id)) : [];
@@ -68,10 +78,7 @@ function esc(s) {
 }
 const nameOf = id => state.players.find(p => p.id === id)?.name || '?';
 const started = () => state.rounds.length > 0;
-const usesGroups = () => state.composition === 'mixed' || state.composition === 'versus' || state.composition === 'pools';
-const compositionAllowed = (s, id) =>
-  (id !== 'mixed' || s.type === 'doubles') &&
-  (id === 'open' ? true : id === 'pools' ? s.groupNames.length >= 2 : s.groupNames.length === 2);
+const usesGroups = () => state.groups !== 'open';
 const groupIds = () => state.groupNames.map((_, i) => i + 1);
 const currentRound = () => state.rounds[state.rounds.length - 1];
 
@@ -101,19 +108,19 @@ function modeHTML() {
       <input type="radio" name="${name}" value="${id}" ${on ? 'checked' : ''} ${disabled ? 'disabled' : ''}>
       <strong>${label}</strong><span>${desc}</span>
     </label>`;
-  const fieldset = (legend, name, entries, current, disabled = () => false) => `
+  const fieldset = (legend, name, entries, current) => `
   <fieldset class="block">
     <legend>${legend}</legend>
     <div class="mode-grid">
-      ${Object.entries(entries).map(([id, o]) => card(name, id, o.name, o.desc, current === id, disabled(id))).join('')}
+      ${Object.entries(entries).map(([id, o]) => card(name, id, o.name, o.desc, current === id)).join('')}
     </div>
   </fieldset>`;
   return `
   <header><h1>RallyUp</h1></header>
   <form id="modes" class="modes">
     ${fieldset('Format', 'format', FORMATS, state.format)}
-    ${fieldset('Teams', 'type', TEAMS, state.type)}
-    ${fieldset('Grouping', 'composition', COMPOSITIONS, state.composition, id => !compositionAllowed(state, id))}
+    ${fieldset('Teams', 'teams', TEAMS, state.teams)}
+    ${fieldset('Groups', 'groups', GROUPS, state.groups)}
   </form>
   <footer class="bar"><div class="inner">
     <button class="primary" type="submit" form="modes">Continue</button>
@@ -132,28 +139,69 @@ function chipHTML(p) {
   return `<button class="chip ${paused ? 'paused' : ''}" data-action="${played ? 'toggle-pause' : 'remove-player'}" data-id="${p.id}" aria-label="${label}"><span>${esc(p.name)}</span><span class="chip-glyph" aria-hidden="true">${glyph}</span></button>`;
 }
 
+function classColHTML(group, cls) {
+  const list = state.players.filter(p => p.cls === cls && (!usesGroups() || p.group === group));
+  const label = state.classNames[cls - 1];
+  return `
+  <div class="class-col">
+    <div class="class-title" data-cls-title="${cls}">${esc(label)}</div>
+    <div class="chips">${list.map(chipHTML).join('') || '<span class="note">No players yet</span>'}</div>
+    <form class="add-row" data-group="${usesGroups() ? group : 0}" data-cls="${cls}" autocomplete="off">
+      <input placeholder="Add player" aria-label="${esc(label)}">
+      <button type="submit">Add</button>
+    </form>
+  </div>`;
+}
+function addRowHTML(group, placeholder, aria) {
+  if (state.teams === 'fixed') {
+    return `
+    <form class="add-row" data-group="${group}" autocomplete="off">
+      <input placeholder="Player 1" aria-label="Player 1">
+      <input placeholder="Player 2" aria-label="Player 2">
+      <button type="submit">Add</button>
+    </form>`;
+  }
+  return `
+    <form class="add-row" data-group="${group}" autocomplete="off">
+      <input placeholder="${placeholder}" aria-label="${aria}">
+      <button type="submit">Add</button>
+    </form>`;
+}
 function groupBlockHTML(group) {
-  const list = usesGroups() ? state.players.filter(p => p.group === group) : state.players;
-  const chips = list.map(chipHTML).join('');
-  const placeholder = state.type === 'fixed' ? 'Player or pair (e.g. Alex & Sam)' : 'Add player';
   const title = usesGroups()
     ? `<input class="group-name" data-g="${group}" value="${esc(state.groupNames[group - 1])}" aria-label="Group ${group} name">`
     : '';
+  if (state.teams === 'mixed') {
+    return `
+    <div class="group">
+      ${title}
+      <div class="class-cols">${[1, 2].map(c => classColHTML(group, c)).join('')}</div>
+    </div>`;
+  }
+  const list = usesGroups() ? state.players.filter(p => p.group === group) : state.players;
+  const placeholder = state.teams === 'singles' ? 'Player name' : 'Add player';
+  const aria = usesGroups() ? esc(state.groupNames[group - 1]) : 'Player name';
   return `
   <div class="group">
     ${title}
-    <div class="chips">${chips || '<span class="note">No players yet</span>'}</div>
-    <form class="add-row" data-group="${usesGroups() ? group : 0}" autocomplete="off">
-      <input placeholder="${placeholder}" aria-label="${usesGroups() ? esc(state.groupNames[group - 1]) : 'Player name'}">
-      <button type="submit">Add</button>
-    </form>
+    <div class="chips">${list.map(chipHTML).join('') || '<span class="note">No players yet</span>'}</div>
+    ${addRowHTML(usesGroups() ? group : 0, placeholder, aria)}
+  </div>`;
+}
+
+function classNamesHTML() {
+  return `
+  <p class="note">Class names</p>
+  <div class="class-names">
+    ${[1, 2].map(c => `<input class="class-name" data-c="${c}" value="${esc(state.classNames[c - 1])}" aria-label="Class ${c} name">`).join('')}
   </div>`;
 }
 
 function playersPanelHTML() {
   return `
   <label>Courts <input id="courts" type="number" min="1" max="10" inputmode="numeric" value="${state.courts}"></label>
-  ${state.composition === 'pools' ? `<label>Groups <input id="groups" type="number" min="2" max="26" inputmode="numeric" value="${state.groupNames.length}"></label>` : ''}
+  ${state.groups === 'pools' ? `<label>Groups <input id="groups" type="number" min="2" max="26" inputmode="numeric" value="${state.groupNames.length}"></label>` : ''}
+  ${state.teams === 'mixed' ? classNamesHTML() : ''}
   ${usesGroups() ? groupIds().map(groupBlockHTML).join('') : groupBlockHTML(0)}
   ${started() ? '<p class="note">Tap ❚❚ to pause from next round; new players join from next round. Scores already entered are kept.</p>' : ''}`;
 }
@@ -285,10 +333,8 @@ function accHTML(panel, title, summary, body, hidden = false) {
 }
 
 export function modeLabel(s) {
-  if (s.composition === 'versus') return s.type === 'fixed' ? 'Fixed versus' : 'Versus';
-  if (s.composition === 'mixed') return 'Mixed';
-  if (s.composition === 'pools') return 'Pools';
-  return s.type === 'fixed' ? 'Fixed' : 'Doubles';
+  const teams = TEAMS[s.teams]?.name || TEAMS.rotating.name;
+  return s.groups && s.groups !== 'open' && GROUPS[s.groups] ? `${teams} · ${GROUPS[s.groups].name}` : teams;
 }
 
 function tournamentHTML() {
@@ -326,7 +372,7 @@ function nextRound() {
   if (!round) {
     alert(started()
       ? 'Not enough active players for another round.'
-      : 'Not enough players for a match. Add players (2 per group for mixed/versus).');
+      : 'Not enough players for a match. Add players (Mixed: both classes; Versus: both groups).');
     return;
   }
   state.rounds.push(round);
@@ -335,16 +381,19 @@ function nextRound() {
   render();
 }
 
-function addPlayer(name, group) {
+function addPlayer(name, group, cls) {
   name = name.trim();
   if (!name) return;
   let n = state.players.length + 1;
   let id = 'p' + n;
   while (state.players.some(p => p.id === id)) id = 'p' + (++n);
-  state.players.push(group ? { id, name, group } : { id, name });
+  const p = { id, name };
+  if (group) p.group = group;
+  if (cls) p.cls = cls;
+  state.players.push(p);
   save();
   render();
-  document.querySelector(`.add-row[data-group="${group || 0}"] input`)?.focus();
+  document.querySelector(`.add-row[data-group="${group || 0}"]${cls ? `[data-cls="${cls}"]` : ''} input`)?.focus();
 }
 
 function refreshDerived(ri) {
@@ -404,7 +453,13 @@ doc?.addEventListener('submit', e => {
     openPanel = 'players';
     save(); render();
   } else if (form.matches('.add-row')) {
-    addPlayer(form.querySelector('input').value, Number(form.dataset.group) || 0);
+    const group = Number(form.dataset.group) || 0;
+    if (state.teams === 'fixed') {
+      const [a, b] = [...form.querySelectorAll('input')].map(i => i.value.trim());
+      if (a && b) addPlayer(`${a} & ${b}`, group);
+    } else {
+      addPlayer(form.querySelector('input').value, group, Number(form.dataset.cls) || 0);
+    }
   }
 });
 
@@ -419,10 +474,12 @@ doc?.addEventListener('change', e => {
   const t = e.target;
   if (t.matches('input[type=radio]')) {
     if (t.name === 'format') state.format = t.value;
-    else if (t.name === 'type') {
-      state.type = t.value;
-      if (state.type === 'fixed' && state.composition === 'mixed') state.composition = 'open';
-    } else if (t.name === 'composition') state.composition = t.value;
+    else if (t.name === 'teams') state.teams = t.value;
+    else if (t.name === 'groups') {
+      state.groups = t.value;
+      const n = state.groups === 'pools' ? state.groupNames.length : 2;
+      state.groupNames = Array.from({ length: n }, (_, i) => defaultGroupName(state.groups, i));
+    }
     save(); render();
   } else if (t.id === 'stand-view') {
     standView = t.value;
@@ -430,7 +487,7 @@ doc?.addEventListener('change', e => {
   } else if (t.id === 'groups') {
     const maxGroup = state.players.reduce((n, p) => Math.max(n, p.group || 0), 0);
     const n = Math.min(26, Math.max(2, maxGroup, Number(t.value) || 2));
-    state.groupNames = Array.from({ length: n }, (_, i) => state.groupNames[i] || defaultGroupName(i));
+    state.groupNames = Array.from({ length: n }, (_, i) => state.groupNames[i] || defaultGroupName(state.groups, i));
     save(); render();
   } else if (t.id === 'courts') {
     state.courts = Math.min(10, Math.max(1, Number(t.value) || 1));
@@ -439,9 +496,15 @@ doc?.addEventListener('change', e => {
     const sum = document.querySelector('[data-sum="players"]');
     if (sum) sum.textContent = playersSummary();
     refreshDerived();
+  } else if (t.classList.contains('class-name')) {
+    const ci = Number(t.dataset.c) - 1;
+    state.classNames[ci] = t.value.trim() || defaultClassName(ci);
+    t.value = state.classNames[ci];
+    document.querySelectorAll(`[data-cls-title="${ci + 1}"]`).forEach(el => { el.textContent = state.classNames[ci]; });
+    save();
   } else if (t.classList.contains('group-name')) {
     const gi = Number(t.dataset.g) - 1;
-    state.groupNames[gi] = t.value.trim() || defaultGroupName(gi);
+    state.groupNames[gi] = t.value.trim() || defaultGroupName(state.groups, gi);
     t.value = state.groupNames[gi];
     save();
   } else if (t.matches('input.score')) {
