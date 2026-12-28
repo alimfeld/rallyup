@@ -84,25 +84,28 @@ const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;
 function esc(s) {
   return String(s).replace(/[&<>"']/g, c => ESC[c]);
 }
-const nameOf = id => state.players.find(p => p.id === id)?.name || '?';
+let nameMap = new Map();
+const nameOf = id => nameMap.get(id) ?? '?';
 const started = () => state.rounds.length > 0;
 const usesGroups = () => state.groups !== 'open';
 const groupIds = () => state.groupNames.map((_, i) => i + 1);
-const currentRound = () => state.rounds[state.rounds.length - 1];
 
-const roundComplete = r => r.matches.every(isMatchDone);
-const missingScores = () => FORMATS[state.format].needsScores && started() && !roundComplete(currentRound());
+// What blocks the next step (scores first, then enough active players).
+function blockReason(s) {
+  const last = s.rounds[s.rounds.length - 1];
+  if (last && FORMATS[s.format].needsScores && !last.matches.every(isMatchDone)) {
+    const done = last.matches.filter(isMatchDone).length;
+    return `Enter all scores (${done}/${last.matches.length}) to continue`;
+  }
+  if (!canGenerate(s)) return last ? 'Need more active players' : 'Need more players';
+  return null;
+}
 
 export function footerState(s) {
-  const last = s.rounds[s.rounds.length - 1];
-  if (!last) {
-    return canGenerate(s) ? { label: 'Start tournament', disabled: false } : { label: 'Need more players', disabled: true };
-  }
-  if (FORMATS[s.format].needsScores && !last.matches.every(isMatchDone)) {
-    const done = last.matches.filter(isMatchDone).length;
-    return { label: `Enter all scores (${done}/${last.matches.length}) to continue`, disabled: true };
-  }
-  return canGenerate(s) ? { label: 'Next round', disabled: false } : { label: 'Need more active players', disabled: true };
+  const reason = blockReason(s);
+  return reason
+    ? { label: reason, disabled: true }
+    : { label: s.rounds.length ? 'Next round' : 'Start tournament', disabled: false };
 }
 
 let state = doc ? load() : emptyState();
@@ -376,20 +379,15 @@ function tournamentHTML() {
 }
 
 function render() {
-  const app = document.getElementById('app');
-  app.innerHTML = !state.entered ? modeHTML() : tournamentHTML();
+  nameMap = new Map(state.players.map(p => [p.id, p.name]));
+  document.getElementById('app').innerHTML = !state.entered ? modeHTML() : tournamentHTML();
 }
 
 // --- actions ---
 function nextRound() {
-  if (missingScores()) return;
+  if (blockReason(state)) return;
   const round = generateRound(state);
-  if (!round) {
-    alert(started()
-      ? 'Not enough active players for another round.'
-      : 'Not enough players for a match. Add players (Mixed: both classes; Versus: both groups).');
-    return;
-  }
+  if (!round) return;
   state.rounds.push(round);
   openPanel = 'round:' + (state.rounds.length - 1);
   save();
@@ -411,13 +409,17 @@ function addPlayer(name, group, cls) {
   document.querySelector(`.add-row[data-group="${group || 0}"]${cls ? `[data-cls="${cls}"]` : ''} input`)?.focus();
 }
 
+// Refresh the pieces that change while typing scores; Standings body renders on open.
 function refreshDerived(ri) {
-  const body = document.querySelector('[data-acc="standings"] .acc-body');
-  if (body) body.innerHTML = standingsBodyHTML();
-  const sSum = document.querySelector('[data-sum="standings"]');
-  if (sSum) sSum.textContent = standingsSummary();
+  const pSum = document.querySelector('[data-sum="players"]');
+  if (pSum) pSum.textContent = playersSummary();
   const sAcc = document.querySelector('[data-acc="standings"]');
-  if (sAcc) sAcc.hidden = !standingsHasScores();
+  if (sAcc) {
+    sAcc.hidden = !standingsHasScores();
+    const sSum = sAcc.querySelector('.acc-sum');
+    if (sSum) sSum.textContent = standingsSummary();
+    if (sAcc.open) sAcc.querySelector('.acc-body').innerHTML = standingsBodyHTML();
+  }
   if (ri !== undefined) {
     const rSum = document.querySelector(`[data-sum="round:${ri}"]`);
     if (rSum) rSum.textContent = roundSummary(ri);
@@ -482,8 +484,10 @@ doc?.addEventListener('submit', e => {
 doc?.addEventListener('toggle', e => {
   const d = e.target;
   if (!d.isConnected || !d.matches || !d.matches('details.acc')) return;
-  if (d.open) openPanel = d.dataset.acc;
-  else if (openPanel === d.dataset.acc) openPanel = null;
+  if (d.open) {
+    openPanel = d.dataset.acc;
+    if (openPanel === 'standings') refreshDerived();
+  } else if (openPanel === d.dataset.acc) openPanel = null;
 }, true);
 
 doc?.addEventListener('change', e => {
@@ -505,21 +509,18 @@ doc?.addEventListener('change', e => {
     state.courts = Math.min(10, Math.max(1, Number(t.value) || 1));
     t.value = state.courts;
     save();
-    const sum = document.querySelector('[data-sum="players"]');
-    if (sum) sum.textContent = playersSummary();
     refreshDerived();
   } else if (t.classList.contains('class-name')) {
     const ci = Number(t.dataset.c) - 1;
     state.classNames[ci] = t.value.trim() || defaultClassName(ci);
     t.value = state.classNames[ci];
     document.querySelectorAll(`[data-cls-title="${ci + 1}"]`).forEach(el => { el.textContent = state.classNames[ci]; });
+    document.querySelectorAll(`.add-row[data-cls="${ci + 1}"] input`).forEach(el => { el.setAttribute('aria-label', state.classNames[ci]); });
     save();
   } else if (t.classList.contains('group-name')) {
     const gi = Number(t.dataset.g) - 1;
     state.groupNames[gi] = t.value.trim() || defaultGroupName(state.groups, gi);
     t.value = state.groupNames[gi];
-    save();
-  } else if (t.matches('input.score')) {
     save();
   }
 });
@@ -530,6 +531,7 @@ doc?.addEventListener('input', e => {
   const ri = Number(t.dataset.r);
   const m = state.rounds[ri].matches[Number(t.dataset.m)];
   m['s' + t.dataset.side] = t.value === '' ? null : Math.max(0, Number(t.value) || 0);
+  save();
   refreshDerived(ri);
 });
 
