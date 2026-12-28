@@ -9,8 +9,8 @@
   color-scheme: light;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; }
 body {
+  margin: 0;
   font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   background: var(--bg);
   color: var(--ink);
@@ -20,8 +20,9 @@ body {
 #app {
   max-width: 560px;
   margin: 0 auto;
-  min-height: 100%;
-  padding: calc(12px + env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) calc(84px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: calc(12px + env(safe-area-inset-top, 0px)) max(14px, env(safe-area-inset-right, 0px)) calc(84px + env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px));
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -106,17 +107,16 @@ td.pts { font-weight: 700; }
 footer.bar {
   position: fixed;
   left: 0; right: 0; bottom: 0;
-  padding: 10px max(14px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  padding: 10px max(14px, env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px));
   background: linear-gradient(to top, var(--bg) 70%, transparent);
   display: flex;
   justify-content: center;
 }
 footer.bar .inner { width: 100%; max-width: 532px; display: flex; gap: 8px; }
 footer.bar button { flex: 1; padding: 14px; }
-/* hide the fixed bar while typing so the keyboard doesn't cover the active field */
-@media (pointer: coarse) {
-  body:has(#app input:not([type=radio]):focus, #app select:focus) footer.bar { display: none; }
-}
+
+/* hide the fixed bar while the soft keyboard is up so it doesn't cover the focused field */
+body.keyboard-open footer.bar { display: none; }
 
 /* mode picker */
 .mode-card {
@@ -188,6 +188,6 @@ header .actions button.ghost { padding: 6px 4px; }
   .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; align-items: start; }
   .mode-grid { grid-template-columns: 1fr; }
   .matches { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
-  #app input#courts { max-width: 140px; }
+  #courts { max-width: 140px; }
 }
 

@@ -458,5 +458,10 @@ doc?.addEventListener('input', e => {
   refreshDerived(ri);
 });
 
+const vv = typeof window !== 'undefined' && window.visualViewport;
+if (vv) {
+  const syncKeyboard = () => document.body.classList.toggle('keyboard-open', window.innerHeight - vv.height > 120);
+  vv.addEventListener('resize', syncKeyboard);
+}
 if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 if (doc) render();
