@@ -1,5 +1,7 @@
 import { generateRound, canGenerate, computeStandings, isMatchDone } from './algo.js';
 
+const doc = typeof document !== 'undefined' ? document : null;
+
 const KEY = 'rallyup-v2';
 const FORMATS = {
   americano: { name: 'Americano', desc: 'Avoids repeats' },
@@ -19,30 +21,45 @@ const COMPOSITIONS = {
 function emptyState() {
   return { format: 'americano', type: 'doubles', composition: 'open', entered: false, courts: 2, groupNames: ['Group A', 'Group B'], players: [], paused: [], rounds: [] };
 }
-function load() {
+const defaultGroupName = i => i < 26 ? 'Group ' + String.fromCharCode(65 + i) : 'Group ' + (i + 1);
+
+export function parseState(raw) {
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY));
+    const saved = JSON.parse(raw);
     if (!saved || typeof saved !== 'object') return emptyState();
     const s = { ...emptyState(), ...saved };
-    const validMatch = m => m && Array.isArray(m.a) && Array.isArray(m.b);
-    if (!Array.isArray(s.players) || !Array.isArray(s.paused) || !Array.isArray(s.rounds) ||
-        !Array.isArray(s.groupNames) ||
-        s.players.some(p => !p || typeof p.id !== 'string') ||
-        s.rounds.some(r => !r || !Array.isArray(r.matches) || !Array.isArray(r.bench) || !r.matches.every(validMatch)))
-      return emptyState();
     if (!FORMATS[s.format]) s.format = 'americano';
     if (!TEAMS[s.type]) s.type = 'doubles';
     if (!COMPOSITIONS[s.composition] || (s.type !== 'doubles' && s.composition === 'mixed')) s.composition = 'open';
     s.courts = Math.min(10, Math.max(1, Number(s.courts) || 2));
-    s.groupNames = [0, 1].map(i => String(s.groupNames[i] || (i ? 'Group B' : 'Group A')));
+    const names = Array.isArray(saved.groupNames) ? saved.groupNames : [];
+    s.groupNames = names.length >= 2
+      ? names.map((n, i) => typeof n === 'string' && n.trim() ? n : defaultGroupName(i))
+      : ['Group A', 'Group B'];
+    if (s.groupNames.length !== 2 && (s.composition === 'mixed' || s.composition === 'versus')) s.composition = 'open';
+    const rawPlayers = Array.isArray(saved.players) ? saved.players : [];
+    s.players = rawPlayers
+      .filter(p => p && typeof p.id === 'string' && typeof p.name === 'string')
+      .map(p => {
+        const group = Number(p.group);
+        return Number.isInteger(group) && group >= 1 && group <= s.groupNames.length
+          ? { id: p.id, name: p.name, group }
+          : { id: p.id, name: p.name };
+      });
     const ids = new Set(s.players.map(p => p.id));
-    s.paused = s.paused.filter(id => ids.has(id));
-    if (s.rounds.length) s.entered = true;
+    s.paused = Array.isArray(saved.paused) ? saved.paused.filter(id => ids.has(id)) : [];
+    const validMatch = m => m && Array.isArray(m.a) && Array.isArray(m.b) &&
+      [...m.a, ...m.b].every(id => ids.has(id));
+    const validRound = r => r && Array.isArray(r.matches) && Array.isArray(r.bench) &&
+      r.matches.every(validMatch) && r.bench.every(id => ids.has(id));
+    s.rounds = Array.isArray(saved.rounds) ? saved.rounds.filter(validRound) : [];
+    s.entered = !!saved.entered || s.rounds.length > 0;
     return s;
   } catch {
     return emptyState();
   }
 }
+function load() { return parseState(localStorage.getItem(KEY)); }
 function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 function esc(s) {
@@ -54,22 +71,22 @@ const usesGroups = () => state.composition === 'mixed' || state.composition === 
 const groupIds = () => state.groupNames.map((_, i) => i + 1);
 const currentRound = () => state.rounds[state.rounds.length - 1];
 
-const canStartRound = () => canGenerate(state);
-
 const roundComplete = r => r.matches.every(isMatchDone);
 const missingScores = () => FORMATS[state.format].needsScores && started() && !roundComplete(currentRound());
 
-function footerState() {
-  if (!started()) {
-    return canStartRound() ? { label: 'Start tournament', disabled: false } : { label: 'Need more players', disabled: true };
+export function footerState(s) {
+  const last = s.rounds[s.rounds.length - 1];
+  if (!last) {
+    return canGenerate(s) ? { label: 'Start tournament', disabled: false } : { label: 'Need more players', disabled: true };
   }
-  if (missingScores()) {
-    return { label: `Enter all scores (${roundSummary(state.rounds.length - 1)}) to continue`, disabled: true };
+  if (FORMATS[s.format].needsScores && !last.matches.every(isMatchDone)) {
+    const done = last.matches.filter(isMatchDone).length;
+    return { label: `Enter all scores (${done}/${last.matches.length}) to continue`, disabled: true };
   }
-  return canStartRound() ? { label: 'Next round', disabled: false } : { label: 'Need more active players', disabled: true };
+  return canGenerate(s) ? { label: 'Next round', disabled: false } : { label: 'Need more active players', disabled: true };
 }
 
-let state = load();
+let state = doc ? load() : emptyState();
 let openPanel = started() ? 'round:' + (state.rounds.length - 1) : 'players';
 let standView = 'overall';
 
@@ -92,7 +109,7 @@ function modeHTML() {
   <form id="modes" class="modes">
     ${fieldset('Format', 'format', FORMATS, state.format)}
     ${fieldset('Teams', 'type', TEAMS, state.type)}
-    ${fieldset('Grouping', 'composition', COMPOSITIONS, state.composition, id => id === 'mixed' && state.type !== 'doubles')}
+    ${fieldset('Grouping', 'composition', COMPOSITIONS, state.composition, id => (id === 'mixed' && state.type !== 'doubles') || (id !== 'open' && state.groupNames.length !== 2))}
   </form>
   <footer class="bar"><div class="inner">
     <button class="primary" type="submit" form="modes">Continue</button>
@@ -194,7 +211,7 @@ function groupTotals() {
 }
 
 function standingsList() {
-  if (usesGroups() && (standView === '1' || standView === '2')) {
+  if (usesGroups() && groupIds().some(g => String(g) === standView)) {
     return state.players.filter(p => p.group === Number(standView));
   }
   return state.players;
@@ -262,13 +279,14 @@ function accHTML(panel, title, summary, body, hidden = false) {
   </details>`;
 }
 
-function modeLabel() {
-  if (state.type === 'fixed') return 'Fixed';
-  return COMPOSITIONS[state.composition].name === 'Open' ? 'Doubles' : COMPOSITIONS[state.composition].name;
+export function modeLabel(s) {
+  if (s.composition === 'versus') return s.type === 'fixed' ? 'Fixed versus' : 'Versus';
+  if (s.composition === 'mixed') return 'Mixed';
+  return s.type === 'fixed' ? 'Fixed' : 'Doubles';
 }
 
 function tournamentHTML() {
-  const footer = footerState();
+  const footer = footerState(state);
   const hasScores = standingsHasScores();
   const panels = [
     accHTML('players', 'Setup', esc(playersSummary()), playersPanelHTML()),
@@ -281,7 +299,7 @@ function tournamentHTML() {
   }
   return `
   <header>
-    <div class="title"><h1>RallyUp</h1><span class="sub">${FORMATS[state.format].name} · ${modeLabel()}</span></div>
+    <div class="title"><h1>RallyUp</h1><span class="sub">${FORMATS[state.format].name} · ${modeLabel(state)}</span></div>
     <div class="actions"><button class="ghost" data-action="reset">End</button></div>
   </header>
   <div class="accordions">${panels.join('')}</div>
@@ -336,12 +354,12 @@ function refreshDerived(ri) {
   }
   const btn = document.getElementById('next');
   if (!btn) return;
-  const f = footerState();
+  const f = footerState(state);
   btn.disabled = f.disabled;
   btn.textContent = f.label;
 }
 
-document.addEventListener('click', e => {
+doc?.addEventListener('click', e => {
   const t = e.target.closest('[data-action]');
   if (!t) return;
   const { action } = t.dataset;
@@ -372,7 +390,7 @@ document.addEventListener('click', e => {
   }
 });
 
-document.addEventListener('submit', e => {
+doc?.addEventListener('submit', e => {
   e.preventDefault();
   const form = e.target;
   if (form.id === 'modes') {
@@ -384,14 +402,14 @@ document.addEventListener('submit', e => {
   }
 });
 
-document.addEventListener('toggle', e => {
+doc?.addEventListener('toggle', e => {
   const d = e.target;
   if (!d.isConnected || !d.matches || !d.matches('details.acc')) return;
   if (d.open) openPanel = d.dataset.acc;
   else if (openPanel === d.dataset.acc) openPanel = null;
 }, true);
 
-document.addEventListener('change', e => {
+doc?.addEventListener('change', e => {
   const t = e.target;
   if (t.matches('input[type=radio]')) {
     if (t.name === 'format') state.format = t.value;
@@ -411,15 +429,16 @@ document.addEventListener('change', e => {
     if (sum) sum.textContent = playersSummary();
     refreshDerived();
   } else if (t.classList.contains('group-name')) {
-    state.groupNames[Number(t.dataset.g) - 1] = t.value.trim() || (Number(t.dataset.g) === 1 ? 'Group A' : 'Group B');
-    t.value = state.groupNames[Number(t.dataset.g) - 1];
+    const gi = Number(t.dataset.g) - 1;
+    state.groupNames[gi] = t.value.trim() || defaultGroupName(gi);
+    t.value = state.groupNames[gi];
     save();
   } else if (t.matches('input.score')) {
     save();
   }
 });
 
-document.addEventListener('input', e => {
+doc?.addEventListener('input', e => {
   const t = e.target;
   if (!t.matches || !t.matches('input.score')) return;
   const ri = Number(t.dataset.r);
@@ -428,5 +447,5 @@ document.addEventListener('input', e => {
   refreshDerived(ri);
 });
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
-render();
+if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+if (doc) render();

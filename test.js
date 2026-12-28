@@ -1,5 +1,6 @@
 import assert from 'node:assert';
-import { generateRound, computeStandings, isMatchDone } from './algo.js';
+import { generateRound, computeStandings, canGenerate, isMatchDone } from './algo.js';
+import { parseState, footerState, modeLabel } from './app.js';
 
 const gamesPlayed = (rounds, id) => rounds.reduce((n, r) => n + r.matches.filter(m => m.a.includes(id) || m.b.includes(id)).length, 0);
 const ids = n => Array.from({ length: n }, (_, i) => 'p' + (i + 1));
@@ -363,4 +364,67 @@ const seeded = (seed = 1) => () => {
   assert.deepEqual(r.matches, [{ a: ['p2', 'p1'], b: ['p3', 'p4'] }]);
 }
 
-console.log('all algo tests passed');
+// 22. canGenerate covers open, fixed and grouped minimums
+{
+  const base = { format: 'americano', type: 'doubles', composition: 'open', courts: 1, paused: [], rounds: [] };
+  assert.equal(canGenerate({ ...base, players: players(4) }), true);
+  assert.equal(canGenerate({ ...base, players: players(3) }), false);
+  assert.equal(canGenerate({ ...base, type: 'fixed', players: players(2) }), true);
+  assert.equal(canGenerate({ ...base, type: 'fixed', players: players(1) }), false);
+  assert.equal(canGenerate({ ...base, composition: 'mixed', players: grouped(1, 2) }), false);
+  assert.equal(canGenerate({ ...base, composition: 'mixed', players: grouped(2, 2) }), true);
+  assert.equal(canGenerate({ ...base, composition: 'versus', type: 'fixed', players: grouped(1, 1) }), true);
+}
+
+// 23. parseState keeps good data when part of the saved state is malformed
+{
+  const raw = JSON.stringify({
+    format: 'americano', type: 'doubles', composition: 'open', courts: 2,
+    groupNames: ['A', 'B'],
+    players: [{ id: 'p1', name: 'Ann' }, { id: 'p2', name: 'Bob', group: 2 }, { id: 'bad' }, null, { id: 'p3', name: 42 }],
+    paused: ['p1', 'ghost'],
+    rounds: [
+      { matches: [{ a: ['p1'], b: ['p2'], sa: 5, sb: 3 }], bench: [] },
+      { matches: [{ a: ['p1'], b: ['ghost'] }], bench: [] },
+      { matches: 'broken', bench: [] },
+    ],
+    entered: true,
+  });
+  const st = parseState(raw);
+  assert.deepEqual(st.players.map(p => p.id), ['p1', 'p2']);
+  assert.equal(st.players[1].group, 2);
+  assert.deepEqual(st.paused, ['p1']);
+  assert.equal(st.rounds.length, 1);
+  assert.equal(st.entered, true);
+  assert.equal(st.players[1].name, 'Bob');
+  const repaired = parseState(JSON.stringify({ type: 'fixed', composition: 'mixed', players: [] }));
+  assert.equal(repaired.composition, 'open');
+  const empty = parseState('{bad');
+  assert.deepEqual(empty.players, []);
+  assert.equal(empty.format, 'americano');
+}
+
+// 24. footerState reflects setup, missing scores and next round
+{
+  const base = { format: 'mexicano', type: 'doubles', composition: 'open', courts: 1, players: players(4), paused: [], rounds: [] };
+  assert.deepEqual(footerState(base), { label: 'Start tournament', disabled: false });
+  assert.deepEqual(footerState({ ...base, players: players(2) }), { label: 'Need more players', disabled: true });
+  const round = { matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'] }], bench: [] };
+  assert.deepEqual(footerState({ ...base, rounds: [round] }), { label: 'Enter all scores (0/1) to continue', disabled: true });
+  const partial = { matches: [{ ...round.matches[0], sa: 11 }], bench: [] };
+  assert.deepEqual(footerState({ ...base, rounds: [partial] }), { label: 'Enter all scores (0/1) to continue', disabled: true });
+  const done = { matches: [{ ...round.matches[0], sa: 11, sb: 5 }], bench: [] };
+  assert.deepEqual(footerState({ ...base, rounds: [done] }), { label: 'Next round', disabled: false });
+  assert.deepEqual(footerState({ ...base, format: 'americano', rounds: [round] }), { label: 'Next round', disabled: false });
+}
+
+// 25. modeLabel names fixed versus setups
+{
+  assert.equal(modeLabel({ type: 'doubles', composition: 'open' }), 'Doubles');
+  assert.equal(modeLabel({ type: 'doubles', composition: 'mixed' }), 'Mixed');
+  assert.equal(modeLabel({ type: 'doubles', composition: 'versus' }), 'Versus');
+  assert.equal(modeLabel({ type: 'fixed', composition: 'open' }), 'Fixed');
+  assert.equal(modeLabel({ type: 'fixed', composition: 'versus' }), 'Fixed versus');
+}
+
+console.log('all tests passed');
