@@ -385,8 +385,38 @@ function mexicanoMatches(rankedPools, m) {
   return matches;
 }
 
+// Swap players inside equal-rank slots when it reduces repeat partners, then opponents.
+function rotateTies(idsPools, standings, h, m) {
+  const cost = () => {
+    let partner = 0, opp = 0;
+    for (const { a, b } of mexicanoMatches(idsPools, m)) {
+      if (a.length > 1) partner += h.partner(a[0], a[1]);
+      if (b.length > 1) partner += h.partner(b[0], b[1]);
+      for (const x of a) for (const y of b) opp += h.opp(x, y);
+    }
+    return [partner, opp];
+  };
+  for (;;) {
+    const cur = cost();
+    let best = null;
+    for (let p = 0; p < idsPools.length; p++) {
+      const rows = standings[p];
+      for (let i = 0; i < rows.length; i++) for (let j = i + 1; j < rows.length; j++) {
+        if (rows[i].rank !== rows[j].rank) continue;
+        [idsPools[p][i], idsPools[p][j]] = [idsPools[p][j], idsPools[p][i]];
+        const c = cost();
+        if (tupleLess(c, cur) && (!best || tupleLess(c, best.cost))) best = { p, i, j, cost: c };
+        [idsPools[p][i], idsPools[p][j]] = [idsPools[p][j], idsPools[p][i]];
+      }
+    }
+    if (!best) return;
+    [idsPools[best.p][best.i], idsPools[best.p][best.j]] = [idsPools[best.p][best.j], idsPools[best.p][best.i]];
+  }
+}
+
 function roundFromPools({ players, rounds, pools, nCourts, m, fair, format, rng }) {
   const { counts, preferPlay, lastBench } = fair;
+  const h = pairHistory(rounds);
   const takePerPool = m.mixedVersus
     ? nCourts
     : pools.length > 1 ? nCourts * m.sideSize : nCourts * m.perMatch;
@@ -398,15 +428,16 @@ function roundFromPools({ players, rounds, pools, nCourts, m, fair, format, rng 
       (lastBench.get(y.id) || 0) - (lastBench.get(x.id) || 0));
     const sorted = pools.map(byPlayed);
     // Break ranking ties by the fair selection order, not by player name.
-    const rankedPools = sorted.map(pool => {
+    const standings = sorted.map(pool => {
       const ids = pool.slice(0, takePerPool).map(p => p.id);
-      return rankedIds(ids, players, rounds, ids);
+      return computeStandings(players.filter(p => ids.includes(p.id)), rounds, ids);
     });
+    const rankedPools = standings.map(rows => rows.map(r => r.id));
+    rotateTies(rankedPools, standings, h, m);
     return mexicanoMatches(rankedPools, m);
   }
 
   const shuffled = pools.map(pool => shuffle(pool.slice(), rng));
-  const h = pairHistory(rounds);
   const order = format === 'swiss'
     ? rankedIds(shuffled.flat().map(p => p.id), players, rounds)
     : null;

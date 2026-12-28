@@ -352,6 +352,27 @@ test("21. Mexicano breaks ties by random selection order, not player name", () =
   assert.deepEqual(r.matches, [{ a: ['p2', 'p1'], b: ['p3', 'p4'] }]);
 });
 
+test("21b. Mexicano rotates partners on a ranking tie when possible", () => {
+  const ps = players(8);
+  const round = {
+    matches: [
+      { a: ['p1', 'p2'], b: ['p3', 'p4'], sa: 5, sb: 5 },
+      { a: ['p5', 'p6'], b: ['p7', 'p8'], sa: 5, sb: 5 },
+    ],
+    bench: [],
+  };
+  const state = { format: 'mexicano', teams: 'rotating', groups: 'open', courts: 2, players: ps, paused: [], rounds: [round] };
+  const oldPartners = new Set(['p1|p2', 'p3|p4', 'p5|p6', 'p7|p8']);
+  for (const seed of [0, 0.1, 0.5, 0.9]) {
+    const r = generateRound(state, () => seed);
+    const partnerKey = (m) => m.slice().sort().join('|');
+    for (const mt of r.matches) {
+      assert.ok(!oldPartners.has(partnerKey(mt.a)), 'no repeat partner in team A');
+      assert.ok(!oldPartners.has(partnerKey(mt.b)), 'no repeat partner in team B');
+    }
+  }
+});
+
 test("22. canGenerate covers open, fixed and grouped minimums", () => {
   const base = { format: 'americano', teams: 'rotating', groups: 'open', courts: 1, paused: [], rounds: [] };
   assert.equal(canGenerate({ ...base, players: players(4) }), true);
