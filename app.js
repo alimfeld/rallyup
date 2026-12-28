@@ -4,6 +4,7 @@ const KEY = 'rallyup-v2';
 const FORMATS = {
   americano: { name: 'Americano', desc: 'Avoids repeats' },
   mexicano: { name: 'Mexicano', desc: 'Ranked pairings', needsScores: true },
+  swiss: { name: 'Swiss', desc: 'Level matchups', needsScores: true },
 };
 const TEAMS = {
   doubles: { name: 'Doubles', desc: 'Rotating partners' },

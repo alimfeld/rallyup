@@ -214,4 +214,48 @@ const seeded = (seed = 1) => () => {
   const r = generateRound(state);
   assert.deepEqual(r.matches, [{ a: ['p1'], b: ['p4'] }, { a: ['p2'], b: ['p3'] }]);
 }
+// 16. Swiss doubles: fair partners, teams matched for the smallest combined-rank gap
+{
+  const state = { format: 'swiss', type: 'doubles', composition: 'open', courts: 2, players: players(8), paused: [], rounds: [] };
+  state.rounds.push({ matches: [
+    { a: ['p1', 'p2'], b: ['p3', 'p4'], sa: 11, sb: 2 },
+    { a: ['p5', 'p6'], b: ['p7', 'p8'], sa: 11, sb: 8 },
+  ], bench: [] });
+  const before = computeStandings(state.players, state.rounds);
+  const rank = new Map(before.map((x, i) => [x.id, i + 1]));
+  const rng = seeded(3);
+  for (let n = 0; n < 10; n++) {
+    const r = generateRound(state, rng);
+    assert.equal(r.matches.length, 2);
+    assert.equal(new Set(allIds(r.matches)).size, 8);
+    const teams = r.matches.flatMap(m => [m.a, m.b]);
+    const sum = t => t.reduce((s, id) => s + rank.get(id), 0);
+    const gaps = [
+      Math.abs(sum(teams[0]) - sum(teams[1])) + Math.abs(sum(teams[2]) - sum(teams[3])),
+      Math.abs(sum(teams[0]) - sum(teams[2])) + Math.abs(sum(teams[1]) - sum(teams[3])),
+      Math.abs(sum(teams[0]) - sum(teams[3])) + Math.abs(sum(teams[1]) - sum(teams[2])),
+    ];
+    assert.ok(gaps[0] <= Math.min(...gaps), 'swiss matches same-level teams: ' + gaps);
+  }
+}
+
+// 17. Swiss mixed and versus respect group rules
+{
+  const mixed = { format: 'swiss', type: 'doubles', composition: 'mixed', courts: 2, players: grouped(4, 4), paused: [], rounds: [] };
+  const grp = id => mixed.players.find(p => p.id === id).group;
+  const r = generateRound(mixed, seeded(5));
+  assert.equal(r.matches.length, 2);
+  for (const m of r.matches) {
+    assert.notEqual(grp(m.a[0]), grp(m.a[1]));
+    assert.notEqual(grp(m.b[0]), grp(m.b[1]));
+  }
+  const versus = { format: 'swiss', type: 'doubles', composition: 'versus', courts: 2, players: grouped(4, 4), paused: [], rounds: [] };
+  const r2 = generateRound(versus, seeded(5));
+  assert.equal(r2.matches.length, 2);
+  for (const m of r2.matches) {
+    assert.equal(versus.players.find(p => p.id === m.a[0]).group, 1);
+    assert.equal(versus.players.find(p => p.id === m.b[0]).group, 2);
+  }
+}
+
 console.log('all algo tests passed');

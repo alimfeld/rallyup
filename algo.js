@@ -231,6 +231,53 @@ function mexicanoVersus(g1, g2, players, rounds, sideSize) {
   return matches;
 }
 
+function rankMap(ids, players, rounds) {
+  return new Map(rankedIds(ids, players, rounds).map((id, i) => [id, i + 1]));
+}
+
+// Cost for matching two teams: combined-rank gap dominates, repeat opponents only break ties.
+function swissCost(ranks, h, teams) {
+  const strength = t => t.reduce((s, id) => s + (ranks.get(id) || 0), 0);
+  const w = teams + 1;
+  return (t1, t2) => Math.abs(strength(t1) - strength(t2)) * w + (teamOppCost(h, t1, t2) > 0 ? 1 : 0);
+}
+
+// Swiss doubles: partners formed like Americano, teams matched by combined standing rank.
+function swissDoubles(playing, players, rounds, rng) {
+  const h = pairHistory(rounds);
+  const teams = optimalPairing(playing, (a, b) => h.partner(a, b) * 2, rng);
+  const cost = swissCost(rankMap(playing, players, rounds), h, teams.length);
+  return optimalPairing(teams, cost, rng).map(([a, b]) => ({ a, b }));
+}
+
+function swissMixed(g1, g2, players, rounds, rng) {
+  const h = pairHistory(rounds);
+  const ranks = rankMap([...g1, ...g2], players, rounds);
+  const partnerCost = (x, y) => h.partner(x, y) * 2;
+  let best = null, bestCost = Infinity;
+  for (let iter = 0; iter < TRIALS; iter++) {
+    const { pairs: teams } = greedyCross(g1, g2, partnerCost, rng);
+    const { pairs, cost } = greedyPairs(teams, swissCost(ranks, h, teams.length), rng);
+    if (cost < bestCost) { bestCost = cost; best = pairs.map(([a, b]) => ({ a, b })); }
+  }
+  return best;
+}
+
+function swissVersus(g1, g2, players, rounds, sideSize, rng) {
+  const h = pairHistory(rounds);
+  const ranks = rankMap([...g1, ...g2], players, rounds);
+  const partnerCost = (a, b) => h.partner(a, b) * 2;
+  const teams1 = sideSize === 1 ? g1.map(x => [x]) : optimalPairing(g1, partnerCost, rng);
+  const teams2 = sideSize === 1 ? g2.map(x => [x]) : optimalPairing(g2, partnerCost, rng);
+  const cost = swissCost(ranks, h, teams1.length + teams2.length);
+  let best = null, bestCost = Infinity;
+  for (let iter = 0; iter < TRIALS; iter++) {
+    const { pairs, cost: c } = greedyCross(teams1, teams2, cost, rng);
+    if (c < bestCost) { bestCost = c; best = pairs; }
+  }
+  return best.map(([a, b]) => ({ a, b }));
+}
+
 export function generateRound(state, rng = Math.random) {
   const { players, rounds = [], courts, format = 'americano' } = state;
   const m = resolveMode(state);
@@ -252,9 +299,11 @@ export function generateRound(state, rng = Math.random) {
     const p2 = g2.slice(0, take).map(p => p.id);
     const bench = [...g1.slice(take), ...g2.slice(take)].map(p => p.id);
     const matches = m.mixed
-      ? format === 'mexicano' ? mexicanoMixed(p1, p2, players, rounds) : americanMixed(p1, p2, rounds, rng)
-      : format === 'mexicano'
-        ? mexicanoVersus(p1, p2, players, rounds, m.sideSize)
+      ? format === 'mexicano' ? mexicanoMixed(p1, p2, players, rounds)
+        : format === 'swiss' ? swissMixed(p1, p2, players, rounds, rng)
+        : americanMixed(p1, p2, rounds, rng)
+      : format === 'mexicano' ? mexicanoVersus(p1, p2, players, rounds, m.sideSize)
+        : format === 'swiss' ? swissVersus(p1, p2, players, rounds, m.sideSize, rng)
         : americanVersus(p1, p2, rounds, rng, m.sideSize);
     return { matches, bench };
   }
@@ -266,14 +315,16 @@ export function generateRound(state, rng = Math.random) {
   const bench = sorted.slice(nCourts * m.perMatch).map(p => p.id);
   let matches;
   if (m.shape === 'fixed') {
-    if (format === 'mexicano') {
+    if (format === 'mexicano' || format === 'swiss') {
       matches = mexicanoSingles(playing, players, rounds);
     } else {
       const h = pairHistory(rounds);
       matches = optimalPairing(playing, (a, b) => h.opp(a, b), rng).map(([a, b]) => ({ a: [a], b: [b] }));
     }
   } else {
-    matches = format === 'mexicano' ? mexicanoDoubles(playing, players, rounds) : americanDoubles(playing, rounds, rng);
+    matches = format === 'mexicano' ? mexicanoDoubles(playing, players, rounds)
+      : format === 'swiss' ? swissDoubles(playing, players, rounds, rng)
+      : americanDoubles(playing, rounds, rng);
   }
   return { matches, bench };
 }
