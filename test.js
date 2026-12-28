@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { generateRound, computeStandings, canGenerate, isMatchDone } from './algo.js';
+import { generateRound, computeStandings, canGenerate, isMatchDone, resolveMode, arrangementCount, arrangements } from './algo.js';
 import { parseState, footerState, modeLabel } from './app.js';
 
 const gamesPlayed = (rounds, id) => rounds.reduce((n, r) => n + r.matches.filter(m => m.a.includes(id) || m.b.includes(id)).length, 0);
@@ -675,4 +675,28 @@ test('parseState rejects corrupt scores and unsafe ids', () => {
   assert.deepEqual(s.players.map(p => p.id), ['p1', 'p2']);
   assert.equal(s.rounds.length, 1, 'only the round with numeric scores is kept');
   assert.equal(s.rounds[0].matches[0].sa, 5);
+});
+
+test('arrangementCount matches what the generators actually yield', () => {
+  const n = len => Array.from({ length: len }, (_, i) => 'id' + i);
+  const modes = [
+    { teams: 'rotating', groups: 'open' },
+    { teams: 'singles', groups: 'open' },
+    { teams: 'fixed', groups: 'open' },
+    { teams: 'mixed', groups: 'open' },
+    { teams: 'rotating', groups: 'versus' },
+    { teams: 'fixed', groups: 'versus' },
+    { teams: 'mixed', groups: 'versus' },
+  ];
+  for (const mode of modes) {
+    const m = resolveMode(mode);
+    for (const courts of [1, 2]) {
+      const pools = m.mixedVersus ? [n(courts), n(courts), n(courts), n(courts)]
+        : m.mixed ? [n(2 * courts), n(2 * courts)]
+        : m.versus ? [n(m.sideSize === 1 ? courts : 2 * courts), n(m.sideSize === 1 ? courts : 2 * courts)]
+        : [n(m.perMatch * courts)];
+      const actual = [...arrangements(pools, m)].length;
+      assert.equal(arrangementCount(m, courts), actual, `${mode.teams}/${mode.groups} courts=${courts}`);
+    }
+  }
 });
