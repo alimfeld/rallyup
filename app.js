@@ -169,7 +169,8 @@ function roundBodyHTML(ri) {
   <div class="matches">${round.matches.map((m, mi) => matchHTML(m, mi, ri)).join('')}</div>
   <div class="bench">
     ${bench.length ? `<span>Bench:</span>${bench.map(n => `<span class="chip">${esc(n)}</span>`).join('')}` : '<span>No one on the bench</span>'}
-  </div>`;
+  </div>
+  ${ri === state.rounds.length - 1 ? '<div class="round-actions"><button class="ghost" data-action="delete-round">Delete round</button></div>' : ''}`;
 }
 
 const fmtPct = p => Math.round(p * 100) + '%';
@@ -289,7 +290,7 @@ function tournamentHTML() {
   return `
   <header>
     <div class="title"><h1>RallyUp</h1><span class="sub">${FORMATS[state.format].name} · ${modeLabel()}</span></div>
-    <div class="actions">${started() ? '<button class="ghost" data-action="delete-round">Delete round</button>' : ''}<button class="ghost" data-action="reset">End</button></div>
+    <div class="actions"><button class="ghost" data-action="reset">End</button></div>
   </header>
   <div class="accordions">${panels.join('')}</div>
   <footer class="bar"><div class="inner">

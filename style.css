@@ -100,6 +100,7 @@ header { display: flex; align-items: center; justify-content: space-between; }
 }
 .bench { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: .85rem; color: var(--muted); margin-top: 10px; }
 .bench .chip { padding: 3px 10px; }
+.round-actions { display: flex; justify-content: flex-end; }
 
 table { width: 100%; border-collapse: collapse; font-size: .95rem; }
 th, td { text-align: right; padding: 7px 4px; border-bottom: 1px solid var(--line); }
