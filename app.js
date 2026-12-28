@@ -357,11 +357,9 @@ export function modeLabel(s) {
 
 function tournamentHTML() {
   const footer = footerState(state);
-  const panels = [
-    accHTML('players', 'Setup', esc(playersSummary()), playersPanelHTML()),
-    accHTML('standings', 'Standings', esc(standingsSummary()), standingsBodyHTML()),
-  ];
+  const panels = [accHTML('players', 'Setup', esc(playersSummary()), playersPanelHTML())];
   if (started()) {
+    panels.push(accHTML('standings', 'Standings', esc(standingsSummary()), standingsBodyHTML()));
     for (let ri = state.rounds.length - 1; ri >= 0; ri--) {
       panels.push(accHTML('round:' + ri, `Round ${ri + 1}`, roundSummary(ri), roundBodyHTML(ri)));
     }
