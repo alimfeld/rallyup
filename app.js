@@ -1,6 +1,6 @@
-import { generateRound, computeStandings, isMatchDone } from './algo.js';
+import { generateRound, canGenerate, computeStandings, isMatchDone } from './algo.js';
 
-const KEY = 'rallyup-v1';
+const KEY = 'rallyup-v2';
 const FORMATS = {
   americano: { name: 'Americano', desc: 'Avoids repeats' },
   mexicano: { name: 'Mexicano', desc: 'Ranked pairings' },
@@ -20,13 +20,17 @@ function emptyState() {
 }
 function load() {
   try {
-    const s = { ...emptyState(), ...(JSON.parse(localStorage.getItem(KEY)) || {}) };
-    if (s.mode) { s.format = s.mode; delete s.mode; }
-    if (s.type === 'singles') s.type = 'fixed';
-    if (s.type === 'mixed' || s.type === 'versus') { s.composition = s.composition || s.type; s.type = 'doubles'; }
-    if (!s.format) s.format = 'americano';
-    if (!s.type) s.type = 'doubles';
-    if (!s.composition || (s.type === 'fixed' && s.composition === 'mixed')) s.composition = 'open';
+    const saved = JSON.parse(localStorage.getItem(KEY));
+    if (!saved || typeof saved !== 'object') return emptyState();
+    const s = { ...emptyState(), ...saved };
+    if (!Array.isArray(s.players) || !Array.isArray(s.paused) || !Array.isArray(s.rounds) ||
+        !Array.isArray(s.groupNames) ||
+        s.rounds.some(r => !r || !Array.isArray(r.matches) || !Array.isArray(r.bench))) return emptyState();
+    if (!FORMATS[s.format]) s.format = 'americano';
+    if (!TEAMS[s.type]) s.type = 'doubles';
+    if (!COMPOSITIONS[s.composition] || (s.type !== 'doubles' && s.composition === 'mixed')) s.composition = 'open';
+    s.courts = Math.min(10, Math.max(1, Number(s.courts) || 2));
+    s.groupNames = [0, 1].map(i => String(s.groupNames[i] || (i ? 'Group B' : 'Group A')));
     if (s.rounds.length) s.entered = true;
     return s;
   } catch {
@@ -34,33 +38,22 @@ function load() {
   }
 }
 function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
+const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 function esc(s) {
-  return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  return String(s).replace(/[&<>"']/g, c => ESC[c]);
 }
 const nameOf = id => state.players.find(p => p.id === id)?.name || '?';
 const started = () => state.rounds.length > 0;
 const usesGroups = () => state.composition === 'mixed' || state.composition === 'versus';
+const groupIds = () => state.groupNames.map((_, i) => i + 1);
 const currentRound = () => state.rounds[state.rounds.length - 1];
 
-function canStartRound() {
-  const eligible = state.players.filter(p => !state.paused.includes(p.id));
-  const versus = state.composition === 'versus';
-  const mixed = state.composition === 'mixed' && state.type === 'doubles';
-  if (versus || mixed) {
-    const sideSize = versus && state.type === 'fixed' ? 1 : 2;
-    const g1 = eligible.filter(p => p.group === 1).length;
-    const g2 = eligible.filter(p => p.group === 2).length;
-    return Math.min(state.courts, Math.floor(g1 / sideSize), Math.floor(g2 / sideSize)) >= 1;
-  }
-  const perMatch = state.type === 'fixed' ? 2 : 4;
-  return Math.min(state.courts, Math.floor(eligible.length / perMatch)) >= 1;
-}
+const canStartRound = () => canGenerate(state);
 
 function footerState() {
   if (!started()) {
     return canStartRound() ? { label: 'Start tournament', disabled: false } : { label: 'Need more players', disabled: true };
   }
-  if (state.format === 'mexicano' && !currentRound().matches.every(isMatchDone)) return { label: 'Enter all scores', disabled: true };
   return canStartRound() ? { label: 'Next round', disabled: false } : { label: 'Need more active players', disabled: true };
 }
 
@@ -142,7 +135,7 @@ function playersPanelHTML() {
   <div class="controls">
     <label>Courts <input id="courts" type="number" min="1" max="10" inputmode="numeric" value="${state.courts}"></label>
   </div>
-  ${usesGroups() ? groupBlockHTML(1) + groupBlockHTML(2) : groupBlockHTML(0)}
+  ${usesGroups() ? groupIds().map(groupBlockHTML).join('') : groupBlockHTML(0)}
   ${started() ? '<p class="note">Tap ❚❚ to pause from next round; new players join from next round. Scores already entered are kept.</p>' : ''}`;
 }
 
@@ -186,7 +179,7 @@ function standingsTableHTML(list, id) {
 }
 
 function groupTotals() {
-  return [1, 2].map(g => {
+  return groupIds().map(g => {
     const rows = computeStandings(state.players.filter(p => p.group === g), state.rounds);
     const wins = rows.reduce((n, r) => n + r.wins, 0);
     const played = rows.reduce((n, r) => n + r.played, 0);
@@ -209,7 +202,7 @@ function standingsList() {
 function standingsBodyHTML() {
   const note = `<p class="note">Ranked by win %, then point difference (+/−).</p>`;
   if (!usesGroups()) return standingsTableHTML(state.players, 'standing-rows') + note;
-  const seg = ['overall', '1', '2', 'totals'].map(f => {
+  const seg = ['overall', ...groupIds().map(String), 'totals'].map(f => {
     const label = f === 'overall' ? 'Overall' : f === 'totals' ? 'Totals' : esc(state.groupNames[Number(f) - 1]);
     return `<button class="seg-btn ${standView === f ? 'on' : ''}" data-action="stand-view" data-f="${f}">${label}</button>`;
   }).join('');
@@ -268,6 +261,11 @@ function accHTML(panel, title, summary, body, hidden = false) {
   </section>`;
 }
 
+function modeLabel() {
+  if (state.type === 'fixed') return 'Fixed';
+  return COMPOSITIONS[state.composition].name === 'Open' ? 'Doubles' : COMPOSITIONS[state.composition].name;
+}
+
 function tournamentHTML() {
   const footer = footerState();
   const hasScores = standingsHasScores();
@@ -282,7 +280,7 @@ function tournamentHTML() {
   }
   return `
   <header>
-    <div class="title"><h1>RallyUp</h1><span class="sub">${FORMATS[state.format].name} · ${state.type === 'fixed' ? 'Fixed' : COMPOSITIONS[state.composition].name === 'Open' ? 'Doubles' : COMPOSITIONS[state.composition].name}</span></div>
+    <div class="title"><h1>RallyUp</h1><span class="sub">${FORMATS[state.format].name} · ${modeLabel()}</span></div>
     <div class="actions"><button class="ghost" data-action="reset">End</button></div>
   </header>
   <div class="accordions">${panels.join('')}</div>
@@ -298,19 +296,17 @@ function render() {
 
 // --- actions ---
 function nextRound() {
-  const current = currentRound();
-  if (!started()) {
-    const r = generateRound(state);
-    if (!r) { alert('Not enough players for a match. Add players (2 per group for mixed/versus).'); return; }
-    state.rounds.push(r);
-    openPanel = 'round:0';
-  } else {
-    if (state.format === 'mexicano' && !current.matches.every(isMatchDone)) return;
-    const round = generateRound(state);
-    if (!round) { alert('Not enough active players for another round.'); return; }
-    state.rounds.push(round);
-    openPanel = 'round:' + (state.rounds.length - 1);
+  if (started() && state.format === 'mexicano' && !currentRound().matches.every(isMatchDone) &&
+      !confirm('Some scores are missing. Unplayed matches will be ignored in standings. Continue?')) return;
+  const round = generateRound(state);
+  if (!round) {
+    alert(started()
+      ? 'Not enough active players for another round.'
+      : 'Not enough players for a match. Add players (2 per group for mixed/versus).');
+    return;
   }
+  state.rounds.push(round);
+  openPanel = 'round:' + (state.rounds.length - 1);
   save();
   render();
 }

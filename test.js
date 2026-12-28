@@ -8,6 +8,10 @@ const grouped = (n1, n2) => [
   ...Array.from({ length: n2 }, (_, i) => ({ id: 'p' + (n1 + i + 1), name: 'p' + (n1 + i + 1), group: 2 })),
 ];
 const allIds = ms => ms.flatMap(m => [...m.a, ...m.b]);
+const seeded = (seed = 1) => () => {
+  seed = (seed * 1664525 + 1013904223) >>> 0;
+  return seed / 2 ** 32;
+};
 
 // 1. Doubles Americano: structure, bench rotation, no repeated partners
 {
@@ -63,8 +67,9 @@ const allIds = ms => ms.flatMap(m => [...m.a, ...m.b]);
 {
   const state = { format: 'americano', type: 'doubles', composition: 'mixed', courts: 2, players: grouped(4, 4), paused: [], rounds: [] };
   const grp = id => state.players.find(p => p.id === id).group;
+  const rng = seeded(7);
   for (let i = 0; i < 4; i++) {
-    const r = generateRound(state);
+    const r = generateRound(state, rng);
     assert.equal(r.matches.length, 2);
     assert.equal(r.bench.length, 0);
     assert.equal(new Set(allIds(r.matches)).size, 8);
@@ -75,6 +80,8 @@ const allIds = ms => ms.flatMap(m => [...m.a, ...m.b]);
     r.matches.forEach(m => { m.sa = 11; m.sb = 7; });
     state.rounds.push(r);
   }
+  const partnerKeys = state.rounds.flatMap(r => r.matches.flatMap(m => [m.a, m.b].map(t => t.slice().sort().join('|'))));
+  assert.equal(new Set(partnerKeys).size, partnerKeys.length, 'mixed partners should not repeat: ' + partnerKeys);
 }
 
 // 5. Mixed Mexicano: strongest from each group split across teams
@@ -90,8 +97,9 @@ const allIds = ms => ms.flatMap(m => [...m.a, ...m.b]);
 {
   const state = { format: 'americano', type: 'doubles', composition: 'versus', courts: 2, players: grouped(5, 5), paused: [], rounds: [] };
   const grp = id => state.players.find(p => p.id === id).group;
+  const rng = seeded(7);
   for (let i = 0; i < 4; i++) {
-    const r = generateRound(state);
+    const r = generateRound(state, rng);
     assert.equal(r.matches.length, 2);
     assert.equal(r.bench.length, 2);
     assert.equal(r.bench.filter(id => grp(id) === 1).length, 1, 'one benched per group');
@@ -147,7 +155,7 @@ const allIds = ms => ms.flatMap(m => [...m.a, ...m.b]);
   assert.ok(isMatchDone(state.rounds[0].matches[0]));
 }
 
-// 13. Fresh matches have no scores and are not done
+// 11. Fresh matches have no scores and are not done
 {
   const fresh = generateRound({ format: 'americano', type: 'doubles', courts: 1, players: players(4), paused: [], rounds: [] });
   assert.equal(isMatchDone(fresh.matches[0]), false);
@@ -157,13 +165,13 @@ const allIds = ms => ms.flatMap(m => [...m.a, ...m.b]);
   assert.equal(isMatchDone(fresh.matches[0]), true);
 }
 
-// 14. Equal points share the same rank (1, 1, 3, 3)
+// 12. Equal points share the same rank (1, 1, 3, 3)
 {
   const st = computeStandings(players(4), [{ matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'], sa: 11, sb: 5 }], bench: [] }]);
   assert.deepEqual(st.map(r => r.rank), [1, 1, 3, 3]);
 }
 
-// 15. Win % primary, point diff tiebreak, draws count as half a win
+// 13. Win % primary, point diff tiebreak, draws count as half a win
 {
   const st = computeStandings(players(5), [
     { matches: [{ a: ['p1'], b: ['p3'], sa: 11, sb: 9 }, { a: ['p2'], b: ['p4'], sa: 11, sb: 2 }], bench: [] },
@@ -183,9 +191,7 @@ const allIds = ms => ms.flatMap(m => [...m.a, ...m.b]);
   assert.equal(d[0].id, 'p1');
 }
 
-console.log('all algo tests passed');
-
-// 11. Versus with fixed sides: groups play each other, one entrant per side
+// 14. Versus with fixed sides: groups play each other, one entrant per side
 {
   const state = { format: 'americano', type: 'fixed', composition: 'versus', courts: 2, players: grouped(3, 3), paused: [], rounds: [] };
   const r = generateRound(state, () => 0.4);
@@ -200,7 +206,7 @@ console.log('all algo tests passed');
   assert.deepEqual(counts.filter(c => c === 1).length, 4);
 }
 
-// 12. Versus + fixed + Mexicano: rank 1 of each group meet
+// 15. Versus + fixed + Mexicano: rank 1 of each group meet
 {
   const state = { format: 'mexicano', type: 'fixed', composition: 'versus', courts: 2, players: grouped(2, 2), paused: [], rounds: [] };
   state.rounds.push({ matches: [{ a: ['p1'], b: ['p3'], sa: 11, sb: 2 }, { a: ['p2'], b: ['p4'], sa: 11, sb: 8 }], bench: [] });
@@ -208,4 +214,4 @@ console.log('all algo tests passed');
   const r = generateRound(state);
   assert.deepEqual(r.matches, [{ a: ['p1'], b: ['p4'] }, { a: ['p2'], b: ['p3'] }]);
 }
-console.log('versus-fixed tests passed');
+console.log('all algo tests passed');
