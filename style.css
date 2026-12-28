@@ -48,6 +48,7 @@ button.ghost { border-color: transparent; background: transparent; color: var(--
 label { display: flex; flex-direction: column; gap: 5px; font-size: .82rem; color: var(--muted); }
 input, select {
   font: inherit;
+  font-size: 16px; /* < 16px makes iOS zoom on focus */
   color: var(--ink);
   background: var(--card);
   border: 1px solid var(--line);
