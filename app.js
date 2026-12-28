@@ -247,9 +247,7 @@ function roundBodyHTML(ri) {
   const bench = round.bench.map(nameOf);
   return `
   <div class="matches">${round.matches.map((m, mi) => matchHTML(m, mi, ri)).join('')}</div>
-  <div class="bench">
-    ${bench.length ? `<span>Bench:</span>${bench.map(n => `<span class="chip">${esc(n)}</span>`).join('')}` : '<span>No one on the bench</span>'}
-  </div>
+  ${bench.length ? `<div class="bench"><span>Bench:</span>${bench.map(n => `<span class="chip">${esc(n)}</span>`).join('')}</div>` : ''}
   ${!FORMATS[state.format].needsScores || ri === state.rounds.length - 1 ? `<div class="round-actions"><button class="ghost" data-action="delete-round" data-round="${ri}">Delete round</button></div>` : ''}`;
 }
 
