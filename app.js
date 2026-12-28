@@ -250,7 +250,7 @@ function roundBodyHTML(ri) {
   <div class="bench">
     ${bench.length ? `<span>Bench:</span>${bench.map(n => `<span class="chip">${esc(n)}</span>`).join('')}` : '<span>No one on the bench</span>'}
   </div>
-  ${ri === state.rounds.length - 1 ? '<div class="round-actions"><button class="ghost" data-action="delete-round">Delete round</button></div>' : ''}`;
+  ${!FORMATS[state.format].needsScores || ri === state.rounds.length - 1 ? `<div class="round-actions"><button class="ghost" data-action="delete-round" data-round="${ri}">Delete round</button></div>` : ''}`;
 }
 
 const fmtPct = p => Math.round(p * 100) + '%';
@@ -437,10 +437,13 @@ doc?.addEventListener('click', e => {
   const { action } = t.dataset;
   if (action === 'next') nextRound();
   else if (action === 'delete-round') {
-    if (!state.rounds.length) return;
-    if (!confirm(`Delete round ${state.rounds.length} and its scores?`)) return;
-    state.rounds.pop();
-    openPanel = started() ? 'round:' + (state.rounds.length - 1) : 'players';
+    const ri = Number(t.dataset.round);
+    const round = state.rounds[ri];
+    if (!round) return;
+    const scored = round.matches.some(isMatchDone);
+    if (!confirm(`Delete round ${ri + 1}${scored ? ' and its scores' : ''}?`)) return;
+    state.rounds.splice(ri, 1);
+    openPanel = started() ? 'round:' + Math.min(ri, state.rounds.length - 1) : 'players';
     save(); render();
   }
   else if (action === 'reset') {
