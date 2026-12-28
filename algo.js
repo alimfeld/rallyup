@@ -80,25 +80,9 @@ function splitClasses(list, mixed) {
 
 // How many matches a single group can field at once.
 function groupCapacity(players, m) {
-  if (m.mixed) {
-    const [c1, c2] = splitClasses(players, m.mixed);
-    return Math.min(Math.floor(c1.length / 2), Math.floor(c2.length / 2));
-  }
-  return Math.floor(players.length / m.perMatch);
-}
-
-export function canGenerate(state) {
-  const m = resolveMode(state);
-  const groups = groupLists(state);
-  if (m.pools) return groups.some(g => groupCapacity(g, m) >= 1);
-  if (m.versus) {
-    if (m.mixed) {
-      const [g1, g2] = groups;
-      return [...splitClasses(g1, true), ...splitClasses(g2, true)].every(list => list.length >= 1);
-    }
-    return groups.every(g => g.length >= m.sideSize);
-  }
-  return groupCapacity(groups[0], m) >= 1;
+  const pools = splitClasses(players, m.mixed);
+  const perPool = m.mixed ? m.sideSize : m.perMatch;
+  return Math.min(...pools.map(p => Math.floor(p.length / perPool)));
 }
 
 function pairHistory(rounds) {
@@ -220,7 +204,8 @@ function pairingCount(n) {
   return r;
 }
 
-function arrangementCount(m, courts) {
+// Exported for tests that keep the counts in sync with the generators below.
+export function arrangementCount(m, courts) {
   if (m.mixedVersus) return factorial(courts) ** 3;
   if (m.mixed) return factorial(2 * courts) * pairingCount(2 * courts);
   if (m.versus) return (m.sideSize === 2 ? pairingCount(2 * courts) ** 2 : 1) * factorial(courts);
@@ -234,7 +219,7 @@ function* teamPartitions(ids, sideSize) {
   yield* pairings(ids);
 }
 
-function* arrangements(pools, m) {
+export function* arrangements(pools, m) {
   if (m.mixedVersus) {
     const [a1, a2, b1, b2] = pools;
     for (const permA of permutations(a2)) {
@@ -340,12 +325,12 @@ function ranksFor(ids, order) {
 
 function optimize({ pools, takes, nCourts, m, fair, h, order, format, rng }) {
   const swiss = format === 'swiss';
-  let best = null, bestCost = null, bestBench = null;
+  let best = null, bestCost = null;
   const choose = (matches, bench, ranks) => {
     const cost = arrangeCost(matches, h, ranks, swiss);
     cost.push(benchScore(bench, fair.lastBench));
     if (!bestCost || tupleLess(cost, bestCost)) {
-      bestCost = cost; best = matches; bestBench = bench;
+      bestCost = cost; best = matches;
     }
   };
   const candidate = selectedPools => {
@@ -371,7 +356,7 @@ function optimize({ pools, takes, nCourts, m, fair, h, order, format, rng }) {
     }
   }
   if (!best) return null;
-  return { matches: best.map(([a, b]) => ({ a, b })), bench: bestBench };
+  return best.map(([a, b]) => ({ a, b }));
 }
 
 const rankedIds = (ids, players, rounds, order) =>
@@ -427,13 +412,12 @@ function roundFromPools({ players, rounds, pools, nCourts, m, fair, format, rng 
       (preferPlay.has(y.id) ? 1 : 0) - (preferPlay.has(x.id) ? 1 : 0) ||
       (lastBench.get(y.id) || 0) - (lastBench.get(x.id) || 0));
     const sorted = pools.map(byPlayed);
-    const bench = sorted.flatMap(pool => pool.slice(takePerPool).map(p => p.id));
     // Break ranking ties by the fair selection order, not by player name.
     const rankedPools = sorted.map(pool => {
       const ids = pool.slice(0, takePerPool).map(p => p.id);
       return rankedIds(ids, players, rounds, ids);
     });
-    return { matches: mexicanoMatches(rankedPools, m), bench };
+    return mexicanoMatches(rankedPools, m);
   }
 
   const shuffled = pools.map(pool => shuffle(pool.slice(), rng));
@@ -468,10 +452,34 @@ function poolQuotas(pools, m, courts, roundIndex) {
   return active.map((x, i) => ({ pool: x.pool, courts: quotas[i] }));
 }
 
-export function generateRound(state, rng = Math.random) {
-  const { players, rounds = [], courts, format = 'americano' } = state;
-  const m = resolveMode(state);
+// One plan per round: which pools play and how many courts each gets.
+// Shared by canGenerate and generateRound so they cannot disagree.
+function roundPlan(state, m, courts, roundIndex) {
   const groups = groupLists(state);
+  if (m.pools) {
+    return poolQuotas(groups, m, courts, roundIndex)
+      .filter(q => q.courts >= 1)
+      .map(q => ({ pools: splitClasses(q.pool, m.mixed), nCourts: q.courts }));
+  }
+  const pools = m.versus
+    ? (m.mixed ? groups.flatMap(g => splitClasses(g, true)) : groups)
+    : splitClasses(groups[0], m.mixed);
+  const perPool = m.versus
+    ? (m.mixed ? 1 : m.sideSize)
+    : (m.mixed ? m.sideSize : m.perMatch);
+  const nCourts = Math.min(courts, ...pools.map(p => Math.floor(p.length / perPool)));
+  return nCourts >= 1 ? [{ pools, nCourts }] : [];
+}
+
+export function canGenerate(state) {
+  return roundPlan(state, resolveMode(state), state.courts ?? 2, 0).length > 0;
+}
+
+export function generateRound(state, rng = Math.random) {
+  const { players, rounds = [], courts = 2, format = 'americano' } = state;
+  const m = resolveMode(state);
+  const plan = roundPlan(state, m, courts, rounds.length);
+  if (!plan.length) return null;
 
   const counts = new Map();
   for (const r of rounds) for (const mt of r.matches) {
@@ -485,48 +493,13 @@ export function generateRound(state, rng = Math.random) {
   const preferPlay = new Set(rounds.length ? (rounds[rounds.length - 1].bench || []) : []);
   const fair = { counts, preferPlay, lastBench };
 
-  if (m.pools) {
-    // Each group plays only within itself; split the court budget across playable groups by size.
-    const quotas = poolQuotas(groups, m, courts, rounds.length);
-    if (!quotas.length) return null;
-    const matches = [];
-    for (const { pool, courts: quota } of quotas) {
-      if (quota < 1) continue;
-      const r = roundFromPools({ players, rounds, pools: splitClasses(pool, m.mixed), nCourts: quota, m, fair, format, rng });
-      if (r) matches.push(...r.matches);
-    }
-    if (!matches.length) return null;
-    const played = new Set(matches.flatMap(mt => [...mt.a, ...mt.b]));
-    const bench = groups.flat().filter(p => !played.has(p.id)).map(p => p.id);
-    return { matches, bench };
+  const matches = [];
+  for (const { pools, nCourts } of plan) {
+    const found = roundFromPools({ players, rounds, pools, nCourts, m, fair, format, rng });
+    if (found) matches.push(...found);
   }
-
-  const withBench = r => {
-    if (!r) return null;
-    const played = new Set(r.matches.flatMap(mt => [...mt.a, ...mt.b]));
-    return { matches: r.matches, bench: eligiblePlayers(state).filter(p => !played.has(p.id)).map(p => p.id) };
-  };
-  if (m.versus) {
-    if (m.mixed) {
-      const [g1, g2] = groups;
-      const pools = [...splitClasses(g1, true), ...splitClasses(g2, true)];
-      const nCourts = Math.min(courts, ...pools.map(p => p.length));
-      if (nCourts < 1) return null;
-      return withBench(roundFromPools({ players, rounds, pools, nCourts, m, fair, format, rng }));
-    }
-    const nCourts = Math.min(courts, ...groups.map(g => Math.floor(g.length / m.sideSize)));
-    if (nCourts < 1) return null;
-    return withBench(roundFromPools({ players, rounds, pools: groups, nCourts, m, fair, format, rng }));
-  }
-
-  const group = groups[0];
-  if (m.mixed) {
-    const pools = splitClasses(group, true);
-    const nCourts = Math.min(courts, ...pools.map(p => Math.floor(p.length / 2)));
-    if (nCourts < 1) return null;
-    return withBench(roundFromPools({ players, rounds, pools, nCourts, m, fair, format, rng }));
-  }
-  const nCourts = Math.min(courts, Math.floor(group.length / m.perMatch));
-  if (nCourts < 1) return null;
-  return withBench(roundFromPools({ players, rounds, pools: [group], nCourts, m, fair, format, rng }));
+  if (!matches.length) return null;
+  const played = new Set(matches.flatMap(mt => [...mt.a, ...mt.b]));
+  const bench = eligiblePlayers(state).filter(p => !played.has(p.id)).map(p => p.id);
+  return { matches, bench };
 }
