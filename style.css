@@ -114,7 +114,9 @@ footer.bar {
 footer.bar .inner { width: 100%; max-width: 532px; display: flex; gap: 8px; }
 footer.bar button { flex: 1; padding: 14px; }
 /* hide the fixed bar while typing so the keyboard doesn't cover the active field */
-body:has(#app input:not([type=radio]):focus, #app select:focus) footer.bar { display: none; }
+@media (pointer: coarse) {
+  body:has(#app input:not([type=radio]):focus, #app select:focus) footer.bar { display: none; }
+}
 
 /* mode picker */
 .mode-card {
@@ -177,5 +179,15 @@ header .actions button.ghost { padding: 6px 4px; }
 /* touch targets: 44px minimum on touch devices */
 @media (pointer: coarse) {
   button, input, select { min-height: 44px; }
+}
+
+/* wide screens: tablet landscape and up */
+@media (min-width: 768px) {
+  #app { max-width: 880px; }
+  footer.bar .inner { max-width: 852px; }
+  .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; align-items: start; }
+  .mode-grid { grid-template-columns: 1fr; }
+  .matches { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+  #app input#courts { max-width: 140px; }
 }
 
