@@ -75,6 +75,23 @@ header { display: flex; align-items: center; justify-content: space-between; }
 .chip-glyph { width: 1.4em; text-align: center; font-size: .75rem; color: var(--muted); }
 .add-row { display: flex; gap: 8px; }
 .add-row input { flex: 1; }
+.io-row { display: flex; gap: 8px; justify-content: flex-end; }
+.io-row > * { flex: 0 0 128px; }
+.file-btn {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+  color: var(--muted);
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 6px 8px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.file-btn input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 
 .matches { display: flex; flex-direction: column; gap: 10px; }
 .match {
@@ -185,7 +202,7 @@ header .actions button.ghost { padding: 6px 4px; }
 
 /* touch targets: 44px minimum on touch devices */
 @media (pointer: coarse) {
-  button, input, select { min-height: 44px; }
+  button, input, select, .file-btn { min-height: 44px; }
 }
 
 /* wide screens: tablet landscape and up */

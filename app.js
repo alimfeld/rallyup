@@ -27,6 +27,16 @@ const letter = i => i < 26 ? String.fromCharCode(65 + i) : String(i + 1);
 const defaultGroupName = (groups, i) => (groups === 'pools' ? 'Pool ' : 'Group ') + letter(i);
 const defaultClassName = i => 'Class ' + letter(i);
 
+const cleanName = s => String(s || '').trim().replace(/\s+/g, ' ');
+const normName = s => cleanName(s).toLowerCase();
+// Fixed pairs are stored as structured teams with a members list; scheduling keys on the team id.
+function playerKey(teams, p) {
+  if (teams === 'fixed' && Array.isArray(p.members)) {
+    return p.members.map(normName).sort().join('|');
+  }
+  return normName(p.name);
+}
+
 export function parseState(raw) {
   try {
     const saved = JSON.parse(raw);
@@ -50,10 +60,26 @@ export function parseState(raw) {
     s.groupNames = Array.from({ length: groupCount }, (_, i) =>
       typeof names[i] === 'string' && names[i].trim() ? names[i] : defaultGroupName(s.groups, i));
     const rawPlayers = Array.isArray(saved.players) ? saved.players : [];
+    const seenPlayers = new Set();
     s.players = rawPlayers
-      .filter(p => p && typeof p.id === 'string' && /^[\w-]+$/.test(p.id) && typeof p.name === 'string')
+      .filter(p => p && typeof p.id === 'string' && /^[\w-]+$/.test(p.id) &&
+        (typeof p.name === 'string' || (s.teams === 'fixed' && Array.isArray(p.members))))
       .map(p => {
-        const out = { id: p.id, name: p.name };
+        let out;
+        if (s.teams === 'fixed') {
+          let members = Array.isArray(p.members) && p.members.length === 2
+            ? p.members.map(cleanName) : null;
+          if (!(members && members[0] && members[1])) {
+            const parts = typeof p.name === 'string' ? p.name.split(' & ').map(cleanName) : [];
+            members = parts.length === 2 && parts[0] && parts[1] ? parts : null;
+          }
+          // Legacy fixed saves stored pairs as one "A & B" name.
+          out = members
+            ? { id: p.id, name: members.join(' & '), members }
+            : { id: p.id, name: String(p.name || '') };
+        } else {
+          out = { id: p.id, name: p.name };
+        }
         if (s.groups !== 'open') {
           const group = Number(p.group);
           if (Number.isInteger(group) && group >= 1 && group <= s.groupNames.length) out.group = group;
@@ -63,6 +89,12 @@ export function parseState(raw) {
           if (cls === 1 || cls === 2) out.cls = cls;
         }
         return out;
+      })
+      .filter(p => {
+        const key = playerKey(s.teams, p);
+        if (seenPlayers.has(key)) return false;
+        seenPlayers.add(key);
+        return true;
       });
     const ids = new Set(s.players.map(p => p.id));
     s.paused = Array.isArray(saved.paused) ? saved.paused.filter(id => ids.has(id)) : [];
@@ -221,7 +253,13 @@ function playersPanelHTML() {
   ${state.teams === 'mixed' ? classNamesHTML() : ''}
   ${usesGroups() ? setupGroupIds().map(groupBlockHTML).join('') : groupBlockHTML(0)}
   ${savedExtra ? `<p class="note">Versus uses ${setupGroupIds().map(g => esc(state.groupNames[g - 1])).join(' and ')}; other groups and their players stay saved for Pools.</p>` : ''}
-  ${started() ? '<p class="note">Tap ❚❚ to pause from next round; new players join from next round. Scores already entered are kept.</p>' : ''}`;
+  <div class="io-row">
+    <label class="file-btn">Import CSV
+      <input id="import-players" type="file" accept=".csv,text/csv,.txt,text/plain">
+    </label>
+    <button type="button" class="ghost" data-action="export-roster">Export CSV</button>
+  </div>
+  <p class="note" id="import-note"></p>`;
 }
 
 function matchHTML(m, mi, ri) {
@@ -397,13 +435,119 @@ function nextRound() {
   render();
 }
 
-function addPlayer(name, group, cls) {
-  name = name.trim();
+function csvRows(text) {
+  const rows = [[]];
+  let cur = '', quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === '"') {
+        if (text[i + 1] === '"') { cur += '"'; i++; }
+        else quoted = false;
+      } else cur += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ',') { rows[rows.length - 1].push(cur); cur = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      rows[rows.length - 1].push(cur); cur = '';
+      rows.push([]);
+    } else cur += c;
+  }
+  rows[rows.length - 1].push(cur);
+  return rows.filter(r => r.some(f => f.trim() !== ''));
+}
+
+// CSV with header name,group,class,partner (columns in any order; group/class/partner optional).
+// Without a header row, each line is one player name.
+export function parsePlayerCSV(text) {
+  const rows = csvRows(String(text));
+  if (!rows.length) return [];
+  let cols = null;
+  const head = rows[0].map(f => f.trim().toLowerCase());
+  if (head.includes('name')) { cols = head; rows.shift(); }
+  const get = (row, col) => {
+    const i = cols ? cols.indexOf(col) : (col === 'name' ? 0 : -1);
+    return i >= 0 ? (row[i] || '').trim() : '';
+  };
+  return rows
+    .map(row => ({
+      name: get(row, 'name'),
+      partner: get(row, 'partner'),
+      group: Number(get(row, 'group')) || 0,
+      cls: Number(get(row, 'class')) || 0,
+    }))
+    .filter(p => p.name);
+}
+
+function csvField(v) {
+  const s = String(v ?? '');
+  return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+function rosterCSV() {
+  const lines = ['name,group,class,partner'];
+  for (const p of state.players) {
+    const m = p.members || [p.name, ''];
+    lines.push([
+      m[0],
+      usesGroups() ? p.group || 1 : '',
+      state.teams === 'mixed' ? p.cls || 1 : '',
+      m[1],
+    ].map(csvField).join(','));
+  }
+  return lines.join('\n') + '\n';
+}
+
+function importPlayers(text) {
+  const fixed = state.teams === 'fixed';
+  const seen = new Set(state.players.map(p => playerKey(state.teams, p)));
+  const skipped = [];
+  let added = 0;
+  let n = state.players.length + 1;
+  for (const row of parsePlayerCSV(text)) {
+    let members = null;
+    if (fixed) {
+      if (!row.partner) { skipped.push(row.name); continue; }
+      members = [row.name, row.partner];
+    }
+    const key = playerKey(state.teams, members ? { members } : { name: row.name });
+    if (seen.has(key)) { skipped.push(members ? members.join(' & ') : row.name); continue; }
+    seen.add(key);
+    let id = 'p' + n;
+    while (state.players.some(p => p.id === id)) id = 'p' + (++n);
+    const player = { id, name: members ? members.join(' & ') : row.name };
+    if (members) player.members = members;
+    if (usesGroups()) player.group = Math.min(state.groupNames.length, Math.max(1, row.group || 1));
+    if (state.teams === 'mixed') player.cls = row.cls === 2 ? 2 : 1;
+    state.players.push(player);
+    added++;
+  }
+  save();
+  render();
+  const note = document.getElementById('import-note');
+  if (note) {
+    note.textContent = `${added} imported` +
+      (skipped.length ? `, ${skipped.length} skipped (duplicate${fixed ? ' or missing partner' : ''}): ${skipped.join(', ')}` : '');
+  }
+}
+
+function addPlayer(name, group, cls, partner) {
+  name = cleanName(name);
   if (!name) return;
+  let members = null;
+  if (state.teams === 'fixed') {
+    partner = cleanName(partner);
+    if (!partner) return;
+    members = [name, partner];
+    name = members.join(' & ');
+  }
+  const key = playerKey(state.teams, members ? { members } : { name });
+  if (state.players.some(p => playerKey(state.teams, p) === key)) return;
   let n = state.players.length + 1;
   let id = 'p' + n;
   while (state.players.some(p => p.id === id)) id = 'p' + (++n);
   const p = { id, name };
+  if (members) p.members = members;
   if (group) p.group = group;
   if (cls) p.cls = cls;
   state.players.push(p);
@@ -438,6 +582,13 @@ doc?.addEventListener('click', e => {
   if (!t) return;
   const { action } = t.dataset;
   if (action === 'next') nextRound();
+  else if (action === 'export-roster') {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([rosterCSV()], { type: 'text/csv' }));
+    a.download = 'rallyup-players.csv';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
   else if (action === 'delete-round') {
     const ri = Number(t.dataset.round);
     const round = state.rounds[ri];
@@ -477,9 +628,8 @@ doc?.addEventListener('submit', e => {
   } else if (form.matches('.add-row')) {
     const group = Number(form.dataset.group) || 0;
     if (state.teams === 'fixed') {
-      // shortcut: a fixed pair is one pseudo-player named "A & B"; split it if per-player stats are ever needed.
       const [a, b] = [...form.querySelectorAll('input')].map(i => i.value.trim());
-      if (a && b) addPlayer(`${a} & ${b}`, group);
+      if (a && b) addPlayer(a, group, 0, b);
     } else {
       addPlayer(form.querySelector('input').value, group, Number(form.dataset.cls) || 0);
     }
@@ -497,6 +647,12 @@ doc?.addEventListener('toggle', e => {
 
 doc?.addEventListener('change', e => {
   const t = e.target;
+  if (t.id === 'import-players') {
+    const file = t.files[0];
+    t.value = '';
+    if (file) file.text().then(importPlayers);
+    return;
+  }
   if (t.matches('input[type=radio]')) {
     if (t.name === 'format') state.format = t.value;
     else if (t.name === 'teams') state.teams = t.value;

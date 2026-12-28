@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
 import { generateRound, computeStandings, canGenerate, isMatchDone, resolveMode, arrangementCount, arrangements } from './algo.js';
-import { parseState, footerState, modeLabel } from './app.js';
+import { parseState, footerState, modeLabel, parsePlayerCSV } from './app.js';
 
 const gamesPlayed = (rounds, id) => rounds.reduce((n, r) => n + r.matches.filter(m => m.a.includes(id) || m.b.includes(id)).length, 0);
 const ids = n => Array.from({ length: n }, (_, i) => 'p' + (i + 1));
@@ -720,4 +720,42 @@ test('arrangementCount matches what the generators actually yield', () => {
       assert.equal(arrangementCount(m, courts), actual, `${mode.teams}/${mode.groups} courts=${courts}`);
     }
   }
+});
+
+test('parsePlayerCSV reads headers, quotes and plain name lists', () => {
+  const csv = 'name,group,class,partner\nAlice,1,1,\nBob,2,2,\n"Smith, Ann",2,1,\n"Al ""Big""",,,"Bo"\n\n';
+  assert.deepEqual(parsePlayerCSV(csv), [
+    { name: 'Alice', group: 1, cls: 1, partner: '' },
+    { name: 'Bob', group: 2, cls: 2, partner: '' },
+    { name: 'Smith, Ann', group: 2, cls: 1, partner: '' },
+    { name: 'Al "Big"', group: 0, cls: 0, partner: 'Bo' },
+  ]);
+  assert.deepEqual(parsePlayerCSV('partner,name,group\nBo,Alice,2\n'), [
+    { name: 'Alice', group: 2, cls: 0, partner: 'Bo' },
+  ]);
+  assert.deepEqual(parsePlayerCSV('Alice\n Bob \n\nCarol'), [
+    { name: 'Alice', group: 0, cls: 0, partner: '' },
+    { name: 'Bob', group: 0, cls: 0, partner: '' },
+    { name: 'Carol', group: 0, cls: 0, partner: '' },
+  ]);
+  assert.deepEqual(parsePlayerCSV(''), []);
+});
+
+test('parseState migrates fixed pairs to structured members and drops duplicates', () => {
+  const raw = JSON.stringify({
+    teams: 'fixed', groups: 'open',
+    players: [
+      { id: 'p1', name: 'A & B' },
+      { id: 'p2', name: 'a &  B ' },
+      { id: 'p3', members: ['C', 'D'] },
+      { id: 'p4', members: ['d', 'c'] },
+      { id: 'p5', name: 'E' },
+    ],
+  });
+  const s = parseState(raw);
+  assert.deepEqual(s.players.map(p => p.id), ['p1', 'p3', 'p5']);
+  assert.deepEqual(s.players[0].members, ['A', 'B']);
+  assert.equal(s.players[0].name, 'A & B');
+  assert.deepEqual(s.players[1].members, ['C', 'D']);
+  assert.equal(s.players[1].name, 'C & D');
 });
