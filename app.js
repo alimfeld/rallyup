@@ -338,11 +338,19 @@ function standingsSummary() {
   return topSummary(standingsList());
 }
 
+const ICONS = {
+  players: '<circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 5.5a3 3 0 0 1 0 5.5M17 20a6 6 0 0 0-2-4.5"/>',
+  standings: '<path d="M3 21h18M6 21v-7M12 21V6M18 21v-11"/>',
+  round: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+};
+
 function accHTML(panel, title, summary, body) {
   const open = openPanel === panel;
+  const icon = panel.startsWith('round:') ? ICONS.round : ICONS[panel];
   return `
   <details class="acc" data-acc="${panel}" name="panels" ${open ? 'open' : ''}>
     <summary class="acc-head">
+      <span class="acc-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icon}</svg></span>
       <span class="acc-title">${title}</span>
       <span class="acc-sum" data-sum="${panel}">${summary}</span>
     </summary>
