@@ -16,6 +16,7 @@ const COMPOSITIONS = {
   open: { name: 'Open', desc: 'No split' },
   mixed: { name: 'Mixed', desc: 'One from each group' },
   versus: { name: 'Versus', desc: 'Groups play each other' },
+  pools: { name: 'Pools', desc: 'Each group plays itself' },
 };
 
 function emptyState() {
@@ -67,7 +68,10 @@ function esc(s) {
 }
 const nameOf = id => state.players.find(p => p.id === id)?.name || '?';
 const started = () => state.rounds.length > 0;
-const usesGroups = () => state.composition === 'mixed' || state.composition === 'versus';
+const usesGroups = () => state.composition === 'mixed' || state.composition === 'versus' || state.composition === 'pools';
+const compositionAllowed = (s, id) =>
+  (id !== 'mixed' || s.type === 'doubles') &&
+  (id === 'open' ? true : id === 'pools' ? s.groupNames.length >= 2 : s.groupNames.length === 2);
 const groupIds = () => state.groupNames.map((_, i) => i + 1);
 const currentRound = () => state.rounds[state.rounds.length - 1];
 
@@ -109,7 +113,7 @@ function modeHTML() {
   <form id="modes" class="modes">
     ${fieldset('Format', 'format', FORMATS, state.format)}
     ${fieldset('Teams', 'type', TEAMS, state.type)}
-    ${fieldset('Grouping', 'composition', COMPOSITIONS, state.composition, id => (id === 'mixed' && state.type !== 'doubles') || (id !== 'open' && state.groupNames.length !== 2))}
+    ${fieldset('Grouping', 'composition', COMPOSITIONS, state.composition, id => !compositionAllowed(state, id))}
   </form>
   <footer class="bar"><div class="inner">
     <button class="primary" type="submit" form="modes">Continue</button>
@@ -149,6 +153,7 @@ function groupBlockHTML(group) {
 function playersPanelHTML() {
   return `
   <label>Courts <input id="courts" type="number" min="1" max="10" inputmode="numeric" value="${state.courts}"></label>
+  ${state.composition === 'pools' ? `<label>Groups <input id="groups" type="number" min="2" max="26" inputmode="numeric" value="${state.groupNames.length}"></label>` : ''}
   ${usesGroups() ? groupIds().map(groupBlockHTML).join('') : groupBlockHTML(0)}
   ${started() ? '<p class="note">Tap ❚❚ to pause from next round; new players join from next round. Scores already entered are kept.</p>' : ''}`;
 }
@@ -282,6 +287,7 @@ function accHTML(panel, title, summary, body, hidden = false) {
 export function modeLabel(s) {
   if (s.composition === 'versus') return s.type === 'fixed' ? 'Fixed versus' : 'Versus';
   if (s.composition === 'mixed') return 'Mixed';
+  if (s.composition === 'pools') return 'Pools';
   return s.type === 'fixed' ? 'Fixed' : 'Doubles';
 }
 
@@ -421,6 +427,11 @@ doc?.addEventListener('change', e => {
   } else if (t.id === 'stand-view') {
     standView = t.value;
     render();
+  } else if (t.id === 'groups') {
+    const maxGroup = state.players.reduce((n, p) => Math.max(n, p.group || 0), 0);
+    const n = Math.min(26, Math.max(2, maxGroup, Number(t.value) || 2));
+    state.groupNames = Array.from({ length: n }, (_, i) => state.groupNames[i] || defaultGroupName(i));
+    save(); render();
   } else if (t.id === 'courts') {
     state.courts = Math.min(10, Math.max(1, Number(t.value) || 1));
     t.value = state.courts;

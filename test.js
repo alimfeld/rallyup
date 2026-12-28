@@ -427,4 +427,110 @@ const seeded = (seed = 1) => () => {
   assert.equal(modeLabel({ type: 'fixed', composition: 'versus' }), 'Fixed versus');
 }
 
+// 26. Pools: each group plays only within itself, bench rotates per group
+{
+  const players3 = [];
+  for (let g = 1; g <= 3; g++) for (let i = 1; i <= 6; i++) players3.push({ id: `g${g}p${i}`, name: `g${g}p${i}`, group: g });
+  const state = { format: 'americano', type: 'doubles', composition: 'pools', courts: 3, groupNames: ['A', 'B', 'C'], players: players3, paused: [], rounds: [] };
+  const grp = id => state.players.find(p => p.id === id).group;
+  const rng = seeded(11);
+  for (let i = 0; i < 4; i++) {
+    const r = generateRound(state, rng);
+    assert.equal(r.matches.length, 3);
+    assert.equal(r.bench.length, 6);
+    const groupsPlaying = new Set();
+    for (const m of r.matches) {
+      const g = grp(m.a[0]);
+      assert.equal(grp(m.a[1]), g);
+      assert.equal(grp(m.b[0]), g);
+      assert.equal(grp(m.b[1]), g);
+      groupsPlaying.add(g);
+    }
+    assert.equal(groupsPlaying.size, 3);
+    for (const g of [1, 2, 3]) assert.equal(r.bench.filter(id => grp(id) === g).length, 2, 'two benched per pool');
+    state.rounds.push(r);
+  }
+  const counts = players3.map(p => gamesPlayed(state.rounds, p.id));
+  assert.ok(Math.max(...counts) - Math.min(...counts) <= 1, 'pools bench rotates within each group: ' + counts);
+}
+
+// 27. Pools: court budget splits across groups and rotates when there are fewer courts than groups
+{
+  const players3 = [];
+  for (let g = 1; g <= 3; g++) for (let i = 1; i <= 4; i++) players3.push({ id: `g${g}p${i}`, name: `g${g}p${i}`, group: g });
+  const state = { format: 'americano', type: 'doubles', composition: 'pools', courts: 2, groupNames: ['A', 'B', 'C'], players: players3, paused: [], rounds: [] };
+  const grp = id => state.players.find(p => p.id === id).group;
+  const seen = [];
+  for (let i = 0; i < 3; i++) {
+    const r = generateRound(state, seeded(4 + i));
+    assert.equal(r.matches.length, 2);
+    const playing = new Set(r.matches.map(m => grp(m.a[0])));
+    assert.equal(playing.size, 2);
+    seen.push([...playing].sort().join(','));
+    assert.equal(r.bench.length, 4);
+    for (const id of r.bench) assert.ok(!playing.has(grp(id)));
+    state.rounds.push(r);
+  }
+  assert.deepEqual(seen, ['1,2', '2,3', '1,3'], 'idle pool rotates');
+}
+
+// 28. Pools: fixed singles and canGenerate
+{
+  const ps = [];
+  for (let g = 1; g <= 2; g++) for (let i = 1; i <= 3; i++) ps.push({ id: `g${g}p${i}`, name: `g${g}p${i}`, group: g });
+  const state = { format: 'americano', type: 'fixed', composition: 'pools', courts: 2, players: ps, paused: [], rounds: [] };
+  const r = generateRound(state, seeded(9));
+  assert.equal(r.matches.length, 2);
+  for (const m of r.matches) {
+    assert.equal(m.a.length, 1);
+    assert.equal(state.players.find(p => p.id === m.a[0]).group, state.players.find(p => p.id === m.b[0]).group);
+  }
+  assert.equal(r.bench.length, 2);
+  const base = { format: 'americano', type: 'doubles', composition: 'pools', courts: 1, paused: [], rounds: [] };
+  assert.equal(canGenerate({ ...base, players: [{ id: 'a', name: 'a', group: 1 }, { id: 'b', name: 'b', group: 2 }] }), false);
+  assert.equal(canGenerate({ ...base, players: grouped(4, 1) }), true, 'one playable pool is enough');
+}
+
+// 29. Pools: Mexicano ranks within each pool; saved pools state keeps 3 groups
+{
+  const ps = [
+    { id: 'a1', name: 'a1', group: 1 }, { id: 'a2', name: 'a2', group: 1 },
+    { id: 'b1', name: 'b1', group: 2 }, { id: 'b2', name: 'b2', group: 2 },
+    { id: 'c1', name: 'c1', group: 3 }, { id: 'c2', name: 'c2', group: 3 },
+  ];
+  const state = { format: 'mexicano', type: 'fixed', composition: 'pools', courts: 3, groupNames: ['A', 'B', 'C'], players: ps, paused: [], rounds: [] };
+  const r = generateRound(state, seeded(2));
+  assert.equal(r.matches.length, 3);
+  for (const m of r.matches) {
+    assert.equal(state.players.find(p => p.id === m.a[0]).group, state.players.find(p => p.id === m.b[0]).group);
+  }
+  assert.equal(r.bench.length, 0);
+  const saved = parseState(JSON.stringify(state));
+  assert.equal(saved.composition, 'pools');
+  assert.deepEqual(saved.groupNames, ['A', 'B', 'C']);
+  assert.equal(modeLabel({ type: 'doubles', composition: 'pools' }), 'Pools');
+}
+
+// 30. Pools: court budget follows group size and redistributes capped courts
+{
+  const ps = [];
+  for (let g = 1; g <= 2; g++) for (let i = 1; i <= (g === 1 ? 8 : 4); i++) ps.push({ id: `g${g}p${i}`, name: `g${g}p${i}`, group: g });
+  const state = { format: 'americano', type: 'doubles', composition: 'pools', courts: 3, players: ps, paused: [], rounds: [] };
+  const grp = id => state.players.find(p => p.id === id).group;
+  const r = generateRound(state, seeded(13));
+  assert.equal(r.matches.length, 3, 'all 3 courts used');
+  assert.equal(r.matches.filter(m => grp(m.a[0]) === 1).length, 2, 'bigger group gets two courts');
+  assert.equal(r.matches.filter(m => grp(m.a[0]) === 2).length, 1, 'smaller group gets one court');
+  // 2 courts with groups of 12 and 4: proportional 1.5/0.5 alternates who gets 2
+  const big = [];
+  for (let g = 1; g <= 2; g++) for (let i = 1; i <= (g === 1 ? 12 : 4); i++) big.push({ id: `g${g}p${i}`, name: `g${g}p${i}`, group: g });
+  const s2 = { format: 'americano', type: 'doubles', composition: 'pools', courts: 2, players: big, paused: [], rounds: [] };
+  const grp2 = id => s2.players.find(p => p.id === id).group;
+  const r0 = generateRound(s2, seeded(1));
+  assert.deepEqual(r0.matches.map(m => grp2(m.a[0])).sort(), [1, 1], 'round 0 favours big group on tie');
+  s2.rounds.push(r0);
+  const r1 = generateRound(s2, seeded(2));
+  assert.deepEqual(r1.matches.map(m => grp2(m.a[0])).sort(), [1, 2], 'round 1 gives small group a court');
+}
+
 console.log('all tests passed');
