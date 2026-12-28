@@ -324,10 +324,8 @@ function addPlayer(name, group) {
 }
 
 function refreshDerived(ri) {
-  if (openPanel === 'standings') {
-    const body = document.querySelector('[data-acc="standings"] .acc-body');
-    if (body) body.innerHTML = standingsBodyHTML();
-  }
+  const body = document.querySelector('[data-acc="standings"] .acc-body');
+  if (body) body.innerHTML = standingsBodyHTML();
   const sSum = document.querySelector('[data-sum="standings"]');
   if (sSum) sSum.textContent = standingsSummary();
   const sAcc = document.querySelector('[data-acc="standings"]');
