@@ -57,7 +57,7 @@ export function resolveMode(state) {
 
 function groupIds(state) {
   const n = Array.isArray(state.groupNames) && state.groupNames.length ? state.groupNames.length : 2;
-  return Array.from({ length: n }, (_, i) => i + 1);
+  return Array.from({ length: state.groups === 'versus' ? 2 : n }, (_, i) => i + 1);
 }
 
 function eligiblePlayers(state) {
@@ -501,17 +501,22 @@ export function generateRound(state, rng = Math.random) {
     return { matches, bench };
   }
 
+  const withBench = r => {
+    if (!r) return null;
+    const played = new Set(r.matches.flatMap(mt => [...mt.a, ...mt.b]));
+    return { matches: r.matches, bench: eligiblePlayers(state).filter(p => !played.has(p.id)).map(p => p.id) };
+  };
   if (m.versus) {
     if (m.mixed) {
       const [g1, g2] = groups;
       const pools = [...splitClasses(g1, true), ...splitClasses(g2, true)];
       const nCourts = Math.min(courts, ...pools.map(p => p.length));
       if (nCourts < 1) return null;
-      return roundFromPools({ players, rounds, pools, nCourts, m, fair, format, rng });
+      return withBench(roundFromPools({ players, rounds, pools, nCourts, m, fair, format, rng }));
     }
     const nCourts = Math.min(courts, ...groups.map(g => Math.floor(g.length / m.sideSize)));
     if (nCourts < 1) return null;
-    return roundFromPools({ players, rounds, pools: groups, nCourts, m, fair, format, rng });
+    return withBench(roundFromPools({ players, rounds, pools: groups, nCourts, m, fair, format, rng }));
   }
 
   const group = groups[0];
@@ -519,9 +524,9 @@ export function generateRound(state, rng = Math.random) {
     const pools = splitClasses(group, true);
     const nCourts = Math.min(courts, ...pools.map(p => Math.floor(p.length / 2)));
     if (nCourts < 1) return null;
-    return roundFromPools({ players, rounds, pools, nCourts, m, fair, format, rng });
+    return withBench(roundFromPools({ players, rounds, pools, nCourts, m, fair, format, rng }));
   }
   const nCourts = Math.min(courts, Math.floor(group.length / m.perMatch));
   if (nCourts < 1) return null;
-  return roundFromPools({ players, rounds, pools: [group], nCourts, m, fair, format, rng });
+  return withBench(roundFromPools({ players, rounds, pools: [group], nCourts, m, fair, format, rng }));
 }

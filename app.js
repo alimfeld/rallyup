@@ -46,7 +46,7 @@ export function parseState(raw) {
     const classes = Array.isArray(saved.classNames) ? saved.classNames : [];
     s.classNames = [0, 1].map(i => typeof classes[i] === 'string' && classes[i].trim() ? classes[i] : defaultClassName(i));
     const names = Array.isArray(saved.groupNames) ? saved.groupNames : [];
-    const groupCount = s.groups === 'versus' ? 2 : Math.max(2, Math.min(26, names.length || 2));
+    const groupCount = Math.max(2, Math.min(26, names.length || 2));
     s.groupNames = Array.from({ length: groupCount }, (_, i) =>
       typeof names[i] === 'string' && names[i].trim() ? names[i] : defaultGroupName(s.groups, i));
     const rawPlayers = Array.isArray(saved.players) ? saved.players : [];
@@ -204,12 +204,19 @@ function classNamesHTML() {
   </div>`;
 }
 
+function setupGroupIds() {
+  const ids = groupIds();
+  return state.groups === 'versus' ? ids.slice(0, 2) : ids;
+}
+
 function playersPanelHTML() {
+  const savedExtra = groupIds().length > setupGroupIds().length;
   return `
   <label>Courts <input id="courts" type="number" min="1" max="10" inputmode="numeric" value="${state.courts}"></label>
   ${state.groups === 'pools' ? `<label>Groups <input id="groups" type="number" min="2" max="26" inputmode="numeric" value="${state.groupNames.length}"></label>` : ''}
   ${state.teams === 'mixed' ? classNamesHTML() : ''}
-  ${usesGroups() ? groupIds().map(groupBlockHTML).join('') : groupBlockHTML(0)}
+  ${usesGroups() ? setupGroupIds().map(groupBlockHTML).join('') : groupBlockHTML(0)}
+  ${savedExtra ? `<p class="note">Versus uses ${setupGroupIds().map(g => esc(state.groupNames[g - 1])).join(' and ')}; other groups and their players stay saved for Pools.</p>` : ''}
   ${started() ? '<p class="note">Tap ❚❚ to pause from next round; new players join from next round. Scores already entered are kept.</p>' : ''}`;
 }
 
@@ -483,11 +490,7 @@ doc?.addEventListener('change', e => {
   if (t.matches('input[type=radio]')) {
     if (t.name === 'format') state.format = t.value;
     else if (t.name === 'teams') state.teams = t.value;
-    else if (t.name === 'groups') {
-      state.groups = t.value;
-      const n = state.groups === 'pools' ? state.groupNames.length : 2;
-      state.groupNames = Array.from({ length: n }, (_, i) => defaultGroupName(state.groups, i));
-    }
+    else if (t.name === 'groups') state.groups = t.value;
     save(); render();
   } else if (t.id === 'stand-view') {
     standView = t.value;

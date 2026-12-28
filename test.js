@@ -632,3 +632,29 @@ test('Fixed pairs never get paired into a team in any format or grouping', () =>
     }
   }
 });
+
+test('Saved verses state keeps extra groups and their players intact', () => {
+  const raw = JSON.stringify({
+    format: 'americano', teams: 'rotating', groups: 'versus', courts: 2,
+    groupNames: ['North', 'South', 'Third'],
+    players: [
+      { id: 'a1', name: 'a1', group: 1 }, { id: 'a2', name: 'a2', group: 1 },
+      { id: 'b1', name: 'b1', group: 2 }, { id: 'b2', name: 'b2', group: 2 },
+      { id: 'c1', name: 'c1', group: 3 }, { id: 'c2', name: 'c2', group: 3 },
+    ],
+    paused: [], rounds: [],
+  });
+  const s = parseState(raw);
+  assert.deepEqual(s.groupNames, ['North', 'South', 'Third']);
+  assert.equal(s.players.find(p => p.id === 'c1').group, 3);
+  const r = generateRound(s, seeded(1));
+  assert.equal(r.matches.length, 1, 'only the first two groups play');
+  assert.ok(r.bench.includes('c1') && r.bench.includes('c2'), 'third-group players are benched, not dropped');
+  s.groups = 'pools';
+  s.groupNames = ['North', 'South', 'Third'];
+  s.players.forEach(p => { if (p.id.startsWith('c')) p.group = 3; });
+  // pools state keeps 3 groups and schedules them
+  const p = parseState(JSON.stringify({ ...s, groups: 'pools', rounds: [] }));
+  assert.equal(p.groupNames.length, 3);
+  assert.equal(p.players.filter(x => x.group === 3).length, 2);
+});
