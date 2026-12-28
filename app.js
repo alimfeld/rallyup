@@ -338,10 +338,10 @@ function standingsSummary() {
   return topSummary(standingsList());
 }
 
-function accHTML(panel, title, summary, body, hidden = false) {
-  const open = openPanel === panel && !hidden;
+function accHTML(panel, title, summary, body) {
+  const open = openPanel === panel;
   return `
-  <details class="acc" data-acc="${panel}" name="panels" ${open ? 'open' : ''} ${hidden ? 'hidden' : ''}>
+  <details class="acc" data-acc="${panel}" name="panels" ${open ? 'open' : ''}>
     <summary class="acc-head">
       <span class="acc-title">${title}</span>
       <span class="acc-sum" data-sum="${panel}">${summary}</span>
@@ -357,10 +357,9 @@ export function modeLabel(s) {
 
 function tournamentHTML() {
   const footer = footerState(state);
-  const hasScores = standingsHasScores();
   const panels = [
     accHTML('players', 'Setup', esc(playersSummary()), playersPanelHTML()),
-    accHTML('standings', 'Standings', esc(standingsSummary()), standingsBodyHTML(), !hasScores),
+    accHTML('standings', 'Standings', esc(standingsSummary()), standingsBodyHTML()),
   ];
   if (started()) {
     for (let ri = state.rounds.length - 1; ri >= 0; ri--) {
@@ -415,7 +414,6 @@ function refreshDerived(ri) {
   if (pSum) pSum.textContent = playersSummary();
   const sAcc = document.querySelector('[data-acc="standings"]');
   if (sAcc) {
-    sAcc.hidden = !standingsHasScores();
     const sSum = sAcc.querySelector('.acc-sum');
     if (sSum) sSum.textContent = standingsSummary();
     if (sAcc.open) sAcc.querySelector('.acc-body').innerHTML = standingsBodyHTML();
