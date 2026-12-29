@@ -9,7 +9,7 @@ const MODES = {
 const TAG_RE = /^[\p{L}\p{N}_-]+$/u;
 
 function emptyState() {
-  return { mode: 'rotating', entered: false, courts: 2, players: [], paused: [], rules: '', rounds: [] };
+  return { mode: null, entered: false, courts: 2, players: [], paused: [], rules: '', rounds: [] };
 }
 
 const cleanName = s => String(s || '').trim().replace(/\s+/g, ' ');
@@ -94,7 +94,8 @@ export function parseState(raw) {
       if (typeof r.rules === 'string') out.rules = r.rules;
       return out;
     }) : [];
-    s.entered = !!saved.entered || s.rounds.length > 0;
+    if (!s.mode) s.rounds = [];
+    s.entered = !!s.mode && (!!saved.entered || s.rounds.length > 0);
     return s;
   } catch {
     return emptyState();
@@ -162,7 +163,7 @@ let errorMsg = '';
 function modeHTML() {
   const cards = Object.entries(MODES).map(([id, o]) => `
     <label class="mode-card">
-      <input type="radio" name="mode" value="${id}" ${state.mode === id ? 'checked' : ''}>
+      <input type="radio" name="mode" value="${id}">
       <strong>${o.name}</strong><span>${o.desc}</span>
     </label>`).join('');
   return `
@@ -172,10 +173,7 @@ function modeHTML() {
       <legend>Format</legend>
       <div class="mode-grid">${cards}</div>
     </fieldset>
-  </form>
-  <footer class="bar"><div class="inner">
-    <button class="primary" type="submit" form="modes">Continue</button>
-  </div></footer>`;
+  </form>`;
 }
 
 // --- tournament screen ---
@@ -489,7 +487,7 @@ function focusPanel(panel) {
   document.querySelector(`.acc[data-acc="${panel}"] > summary`)?.focus();
 }
 function focusMode() {
-  document.querySelector('.mode-card input:checked')?.focus();
+  document.querySelector('.mode-card input')?.focus();
 }
 function focusSlot(ri, slot) {
   document.querySelector(`.slot[data-round="${ri}"][data-slot="${slot}"]`)?.focus();
@@ -699,12 +697,7 @@ doc?.addEventListener('click', e => {
 doc?.addEventListener('submit', e => {
   e.preventDefault();
   const form = e.target;
-  if (form.id === 'modes') {
-    state.entered = true;
-    openPanel = 'setup';
-    save(); render();
-    focusPanel('setup');
-  } else if (form.id === 'add-player') {
+  if (form.id === 'add-player') {
     const parsed = parseEntryLine(form.querySelector('#player-input').value);
     if (parsed.error) { setAddError(parsed.error); return; }
     const duplicate = state.players.some(p => p.id !== editingId && normName(p.name) === normName(parsed.name));
@@ -744,7 +737,11 @@ doc?.addEventListener('change', e => {
   const t = e.target;
   if (t.matches('input[type=radio]') && t.name === 'mode') {
     state.mode = t.value;
-    save();
+    state.entered = true;
+    openPanel = 'setup';
+    errorMsg = '';
+    save(); render();
+    focusPanel('setup');
   } else if (t.id === 'courts') {
     state.courts = Math.min(10, Math.max(1, Number(t.value) || 1));
     t.value = state.courts;
