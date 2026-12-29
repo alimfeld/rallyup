@@ -253,7 +253,7 @@ function setupHTML() {
   <label>Courts <input id="courts" type="number" min="1" max="10" inputmode="numeric" value="${state.courts}"></label>
   <details class="rules-box" ${rulesOpen ? 'open' : ''}>
     <summary>Rules (optional)<span class="rules-badge ${badge.cls}" id="rules-sum">${badge.text}</span></summary>
-    <textarea id="rules" rows="6" spellcheck="false" aria-label="Rules" aria-describedby="rules-msg"${badge.hasErrors ? ' aria-invalid="true"' : ''} placeholder="${rulesPlaceholder}">${esc(state.rules)}</textarea>
+    <textarea id="rules" spellcheck="false" aria-label="Rules" aria-describedby="rules-msg"${badge.hasErrors ? ' aria-invalid="true"' : ''} placeholder="${rulesPlaceholder}">${esc(state.rules)}</textarea>
     <div class="rules-msg" id="rules-msg">${rulesMsgHTML()}</div>
     <p class="sr-only" id="rules-live" aria-live="polite"></p>
     <p class="note">One rule per line. Soft by default; <code>hard:</code> enforces, <code>soft N:</code> sets priority (higher first). Fairness and no-repeat are built in.</p>

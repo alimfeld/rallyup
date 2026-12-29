@@ -163,13 +163,17 @@ header { display: flex; flex-wrap: wrap; align-items: center; justify-content: s
 .rules-box textarea {
   width: 100%;
   margin-top: 8px;
+  display: block;
+  field-sizing: content;
+  min-height: 10em; /* 6 placeholder lines + padding/border; 9em clips the last line */
+  overflow-x: hidden; /* Safari adds a phantom horizontal scrollbar for the placeholder */
+  resize: none;
   font: 16px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
   color: var(--ink);
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 8px 10px;
-  resize: vertical;
 }
 .rules-msg { display: flex; flex-direction: column; gap: 2px; }
 .rules-msg:empty { display: none; }
