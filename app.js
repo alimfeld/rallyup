@@ -237,8 +237,8 @@ function announceRules() {
 }
 
 const RULE_PLACEHOLDERS = {
-  rotating: 'hard: #m with #f\nsoft 2: #club1 against #club2\nbalance teams',
-  fixed: 'hard: #club1 against #club2\n#club1 not against #club1\nbalance matches',
+  rotating: 'hard: #club1 with #club1\nhard: #club2 with #club2\nhard: #club1 against #club2\nsoft 2: #f with #m\nbalance teams\nbalance matches',
+  fixed: 'hard: #club1 against #club2\nbalance matches',
 };
 
 function setupHTML() {
@@ -264,7 +264,7 @@ function setupHTML() {
   <label>Courts <input id="courts" type="number" min="1" max="10" inputmode="numeric" value="${state.courts}"></label>
   <details class="rules-box" ${rulesOpen ? 'open' : ''}>
     <summary>Rules (optional)<span class="rules-badge ${badge.cls}" id="rules-sum">${badge.text}</span></summary>
-    <textarea id="rules" rows="5" spellcheck="false" aria-label="Rules" aria-describedby="rules-msg"${errors.length ? ' aria-invalid="true"' : ''} placeholder="${rulesPlaceholder}">${esc(state.rules)}</textarea>
+    <textarea id="rules" rows="6" spellcheck="false" aria-label="Rules" aria-describedby="rules-msg"${errors.length ? ' aria-invalid="true"' : ''} placeholder="${rulesPlaceholder}">${esc(state.rules)}</textarea>
     <div class="rules-msg" id="rules-msg">${rulesMsgHTML()}</div>
     <p class="sr-only" id="rules-live" aria-live="polite"></p>
     <p class="note">One rule per line. Soft by default; <code>hard:</code> enforces, <code>soft N:</code> sets priority (higher first). Fairness and no-repeat are built in.</p>
