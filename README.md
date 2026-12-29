@@ -2,10 +2,10 @@
 
 Minimal single-screen PWA to run a small tournament (pickleball, etc.).
 
-1. Pick **Format**: **Rotating partners** (two players per side, new partners each round) or **Fixed sides** (one player or pair per side — `Alice` or `Alice & Bob`). This choice is locked for the tournament.
+1. Pick **Format**: **Rotating partners** (two players per side, new partners each round) or **Fixed sides** (one player or pair per side — `Alice` or `Alice & Bob`). This choice is locked once the first round starts.
 2. Press Continue, set courts, add players, optionally add rules, then press Start tournament.
 3. Enter scores; standings update live. Press Next round after entering scores when a rules objective needs standings. Rounds show up as you play.
-4. Setup, Standings and each round are accordion panels. Standings appears once the tournament has started. **Clear rounds** clears rounds, scores and pauses but keeps players and rules; **New tournament** deletes everything.
+4. Setup, Standings and each round are accordion panels. Standings appears once the tournament has started. At the bottom of Setup, **Change format** is available before the first round (keeping players and rules), **Clear rounds** clears rounds, scores and pauses but keeps players and rules, and **New tournament** deletes everything.
 
 ## Players and tags
 
@@ -19,7 +19,7 @@ Alice & Bob #club1
 
 - `#` cannot appear in a name; tags are whitespace-separated words starting with `#`, case-insensitive, letters/digits/`_`/`-`. An entry with no tags is fine and unconstrained.
 - In **Fixed sides**, each line is one side (a single player or a pair — opaque to the app). In **Rotating partners**, each line is one player.
-- Tap a player or side chip to edit its name/tags; the icon on the chip pauses/resumes or removes it (removal asks first). Played players can be paused/resumed or have tags edited at any time.
+- Select a player or side chip to edit its name/tags; the icon on the chip pauses/resumes played players or removes unplayed ones. Played players can be paused/resumed or have tags edited at any time.
 
 ## Rules (optional)
 
@@ -50,7 +50,7 @@ not repeat opponent
 - Objective order: hard rules (never violated) → play/bench fairness → soft rules by priority → built-in history defaults → cumulative soft-violation burden fairness (spreads inevitable violations across players/units over rounds).
 - If hard rules cannot all be met, the round is not generated and the hard rules are named. When the candidate space is small the best arrangement is found exactly; larger fields use time-capped randomized search and show any soft-rule violations on the round.
 - Rules can be edited before Start and between rounds, applying only to future rounds. If hard rules force fewer legal matches than courts, the round simply has fewer matches.
-- In the last round, players on a side with no score yet and on the bench can be hand-edited: tap two of them to swap. Violations (hard rules shown in red) and charges are recalculated with the rules that round was generated under; a side locks as soon as its score is entered, and earlier rounds are locked.
+- In the last round, players on a side with no score yet and on the bench can be hand-edited: select two of them to swap. Violations (hard rules shown in red) and charges are recalculated with the rules that round was generated under; a side locks as soon as its score is entered, and earlier rounds are locked.
 - State is saved in localStorage (`rallyup-v4`). No legacy compatibility.
 
 ## Run
