@@ -11,6 +11,7 @@ function emptyState() {
   return { mode: null, entered: false, courts: 2, players: [], paused: [], rules: '', rounds: [] };
 }
 
+export const clampCourts = (v, fallback = 2) => Math.min(10, Math.max(1, Math.round(Number(v) || fallback)));
 const cleanName = s => String(s || '').trim().replace(/\s+/g, ' ');
 const normName = s => cleanName(s).toLowerCase();
 const entryText = p => [p.name, ...(p.tags || []).map(t => '#' + t)].join(' ');
@@ -68,7 +69,7 @@ export function parseState(raw) {
     if (!saved || typeof saved !== 'object') return emptyState();
     const s = emptyState();
     if (Object.hasOwn(MODES, saved.mode)) s.mode = saved.mode;
-    s.courts = Math.min(10, Math.max(1, Number(saved.courts) || 2));
+    s.courts = clampCourts(saved.courts);
     s.rules = typeof saved.rules === 'string' ? saved.rules : '';
 
     const seen = new Set(), seenIds = new Set();
@@ -830,7 +831,7 @@ doc?.addEventListener('change', e => {
     save(); render();
     focusPanel('setup');
   } else if (t.id === 'courts') {
-    state.courts = Math.min(10, Math.max(1, Number(t.value) || 1));
+    state.courts = clampCourts(t.value, 1);
     t.value = state.courts;
     errorMsg = '';
     save();

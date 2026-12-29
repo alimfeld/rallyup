@@ -515,7 +515,7 @@ export function generateRound(state, rng = Math.random) {
   const ctx = buildContext(state, rounds);
   if (!ctx) return null;
   const { mode, active, activeIds, activeSet, evaluate, counts, rulesText, hardRules, hasTag } = ctx;
-  const maxK = Math.min(state.courts ?? 2, Math.floor(active.length / (mode === 'fixed' ? 2 : 4)));
+  const maxK = Math.floor(Math.min(state.courts ?? 2, Math.floor(active.length / (mode === 'fixed' ? 2 : 4))));
   if (maxK < 1) return null;
   const solveDeadline = Date.now() + SAMPLE_MS;
   let findHard = null;

@@ -4,7 +4,7 @@ import {
   generateRound, computeStandings, canGenerate, isMatchDone,
   parseRules, validateRules, needsScores, swapLastRound,
 } from './algo.js';
-import { parseState, footerState, modeLabel, parseEntryLine, parseEntryLines, playersText, swapSlotEnabled, scoreFromInput } from './app.js';
+import { parseState, footerState, modeLabel, parseEntryLine, parseEntryLines, playersText, swapSlotEnabled, scoreFromInput, clampCourts } from './app.js';
 
 const ids = n => Array.from({ length: n }, (_, i) => 'p' + (i + 1));
 const players = (n, tags = []) => ids(n).map((id, i) => ({ id, name: id, tags: tags[i] || [] }));
@@ -359,6 +359,18 @@ test('parseState validates the new schema only', () => {
   assert.equal(bogus.rounds.length, 0);
   assert.equal(bogus.courts, 10);
   assert.equal(parseState(JSON.stringify({ mode: 'fixed', players: [], rounds: [{ matches: [{ a: ['x', 'y'], b: ['z', 'w'] }], bench: [] }] })).rounds.length, 0);
+});
+
+test('courts are always integers', () => {
+  assert.equal(clampCourts(2.5), 3);
+  assert.equal(clampCourts('2.4'), 2);
+  assert.equal(clampCourts('abc'), 2);
+  assert.equal(clampCourts('', 1), 1);
+  assert.equal(clampCourts(99), 10);
+  assert.equal(parseState(JSON.stringify({ mode: 'fixed', courts: 2.5, players: [] })).courts, 3);
+  const state = { mode: 'fixed', courts: 2.5, players: players(16), paused: [], rules: '', rounds: [] };
+  const r = generateRound(state, seeded(1));
+  assert.equal(r.matches.length, 2);
 });
 
 test('footerState: rule errors, score gating only with objectives, player minimums', () => {
