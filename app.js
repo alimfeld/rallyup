@@ -233,6 +233,7 @@ const initialRulesError = rulesInfo().errors.length > 0;
 let openPanel = initialRulesError ? 'setup' : started() ? 'round:' + (state.rounds.length - 1) : 'setup';
 let rulesOpen = initialRulesError || !!state.rules.trim();
 let editingId = null;
+let pendingMode = 'rotating';
 let selected = null; // { ri, slot } for a pending manual swap
 let addError = '';
 let errorMsg = '';
@@ -243,7 +244,7 @@ let rosterStatusTimer;
 function modeHTML() {
   const cards = Object.entries(MODES).map(([id, o]) => `
     <label class="mode-card">
-      <input type="radio" name="mode" value="${id}">
+      <input type="radio" name="mode" value="${id}"${pendingMode === id ? ' checked' : ''}>
       <strong>${o.name}</strong><span>${o.desc}</span>
     </label>`).join('');
   return `
@@ -253,7 +254,10 @@ function modeHTML() {
       <legend>Format</legend>
       <div class="mode-grid">${cards}</div>
     </fieldset>
-  </form>`;
+  </form>
+  <footer class="bar"><div class="inner">
+    <button class="primary" type="submit" form="modes">Continue</button>
+  </div></footer>`;
 }
 
 // --- tournament screen ---
@@ -762,6 +766,7 @@ doc?.addEventListener('click', e => {
   } else if (action === 'new-tournament') {
     if (!dirtyState() || confirm('Start a new tournament? Players, rules, courts and scores will be deleted.')) {
       state = emptyState();
+      pendingMode = 'rotating';
       selected = null;
       openPanel = 'setup';
       rulesOpen = false;
@@ -830,7 +835,13 @@ doc?.addEventListener('paste', e => {
 doc?.addEventListener('submit', e => {
   e.preventDefault();
   const form = e.target;
-  if (form.id === 'add-player') {
+  if (form.id === 'modes') {
+    state.mode = pendingMode;
+    openPanel = 'setup';
+    errorMsg = '';
+    save(); render();
+    focusPanel('setup');
+  } else if (form.id === 'add-player') {
     const parsed = parseEntryLine(form.querySelector('#player-input').value);
     if (parsed.error) { setAddError(parsed.error); return; }
     if (editingId) {
@@ -864,11 +875,7 @@ doc?.addEventListener('toggle', e => {
 doc?.addEventListener('change', e => {
   const t = e.target;
   if (t.matches('input[type=radio]') && t.name === 'mode') {
-    state.mode = t.value;
-    openPanel = 'setup';
-    errorMsg = '';
-    save(); render();
-    focusPanel('setup');
+    pendingMode = t.value;
   } else if (t.id === 'courts') {
     state.courts = clampCourts(t.value, 1);
     t.value = state.courts;
