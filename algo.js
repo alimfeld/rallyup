@@ -1,4 +1,4 @@
-export const hasScore = v => v !== null && v !== undefined && v !== '' && typeof v !== 'boolean' && Number.isFinite(Number(v));
+export const hasScore = v => (typeof v === 'number' || typeof v === 'string') && String(v).trim() !== '' && Number.isFinite(Number(v));
 export function isMatchDone(m) {
   return hasScore(m.sa) && hasScore(m.sb);
 }

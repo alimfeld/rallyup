@@ -64,73 +64,90 @@ function appendPlayers(entries) {
 }
 
 export function parseState(raw) {
-  try {
-    const saved = JSON.parse(raw);
-    if (!saved || typeof saved !== 'object') return emptyState();
-    const s = emptyState();
-    if (Object.hasOwn(MODES, saved.mode)) s.mode = saved.mode;
-    s.courts = clampCourts(saved.courts);
-    s.rules = typeof saved.rules === 'string' ? saved.rules : '';
+  const damagedState = () => ({ ...emptyState(), damaged: true });
+  if (raw == null || raw === '') return emptyState();
+  let saved;
+  try { saved = JSON.parse(raw); } catch { return damagedState(); }
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return damagedState();
+  const s = emptyState();
+  let damaged = false;
+  if (Object.hasOwn(MODES, saved.mode)) s.mode = saved.mode;
+  else if (saved.mode != null) damaged = true;
+  s.courts = clampCourts(saved.courts);
+  s.rules = typeof saved.rules === 'string' ? saved.rules : '';
 
-    const seen = new Set(), seenIds = new Set();
-    const rawPlayers = Array.isArray(saved.players) ? saved.players : [];
-    for (const p of rawPlayers) {
-      if (!p || typeof p.id !== 'string' || !/^[\w-]+$/.test(p.id) || typeof p.name !== 'string') continue;
-      if (seenIds.has(p.id)) continue;
-      const name = cleanName(p.name);
-      if (!name || name.includes('#') || seen.has(normName(name))) continue;
-      const tags = [];
-      if (Array.isArray(p.tags)) {
-        for (const t of p.tags) {
-          if (typeof t !== 'string' || !TAG_RE.test(t)) continue;
-          const tag = t.toLowerCase();
-          if (!tags.includes(tag)) tags.push(tag);
-        }
+  const seen = new Set(), seenIds = new Set();
+  const rawPlayers = Array.isArray(saved.players) ? saved.players : [];
+  for (const p of rawPlayers) {
+    if (!p || typeof p.id !== 'string' || !/^[\w-]+$/.test(p.id) || typeof p.name !== 'string') { damaged = true; continue; }
+    if (seenIds.has(p.id)) { damaged = true; continue; }
+    const name = cleanName(p.name);
+    if (!name || name.includes('#') || seen.has(normName(name))) { damaged = true; continue; }
+    const tags = [];
+    if (Array.isArray(p.tags)) {
+      for (const t of p.tags) {
+        if (typeof t !== 'string' || !TAG_RE.test(t)) { damaged = true; continue; }
+        const tag = t.toLowerCase();
+        if (!tags.includes(tag)) tags.push(tag);
       }
-      seen.add(normName(name));
-      seenIds.add(p.id);
-      s.players.push({ id: p.id, name, tags });
     }
-    const ids = new Set(s.players.map(p => p.id));
-    s.paused = Array.isArray(saved.paused) ? [...new Set(saved.paused.filter(id => ids.has(id)))] : [];
-
-    const sideSize = s.mode === 'fixed' ? 1 : 2;
-    const validScore = v => v === null || v === undefined || v === '' || hasScore(v);
-    const copyMatch = m => {
-      const out = { a: [...m.a], b: [...m.b] };
-      if (hasScore(m.sa)) out.sa = Number(m.sa);
-      if (hasScore(m.sb)) out.sb = Number(m.sb);
-      return out;
-    };
-    const validMatch = m => m && Array.isArray(m.a) && Array.isArray(m.b) &&
-      m.a.length === sideSize && m.b.length === sideSize &&
-      [...m.a, ...m.b].every(id => ids.has(id)) && validScore(m.sa) && validScore(m.sb);
-    const validRound = r => r && Array.isArray(r.matches) && Array.isArray(r.bench) &&
-      r.matches.every(validMatch) && r.bench.every(id => ids.has(id));
-    s.rounds = Array.isArray(saved.rounds) ? saved.rounds.filter(validRound).map(r => {
-      const charges = {};
-      if (r.charges && typeof r.charges === 'object') {
-        for (const [id, n] of Object.entries(r.charges)) {
-          if (ids.has(id) && Number.isInteger(n) && n > 0) charges[id] = n;
-        }
-      }
-      const violations = Array.isArray(r.violations)
-        ? r.violations.filter(v => v && typeof v.rule === 'string' && Number.isInteger(v.count) && v.count > 0)
-          .map(v => (v.hard ? { rule: v.rule, count: v.count, hard: true } : { rule: v.rule, count: v.count }))
-        : [];
-      const out = { matches: r.matches.map(copyMatch), bench: [...r.bench], violations, charges };
-      if (typeof r.rules === 'string') out.rules = r.rules;
-      return out;
-    }) : [];
-    if (!s.mode) s.rounds = [];
-    s.entered = !!s.mode && (!!saved.entered || s.rounds.length > 0);
-    return s;
-  } catch {
-    return emptyState();
+    seen.add(normName(name));
+    seenIds.add(p.id);
+    s.players.push({ id: p.id, name, tags });
   }
+  const ids = new Set(s.players.map(p => p.id));
+  const paused = Array.isArray(saved.paused) ? saved.paused : [];
+  const pausedIds = [...new Set(paused.filter(id => ids.has(id)))];
+  if (pausedIds.length !== paused.length) damaged = true;
+  s.paused = pausedIds;
+
+  const sideSize = s.mode === 'fixed' ? 1 : 2;
+  const validScore = v => v == null || v === '' || hasScore(v);
+  const copyMatch = m => {
+    const out = { a: [...m.a], b: [...m.b] };
+    if (hasScore(m.sa)) out.sa = Number(m.sa);
+    if (hasScore(m.sb)) out.sb = Number(m.sb);
+    return out;
+  };
+  const validMatch = m => m && Array.isArray(m.a) && Array.isArray(m.b) &&
+    m.a.length === sideSize && m.b.length === sideSize &&
+    [...m.a, ...m.b].every(id => ids.has(id)) && validScore(m.sa) && validScore(m.sb);
+  const validRound = r => {
+    if (!r || !Array.isArray(r.matches) || !Array.isArray(r.bench)) return false;
+    if (!r.matches.every(validMatch) || !r.bench.every(id => ids.has(id))) return false;
+    const used = [...r.bench, ...r.matches.flatMap(m => [...m.a, ...m.b])];
+    return new Set(used).size === used.length;
+  };
+  const rawRounds = Array.isArray(saved.rounds) ? saved.rounds : [];
+  s.rounds = rawRounds.filter(validRound).map(r => {
+    if (!r.rules || typeof r.rules !== 'string') damaged = true;
+    const charges = {};
+    if (r.charges && typeof r.charges === 'object') {
+      for (const [id, n] of Object.entries(r.charges)) {
+        if (ids.has(id) && Number.isInteger(n) && n > 0) charges[id] = n;
+        else damaged = true;
+      }
+    }
+    const violations = Array.isArray(r.violations)
+      ? r.violations.filter(v => v && typeof v.rule === 'string' && Number.isInteger(v.count) && v.count > 0)
+        .map(v => (v.hard ? { rule: v.rule, count: v.count, hard: true } : { rule: v.rule, count: v.count }))
+      : [];
+    const out = { matches: r.matches.map(copyMatch), bench: [...r.bench], violations, charges };
+    if (typeof r.rules === 'string') out.rules = r.rules;
+    return out;
+  });
+  if (s.rounds.length !== rawRounds.length) damaged = true;
+  if (!s.mode) s.rounds = [];
+  s.entered = !!s.mode && (!!saved.entered || s.rounds.length > 0);
+  if (damaged) s.damaged = true;
+  return s;
 }
-function load() { return parseState(localStorage.getItem(KEY)); }
-function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
+function load() {
+  try { return parseState(localStorage.getItem(KEY)); } catch { return emptyState(); }
+}
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify({ ...state, damaged: undefined })); } catch {}
+}
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 function esc(s) {
   return String(s).replace(/[&<>"']/g, c => ESC[c]);
@@ -511,7 +528,8 @@ function fitFooter() {
 
 function render() {
   nameMap = new Map(state.players.map(p => [p.id, p.name]));
-  document.getElementById('app').innerHTML = !state.entered ? modeHTML() : tournamentHTML();
+  const notice = state.damaged ? '<p class="warn">Some saved data was damaged and skipped.</p>' : '';
+  document.getElementById('app').innerHTML = notice + (!state.entered ? modeHTML() : tournamentHTML());
   fitFooter();
 }
 

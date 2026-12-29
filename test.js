@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
 import {
-  generateRound, computeStandings, canGenerate, isMatchDone,
+  generateRound, computeStandings, canGenerate, isMatchDone, hasScore,
   parseRules, validateRules, needsScores, swapLastRound,
 } from './algo.js';
 import { parseState, footerState, modeLabel, parseEntryLine, parseEntryLines, playersText, swapSlotEnabled, scoreFromInput, clampCourts } from './app.js';
@@ -313,6 +313,13 @@ test('standings, match done, canGenerate, modeLabel', () => {
     [3, 0, 1, 1, -6, 0.25],
     [3, 0, 1, 1, -6, 0.25],
   ]);
+  assert.equal(hasScore('  '), false);
+  assert.equal(hasScore(0), true);
+  assert.equal(hasScore('11'), true);
+  assert.equal(hasScore('x'), false);
+  assert.equal(hasScore(true), false);
+  assert.equal(hasScore([]), false);
+  assert.equal(hasScore(null), false);
   assert.equal(scoreFromInput(''), null);
   assert.equal(scoreFromInput('-1'), 0);
   assert.equal(scoreFromInput('1.5'), 2);
@@ -331,10 +338,11 @@ test('parseState validates the new schema only', () => {
       { id: 'p3', name: 'Bob #x', tags: [] },
       { id: 'bad" onclick="x', name: 'Eve', tags: [] },
       { id: 'p4', name: 'Cara', tags: [] },
+      { id: 'p6', name: 'Dan', tags: [] },
       { id: 'p5', name: 'alice', tags: ['f'] },
     ],
     rounds: [
-      { matches: [{ a: ['p1', 'p2'], b: ['p1', 'p4'], sa: 0, sb: 5 }], bench: ['p4'], charges: { p1: 2, ghost: 4 }, violations: [{ rule: '#m with #f', count: 1 }] },
+      { matches: [{ a: ['p1', 'p2'], b: ['p4', 'p6'], sa: 0, sb: 5 }], bench: [], charges: { p1: 2, ghost: 4 }, violations: [{ rule: '#m with #f', count: 1 }] },
       { matches: [{ a: ['p1'], b: ['p2'], sa: 1, sb: 2 }], bench: [] },
       { matches: [{ a: ['p1', 'p2'], b: ['p3', 'ghost'], sa: 'x', sb: 2 }], bench: [] },
     ],
@@ -344,7 +352,7 @@ test('parseState validates the new schema only', () => {
   assert.equal(s.entered, true);
   assert.equal(s.courts, 3);
   assert.equal(s.rules, 'hard: #m with #f');
-  assert.deepEqual(s.players.map(p => p.id), ['p1', 'p2', 'p4']);
+  assert.deepEqual(s.players.map(p => p.id), ['p1', 'p2', 'p4', 'p6']);
   assert.deepEqual(s.players[0], { id: 'p1', name: 'Alice', tags: ['m', 'club1'] });
   assert.deepEqual(s.paused, []);
   assert.deepEqual(parseState(JSON.stringify({ players: [{ id: 'p1', name: 'Alice' }], paused: ['p1'] })).paused, ['p1']);
@@ -352,13 +360,30 @@ test('parseState validates the new schema only', () => {
   assert.deepEqual(s.rounds[0].charges, { p1: 2 });
   assert.deepEqual(s.rounds[0].violations, [{ rule: '#m with #f', count: 1 }]);
   assert.equal(s.rounds[0].matches[0].sa, 0);
+  assert.equal(s.damaged, true);
   assert.equal(parseState('{bad').mode, null);
+  assert.equal(parseState('{bad').damaged, true);
+  assert.equal(parseState(null).damaged, undefined);
+  assert.equal(parseState(JSON.stringify({ mode: 'rotating', players: [{ id: 'p1', name: 'A', tags: [] }] })).damaged, undefined);
   const bogus = parseState(JSON.stringify({ mode: 'bogus', entered: true, courts: 99, rounds: [{ matches: [], bench: [] }] }));
   assert.equal(bogus.mode, null);
   assert.equal(bogus.entered, false);
   assert.equal(bogus.rounds.length, 0);
   assert.equal(bogus.courts, 10);
   assert.equal(parseState(JSON.stringify({ mode: 'fixed', players: [], rounds: [{ matches: [{ a: ['x', 'y'], b: ['z', 'w'] }], bench: [] }] })).rounds.length, 0);
+  const overlap = parseState(JSON.stringify({
+    mode: 'rotating', rules: '',
+    players: players(5),
+    rounds: [{ matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'] }], bench: ['p4'], rules: '' }],
+  }));
+  assert.equal(overlap.rounds.length, 0);
+  assert.equal(overlap.damaged, true);
+  const badScore = parseState(JSON.stringify({
+    mode: 'rotating', rules: '',
+    players: players(4),
+    rounds: [{ matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'], sa: '  ', sb: 5 }], bench: [], rules: '' }],
+  }));
+  assert.equal(badScore.rounds.length, 0);
 });
 
 test('courts are always integers', () => {
