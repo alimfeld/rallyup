@@ -173,7 +173,7 @@ function modeHTML() {
       <legend>Format</legend>
       <div class="mode-grid">${cards}</div>
     </fieldset>
-    <p class="note">You can change this until you start the first round.${state.players.length || state.rules.trim() ? ' Switching format keeps your players and rules; rules that no longer fit will show an error.' : ''}</p>
+    ${state.players.length || state.rules.trim() ? '<p class="note">You can change format until the first round starts. Switching keeps players and rules; rules that no longer fit will show an error.</p>' : ''}
   </form>
   <footer class="bar"><div class="inner">
     <button class="primary" type="submit" form="modes">Continue</button>
@@ -246,8 +246,8 @@ const RULE_PLACEHOLDERS = {
 function setupHTML() {
   const editing = editingId ? state.players.find(p => p.id === editingId) : null;
   const fixed = state.mode === 'fixed';
-  const placeholder = fixed ? 'Side (e.g. Alice & Bob)' : 'Player (e.g. Alice)';
-  const tagNote = fixed ? 'Add tags after the side: Alice #f or Alice & Bob #club1' : 'Add tags after the name: Alice #f #club1';
+  const label = fixed ? 'Side' : 'Player';
+  const placeholder = fixed ? 'e.g. Alice & Bob #club1' : 'e.g. Alice #f';
   const rulesPlaceholder = RULE_PLACEHOLDERS[fixed ? 'fixed' : 'rotating'].replace(/\n/g, '&#10;');
   const badge = rulesBadge();
   const resetActions = [];
@@ -257,14 +257,14 @@ function setupHTML() {
   return `
   ${started() ? '<p class="note">Changes apply to future rounds.</p>' : ''}
   <div class="roster">
-    <div class="chips">${state.players.map(chipHTML).join('') || `<span class="note">No ${unit(state)}s yet</span>`}</div>
+    ${state.players.length ? `<div class="chips">${state.players.map(chipHTML).join('')}</div>` : ''}
     <form class="add-row" id="add-player" autocomplete="off">
-      <input id="player-input" value="${editing ? esc(entryText(editing)) : ''}" placeholder="${esc(placeholder)}" aria-label="${esc(editing ? 'Edit ' + unit(state) : placeholder)}">
+      <input id="player-input" value="${editing ? esc(entryText(editing)) : ''}" placeholder="${esc(placeholder)}" aria-label="${esc(editing ? 'Edit ' + unit(state) : label)}">
       <button type="submit">${editing ? 'Save' : 'Add'}</button>
       ${editing ? '<button type="button" class="ghost" data-action="cancel-edit">Cancel</button>' : ''}
     </form>
     <p class="error" id="add-error" role="alert">${esc(addError)}</p>
-    <p class="note">${esc(tagNote)}.${state.players.length ? ` Select a name to edit it. The icon pauses or resumes a ${unit(state)} that has played, or removes one that hasn't.` : ''}</p>
+    ${state.players.length ? `<p class="note">Select a name to edit; its icon pauses, resumes or removes.</p>` : ''}
   </div>
   <label>Courts <input id="courts" type="number" min="1" max="10" inputmode="numeric" value="${state.courts}"></label>
   <details class="rules-box" ${rulesOpen ? 'open' : ''}>
@@ -272,7 +272,7 @@ function setupHTML() {
     <textarea id="rules" rows="5" spellcheck="false" aria-label="Rules" aria-describedby="rules-msg"${errors.length ? ' aria-invalid="true"' : ''} placeholder="${rulesPlaceholder}">${esc(state.rules)}</textarea>
     <div class="rules-msg" id="rules-msg">${rulesMsgHTML()}</div>
     <p class="sr-only" id="rules-live" aria-live="polite"></p>
-    <p class="note">One rule per line. Soft by default; <code>hard:</code> enforces, <code>soft N:</code> sets priority (higher first). Play/bench fairness and no repeat partner/opponent are built in. Syntax: <code>#a with #b</code> · <code>#a not with #b</code> · <code>#a against #b</code> · <code>#a not against #b</code> · <code>not repeat partner</code> · <code>not repeat opponent</code> · <code>balance teams</code> · <code>balance matches</code></p>
+    <p class="note">One rule per line. Soft by default; <code>hard:</code> enforces, <code>soft N:</code> sets priority (higher first). Fairness and no-repeat are built in.</p>
   </details>
   ${resetActions.length ? `<div class="setup-actions">${resetActions.join('<span class="sep" aria-hidden="true"></span>')}</div>` : ''}`;
 }
@@ -298,7 +298,7 @@ function slotId(ri, slot) {
 }
 
 function swapInstruction(ri) {
-  if (!editableRound(ri)) return 'Scores entered — swaps are locked.';
+  if (!editableRound(ri)) return '';
   if (swapMsg) return swapMsg;
   if (selected && selected.ri === ri) {
     const id = slotId(ri, selected.slot);
@@ -318,6 +318,7 @@ function slotHTML(ri, slot, id, sel, can, button) {
 function matchHTML(m, mi, ri) {
   const sel = selected && selected.ri === ri ? selected.slot : null;
   const last = ri === state.rounds.length - 1;
+  const showCourt = state.rounds[ri].matches.length > 1;
   const both = hasScore(m.sa) && hasScore(m.sb);
   const win = side => both && (side === 'a' ? m.sa > m.sb : m.sb > m.sa);
   const team = (ids, side) => {
@@ -330,7 +331,7 @@ function matchHTML(m, mi, ri) {
       <input class="score" type="number" inputmode="numeric" min="0" step="1" data-r="${ri}" data-m="${mi}" data-side="${side}" value="${m['s' + side] ?? ''}" aria-label="Court ${mi + 1}, side ${side === 'a' ? 1 : 2}, score for ${names}">
     </div>`;
   };
-  return `<div class="match" data-round="${ri}" data-match="${mi}"><div class="court">Court ${mi + 1}</div>${team(m.a, 'a')}${team(m.b, 'b')}</div>`;
+  return `<div class="match" data-round="${ri}" data-match="${mi}">${showCourt ? `<div class="court">Court ${mi + 1}</div>` : ''}${team(m.a, 'a')}${team(m.b, 'b')}</div>`;
 }
 
 function roundSummary(ri) {
@@ -353,7 +354,8 @@ function roundBodyHTML(ri) {
     hard.length ? `<p class="error">Hard rules violated: ${fmt(hard)}</p>` : '',
     soft.length ? `<p class="warn">Soft rules violated: ${fmt(soft)}</p>` : '',
   ].join('');
-  const swapNote = last ? `<p class="note swap-note" id="swap-note-${ri}">${esc(swapInstruction(ri))}</p>` : '';
+  const swapText = last ? swapInstruction(ri) : '';
+  const swapNote = last ? `<p class="note swap-note" id="swap-note-${ri}"${swapText ? '' : ' hidden'}>${esc(swapText)}</p>` : '';
   return `
   ${swapNote}
   <div class="matches">${round.matches.map((m, mi) => matchHTML(m, mi, ri)).join('')}</div>
@@ -382,7 +384,7 @@ function standingsTableHTML(list) {
 }
 
 function standingsBodyHTML() {
-  return '<p class="note">GP = games scheduled · W-L-D = wins-losses-draws · +/− = point difference · W-L-D and Win% use scored games only. Ranked by win %, then point difference.</p>' + standingsTableHTML(state.players);
+  return '<p class="note">GP = games scheduled · W-L-D and Win% count scored games only · ranked by Win%, then +/−.</p>' + standingsTableHTML(state.players);
 }
 
 function topSummary(list) {
@@ -539,7 +541,10 @@ function refreshSlots(ri) {
     btn.setAttribute('aria-label', c ? `${on ? 'Deselect' : 'Select'} ${name}` : name);
   }
   const note = document.getElementById(`swap-note-${ri}`);
-  if (note) note.textContent = swapInstruction(ri);
+  if (note) {
+    note.textContent = swapInstruction(ri);
+    note.hidden = !note.textContent;
+  }
 }
 
 function refreshWinners(ri) {
