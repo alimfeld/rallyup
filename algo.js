@@ -107,9 +107,9 @@ export function validateRules(state, parsed = parseRules(state.rules)) {
   const errors = [...parsed.errors];
   for (const r of parsed.rules) {
     if (mode === 'fixed' && (r.type === 'with' || r.type === 'repeat-partner')) {
-      errors.push({ line: r.line, message: 'Partner rules require Rotating doubles' });
+      errors.push({ line: r.line, message: 'Partner rules require Rotating partners' });
     } else if (mode === 'fixed' && r.type === 'balance-teams') {
-      errors.push({ line: r.line, message: 'balance teams requires Rotating doubles' });
+      errors.push({ line: r.line, message: 'balance teams requires Rotating partners' });
     }
   }
   const activeTags = new Set();
@@ -256,9 +256,12 @@ function activeUnits(state) {
   return (state.players || []).filter(p => !paused.includes(p.id));
 }
 
+export function minActiveUnits(state) {
+  return state.mode === 'fixed' ? 2 : 4;
+}
+
 export function canGenerate(state) {
-  const need = state.mode === 'fixed' ? 2 : 4;
-  return (state.courts ?? 2) >= 1 && activeUnits(state).length >= need;
+  return (state.courts ?? 2) >= 1 && activeUnits(state).length >= minActiveUnits(state);
 }
 
 function makeEvaluator(ctx) {

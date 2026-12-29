@@ -54,8 +54,8 @@ test('rule parser and validation', () => {
   const fixed = { mode: 'fixed', paused: [], players: [{ id: 'p1', name: 'A', tags: ['m'] }] };
   const check = validateRules(fixed, parseRules('hard: #m with #f\nbalance teams\n#club1 against #club2'));
   assert.deepEqual(check.errors.map(e => e.message), [
-    'Partner rules require Rotating doubles',
-    'balance teams requires Rotating doubles',
+    'Partner rules require Rotating partners',
+    'balance teams requires Rotating partners',
   ]);
   assert.ok(check.warnings.some(w => w.message.includes('#club1')));
   assert.ok(!check.warnings.some(w => w.message.includes('#m')));
@@ -89,7 +89,7 @@ test('implicit default rules never show as violations', () => {
   for (const r of state.rounds) assert.deepEqual(r.violations, []);
 });
 
-test('zero-config fixed sides: one entrant per side, bench fairness, avoids repeat opponents', () => {
+test('zero-config fixed sides: one side per line, bench fairness, avoids repeat opponents', () => {
   const state = { mode: 'fixed', courts: 2, players: players(6), paused: [], rules: '', rounds: [] };
   for (let i = 0; i < 3; i++) state.rounds.push(generateRound(state, seeded(i + 2)));
   for (const r of state.rounds) {
@@ -187,7 +187,7 @@ test('explicit hard history rules: no repeat partner and no repeat opponent', ()
   assert.equal(new Set(oppKeys).size, 4);
 });
 
-test('balance teams checks Rotating doubles only; pairs strong with weak', () => {
+test('balance teams checks Rotating partners only; pairs strong with weak', () => {
   const ps = players(4);
   const round = { matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'], sa: 11, sb: 5 }], bench: [] };
   const state = { mode: 'rotating', courts: 1, players: ps, paused: [], rules: 'soft 2: balance teams', rounds: [round] };
@@ -254,7 +254,7 @@ test('standings, match done, canGenerate, modeLabel', () => {
     [3, 0, 1, 1, -6, 0.25],
   ]);
   assert.equal(modeLabel({ mode: 'fixed' }), 'Fixed sides');
-  assert.equal(modeLabel({ mode: 'rotating' }), 'Rotating doubles');
+  assert.equal(modeLabel({ mode: 'rotating' }), 'Rotating partners');
 });
 
 test('parseState validates the new schema only', () => {
@@ -295,20 +295,22 @@ test('parseState validates the new schema only', () => {
 test('footerState: rule errors, score gating only with objectives, player minimums', () => {
   const ps = players(4);
   const base = { mode: 'rotating', courts: 1, players: ps, paused: [], rules: '', rounds: [] };
-  assert.deepEqual(footerState(base), { label: 'Start tournament', disabled: false });
-  assert.deepEqual(footerState({ ...base, rules: 'hard: balance matches' }), { label: 'Fix rules to continue', disabled: true });
-  assert.deepEqual(footerState({ ...base, rules: 'wat' }), { label: 'Fix rules to continue', disabled: true });
-  assert.deepEqual(footerState({ ...base, players: ps.slice(0, 2) }), { label: 'Need more players', disabled: true });
+  assert.deepEqual(footerState(base), { label: 'Start tournament', disabled: false, hint: null });
+  assert.deepEqual(footerState({ ...base, rules: 'hard: balance matches' }), { label: 'Start tournament', disabled: true, hint: 'Fix rules to continue' });
+  assert.deepEqual(footerState({ ...base, rules: 'wat' }), { label: 'Start tournament', disabled: true, hint: 'Fix rules to continue' });
+  assert.deepEqual(footerState({ ...base, players: ps.slice(0, 2) }), { label: 'Start tournament', disabled: true, hint: 'Need at least 4 active players' });
 
   const round = { matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'] }], bench: [], charges: {}, violations: [] };
   const noObj = { ...base, rules: 'hard: #m with #f', rounds: [round] };
   assert.equal(validateRules({ ...base, players: [] }, parseRules('hard: #m with #f')).errors.length, 0);
-  assert.deepEqual(footerState(noObj), { label: 'Next round', disabled: false });
+  assert.deepEqual(footerState(noObj), { label: 'Next round', disabled: false, hint: null });
   const withObj = { ...base, rules: 'hard: #m with #f\nbalance matches', rounds: [round] };
-  assert.deepEqual(footerState(withObj), { label: 'Enter all scores (0/1) to continue', disabled: true });
+  assert.deepEqual(footerState(withObj), { label: 'Next round', disabled: true, hint: 'Enter all scores (0/1) to continue' });
   const done = { matches: [{ ...round.matches[0], sa: 11, sb: 5 }], bench: [], charges: {}, violations: [] };
-  assert.deepEqual(footerState({ ...withObj, rounds: [done] }), { label: 'Next round', disabled: false });
-  assert.deepEqual(footerState({ ...base, rounds: [round] }), { label: 'Next round', disabled: false });
+  assert.deepEqual(footerState({ ...withObj, rounds: [done] }), { label: 'Next round', disabled: false, hint: null });
+  assert.deepEqual(footerState({ ...base, rounds: [round] }), { label: 'Next round', disabled: false, hint: null });
+  assert.equal(footerState({ mode: 'fixed', courts: 1, players: ps.slice(0, 1), paused: [], rules: '', rounds: [] }).hint, 'Need at least 2 active sides');
+  assert.equal(footerState({ ...base, players: ps.slice(0, 2), rounds: [round] }).hint, 'Need more active players');
 });
 
 test('large fields fall back to bounded randomized search and still satisfy hard rules', () => {

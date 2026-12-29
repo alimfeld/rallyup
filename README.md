@@ -2,10 +2,10 @@
 
 Minimal single-screen PWA to run a small tournament (pickleball, etc.).
 
-1. Pick **Play as**: **Rotating doubles** (two players per side, new partners each round) or **Fixed sides** (one entrant per side — `Alice` or `Alice & Bob`). This choice is locked for the tournament.
+1. Pick **Format**: **Rotating partners** (two players per side, new partners each round) or **Fixed sides** (one player or pair per side — `Alice` or `Alice & Bob`). This choice is locked for the tournament.
 2. Press Continue, set courts, add players, optionally add rules, then press Start tournament.
 3. Enter scores; standings update live. Press Next round after entering scores when a rules objective needs standings. Rounds show up as you play.
-4. Setup, Standings and each round are accordion panels. Standings appears once the tournament has started; End resets the tournament.
+4. Setup, Standings and each round are accordion panels. Standings appears once the tournament has started. **Clear rounds** clears rounds, scores and pauses but keeps players and rules; **New tournament** deletes everything.
 
 ## Players and tags
 
@@ -18,8 +18,8 @@ Alice & Bob #club1
 ```
 
 - `#` cannot appear in a name; tags are whitespace-separated words starting with `#`, case-insensitive, letters/digits/`_`/`-`. An entry with no tags is fine and unconstrained.
-- In **Fixed sides**, each line is one side (a single player or a pair — opaque to the app). In **Rotating doubles**, each line is one player.
-- Click ✎ on a player chip to edit the name/tags; played players can be paused/resumed or have tags edited at any time.
+- In **Fixed sides**, each line is one side (a single player or a pair — opaque to the app). In **Rotating partners**, each line is one player.
+- Tap a player or side chip to edit its name/tags; the icon on the chip pauses/resumes or removes it (removal asks first). Played players can be paused/resumed or have tags edited at any time.
 
 ## Rules (optional)
 
@@ -36,10 +36,10 @@ not repeat partner
 not repeat opponent
 ```
 
-- **`#a with #b` / `#a not with #b`** — partner rules (Rotating doubles only), symmetric: every member tagged `#a` must have a partner tagged `#b` (and vice versa); `not` forbids the two tags being partners (same tag: no two `#a` partners).
+- **`#a with #b` / `#a not with #b`** — partner rules (Rotating partners only), symmetric: every member tagged `#a` must have a partner tagged `#b` (and vice versa); `not` forbids the two tags being partners (same tag: no two `#a` partners).
 - **`#a against #b` / `#a not against #b`** — opponent rules (both modes), symmetric: teams tagged `#a` must face teams tagged `#b` (and vice versa); `not` forbids the matchup.
 - **`not repeat partner` / `not repeat opponent`** — history rules. They are built-in soft defaults at the lowest rule priority unless written explicitly (possibly `hard:` or at a priority).
-- **`balance teams` / `balance matches`** — standings objectives: even combined strength across all teams in the round (`balance teams`, Rotating doubles only) or close opponents within each match (`balance matches`). Strength is combined standings rank; scores are required before generating the next round while either objective is present.
+- **`balance teams` / `balance matches`** — standings objectives: even combined strength across all teams in the round (`balance teams`, Rotating partners only) or close opponents within each match (`balance matches`). Strength is combined standings rank; scores are required before generating the next round while either objective is present.
 - `#a with #b` and `#a against #b` are mutual, so strict cross-club matches need only `#club1 against #club2`; a team carrying both tags requires its partner/opponent to satisfy both.
 
 **Validation:** syntax errors and mode-mismatched rules (partner rules / `balance teams` in Fixed sides) block Start; rules referencing tags no active player has show a warning only.
