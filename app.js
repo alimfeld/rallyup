@@ -262,17 +262,7 @@ function rulesBadge() {
   ].filter(Boolean).join(', ');
   return { text, cls: errors.length ? 'error' : warnings.length ? 'warn' : '', hasErrors: errors.length > 0 };
 }
-
-let rulesLiveLast = '';
-function announceRules() {
-  const live = document.getElementById('rules-live');
-  if (!live) return;
-  const text = rulesBadge().text;
-  if (!text && !rulesLiveLast) return;
-  if (text === rulesLiveLast) return;
-  rulesLiveLast = text;
-  live.textContent = text || 'No rule errors';
-}
+const badgeClass = badge => 'rules-badge ' + badge.cls;
 
 const RULE_PLACEHOLDERS = {
   rotating: 'hard: #club1 with #club1\nhard: #club2 with #club2\nhard: #club1 against #club2\nsoft 2: #f with #m\nbalance teams\nbalance matches',
@@ -310,10 +300,9 @@ function setupHTML() {
   </div>
   <div class="setup-section">
     <details class="rules-box" ${rulesOpen ? 'open' : ''}>
-      <summary>Rules (optional)<span class="rules-badge ${badge.cls}" id="rules-sum">${badge.text}</span></summary>
+      <summary>Rules (optional)<span class="${badgeClass(badge)}" id="rules-sum">${badge.text}</span></summary>
       <textarea id="rules" spellcheck="false" aria-label="Rules" aria-describedby="rules-msg"${badge.hasErrors ? ' aria-invalid="true"' : ''} placeholder="${rulesPlaceholder}">${esc(state.rules)}</textarea>
       <div class="rules-msg" id="rules-msg">${rulesMsgHTML()}</div>
-      <p class="sr-only" id="rules-live" aria-live="polite"></p>
       <p class="note">One rule per line. Soft by default; <code>hard:</code> enforces, <code>soft N:</code> sets priority (higher first). Fairness and no-repeat are built in.</p>
     </details>
   </div>`;
@@ -749,7 +738,6 @@ doc?.addEventListener('click', e => {
       selected = null;
       openPanel = 'setup';
       rulesOpen = false;
-      rulesLiveLast = '';
       editingId = null;
       addError = '';
       errorMsg = '';
@@ -863,8 +851,6 @@ doc?.addEventListener('change', e => {
   } else if (t.matches?.('input.score')) {
     const m = state.rounds[Number(t.dataset.r)]?.matches[Number(t.dataset.m)];
     if (m) t.value = m['s' + t.dataset.side] ?? '';
-  } else if (t.id === 'rules') {
-    announceRules();
   }
 });
 
@@ -885,7 +871,7 @@ doc?.addEventListener('input', e => {
     if (msg) msg.innerHTML = rulesMsgHTML();
     const badge = rulesBadge();
     const sum = document.getElementById('rules-sum');
-    if (sum) { sum.textContent = badge.text; sum.className = 'rules-badge ' + badge.cls; }
+    if (sum) { sum.textContent = badge.text; sum.className = badgeClass(badge); }
     t.setAttribute('aria-invalid', String(badge.hasErrors));
     errorMsg = '';
     refreshDerived();
