@@ -411,7 +411,7 @@ function standingsTableHTML(list) {
 }
 
 function standingsBodyHTML() {
-  return '<p class="note">GP = games scheduled · W-L-D and Win% count scored games only · ranked by Win%, then +/−.</p>' + standingsTableHTML(state.players);
+  return standingsTableHTML(state.players) + '<p class="note">GP = games scheduled · W-L-D and Win% count scored games only · ranked by Win%, then +/−.</p>';
 }
 
 function topSummary(list) {
