@@ -142,7 +142,7 @@ export function modeLabel(s) {
 }
 
 let state = doc ? load() : emptyState();
-let openPanel = started() ? 'round:' + (state.rounds.length - 1) : 'players';
+let openPanel = started() ? 'round:' + (state.rounds.length - 1) : 'setup';
 let rulesOpen = !!state.rules.trim();
 let editingId = null;
 let selected = null; // { ri, slot } for a pending manual swap
@@ -321,7 +321,7 @@ function standingsSummary() {
 }
 
 const ICONS = {
-  players: '<circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 5.5a3 3 0 0 1 0 5.5M17 20a6 6 0 0 0-2-4.5"/>',
+  setup: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
   standings: '<path d="M3 21h18M6 21v-7M12 21V6M18 21v-11"/>',
   round: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
 };
@@ -342,7 +342,7 @@ function accHTML(panel, title, summary, body) {
 
 function tournamentHTML() {
   const footer = footerState(state);
-  const panels = [accHTML('players', 'Setup', esc(playersSummary()), setupHTML())];
+  const panels = [accHTML('setup', 'Setup', esc(playersSummary()), setupHTML())];
   if (started()) {
     panels.push(accHTML('standings', 'Standings', esc(standingsSummary()), standingsBodyHTML()));
     for (let ri = state.rounds.length - 1; ri >= 0; ri--) {
@@ -437,7 +437,7 @@ function refreshSlots(ri) {
 
 // Refresh the pieces that change while typing scores or rules.
 function refreshDerived(ri) {
-  const pSum = document.querySelector('[data-sum="players"]');
+  const pSum = document.querySelector('[data-sum="setup"]');
   if (pSum) pSum.textContent = playersSummary();
   const sAcc = document.querySelector('[data-acc="standings"]');
   if (sAcc) {
@@ -481,14 +481,14 @@ doc?.addEventListener('click', e => {
     state.rounds.splice(ri, 1);
     selected = null;
     errorMsg = '';
-    openPanel = started() ? 'round:' + Math.min(ri, state.rounds.length - 1) : 'players';
+    openPanel = started() ? 'round:' + Math.min(ri, state.rounds.length - 1) : 'setup';
     save(); render();
   } else if (action === 'reset-tournament') {
     if (confirm('Reset this tournament? Players and rules stay; rounds, scores and pauses are cleared.')) {
       state.rounds = [];
       state.paused = [];
       selected = null;
-      openPanel = 'players';
+      openPanel = 'setup';
       editingId = null;
       errorMsg = '';
       save(); render();
@@ -497,7 +497,7 @@ doc?.addEventListener('click', e => {
     if (confirm('End this tournament and start over?')) {
       state = emptyState();
       selected = null;
-      openPanel = 'players';
+      openPanel = 'setup';
       rulesOpen = false;
       editingId = null;
       addError = '';
@@ -521,7 +521,7 @@ doc?.addEventListener('click', e => {
     editingId = t.dataset.id;
     addError = '';
     errorMsg = '';
-    openPanel = 'players';
+    openPanel = 'setup';
     render();
     focusEntry();
   } else if (action === 'cancel-edit') {
@@ -537,7 +537,7 @@ doc?.addEventListener('submit', e => {
   const form = e.target;
   if (form.id === 'modes') {
     state.entered = true;
-    openPanel = 'players';
+    openPanel = 'setup';
     save(); render();
   } else if (form.id === 'add-player') {
     const parsed = parseEntryLine(form.querySelector('#player-input').value);
