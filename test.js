@@ -330,7 +330,7 @@ test('standings, match done, canGenerate, modeLabel', () => {
 
 test('parseState validates the new schema only', () => {
   const raw = JSON.stringify({
-    mode: 'rotating', entered: true, courts: 3,
+    mode: 'rotating', courts: 3,
     rules: 'hard: #m with #f', paused: ['ghost'],
     players: [
       { id: 'p1', name: ' Alice ', tags: ['M', 'club1', 'bad!'] },
@@ -349,7 +349,6 @@ test('parseState validates the new schema only', () => {
   });
   const s = parseState(raw);
   assert.equal(s.mode, 'rotating');
-  assert.equal(s.entered, true);
   assert.equal(s.courts, 3);
   assert.equal(s.rules, 'hard: #m with #f');
   assert.deepEqual(s.players.map(p => p.id), ['p1', 'p2', 'p4', 'p6']);
@@ -367,7 +366,7 @@ test('parseState validates the new schema only', () => {
   assert.equal(parseState(JSON.stringify({ mode: 'rotating', players: [{ id: 'p1', name: 'A', tags: [] }] })).damaged, undefined);
   const bogus = parseState(JSON.stringify({ mode: 'bogus', entered: true, courts: 99, rounds: [{ matches: [], bench: [] }] }));
   assert.equal(bogus.mode, null);
-  assert.equal(bogus.entered, false);
+  assert.equal(bogus.mode, null);
   assert.equal(bogus.rounds.length, 0);
   assert.equal(bogus.courts, 10);
   assert.equal(parseState(JSON.stringify({ mode: 'fixed', players: [], rounds: [{ matches: [{ a: ['x', 'y'], b: ['z', 'w'] }], bench: [] }] })).rounds.length, 0);

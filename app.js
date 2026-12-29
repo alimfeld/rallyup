@@ -8,7 +8,7 @@ const MODES = {
 };
 
 function emptyState() {
-  return { mode: null, entered: false, courts: 2, players: [], paused: [], rules: '', rounds: [] };
+  return { mode: null, courts: 2, players: [], paused: [], rules: '', rounds: [] };
 }
 
 export const clampCourts = (v, fallback = 2) => Math.min(10, Math.max(1, Math.round(Number(v) || fallback)));
@@ -138,7 +138,6 @@ export function parseState(raw) {
   });
   if (s.rounds.length !== rawRounds.length) damaged = true;
   if (!s.mode) s.rounds = [];
-  s.entered = !!s.mode && (!!saved.entered || s.rounds.length > 0);
   if (damaged) s.damaged = true;
   return s;
 }
@@ -529,7 +528,7 @@ function fitFooter() {
 function render() {
   nameMap = new Map(state.players.map(p => [p.id, p.name]));
   const notice = state.damaged ? '<p class="warn">Some saved data was damaged and skipped.</p>' : '';
-  document.getElementById('app').innerHTML = notice + (!state.entered ? modeHTML() : tournamentHTML());
+  document.getElementById('app').innerHTML = notice + (!state.mode ? modeHTML() : tournamentHTML());
   fitFooter();
 }
 
@@ -843,7 +842,6 @@ doc?.addEventListener('change', e => {
   const t = e.target;
   if (t.matches('input[type=radio]') && t.name === 'mode') {
     state.mode = t.value;
-    state.entered = true;
     openPanel = 'setup';
     errorMsg = '';
     save(); render();
