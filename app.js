@@ -249,9 +249,6 @@ function setupHTML() {
   const placeholder = fixed ? 'e.g. Alice & Bob #club1' : 'e.g. Alice #f';
   const rulesPlaceholder = RULE_PLACEHOLDERS[fixed ? 'fixed' : 'rotating'].replace(/\n/g, '&#10;');
   const badge = rulesBadge();
-  const resetActions = [];
-  if (state.rounds.length) resetActions.push('<button type="button" class="ghost danger" data-action="clear-rounds">Clear rounds</button>');
-  if (started() || state.players.length || state.rules.trim()) resetActions.push('<button type="button" class="ghost danger" data-action="new-tournament">New tournament</button>');
   const { errors } = rulesInfo();
   return `
   ${started() ? '<p class="note">Changes apply to future rounds.</p>' : ''}
@@ -273,7 +270,15 @@ function setupHTML() {
     <p class="sr-only" id="rules-live" aria-live="polite"></p>
     <p class="note">One rule per line. Soft by default; <code>hard:</code> enforces, <code>soft N:</code> sets priority (higher first). Fairness and no-repeat are built in.</p>
   </details>
-  ${resetActions.length ? `<div class="setup-actions">${resetActions.join('<span class="sep" aria-hidden="true"></span>')}</div>` : ''}`;
+}`;
+}
+
+function headerActionsHTML() {
+  const actions = [];
+  if (!started()) actions.push('<button type="button" class="ghost" data-action="change-format">Change format</button>');
+  if (state.rounds.length) actions.push('<button type="button" class="ghost danger" data-action="clear-rounds" aria-label="Clear rounds" title="Clear rounds (players and rules stay)">Clear</button>');
+  if (started() || state.players.length || state.rules.trim()) actions.push('<button type="button" class="ghost danger" data-action="new-tournament" aria-label="New tournament" title="New tournament (deletes everything)">New</button>');
+  return actions.length ? `<div class="header-actions">${actions.join('')}</div>` : '';
 }
 
 function setupSummary() {
@@ -388,7 +393,7 @@ function roundBodyHTML(ri) {
   <div class="matches">${round.matches.map((m, mi) => matchHTML(m, mi, ri)).join('')}</div>
   ${violations}
   ${bench.length ? `<div class="bench"><span>Bench:</span>${bench.join('')}</div>` : ''}
-  <div class="round-actions">${swapNote}<button class="ghost danger" data-action="delete-round" data-round="${ri}">Delete round</button></div>`;
+  <div class="round-actions">${swapNote}<button class="ghost danger" data-action="delete-round" data-round="${ri}" aria-label="Delete round ${ri + 1}">Delete</button></div>`;
 }
 
 const fmtPct = p => Math.round(p * 1000) / 10 + '%';
@@ -461,7 +466,7 @@ function tournamentHTML() {
   return `
   <header>
     <div class="title"><h1>RallyUp</h1><span class="sub">${esc(modeLabel(state))}</span></div>
-    ${started() ? '' : '<button type="button" class="ghost" data-action="change-format">Change format</button>'}
+    ${headerActionsHTML()}
   </header>
   <div class="accordions">${panels.join('')}</div>
   <footer class="bar"><div class="inner">

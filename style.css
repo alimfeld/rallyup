@@ -94,7 +94,8 @@ input, select {
   width: 100%;
 }
 #courts { max-width: 140px; }
-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; }
+.header-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; margin-left: auto; }
 .note { font-size: .8rem; color: var(--muted); margin: 0; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
@@ -175,8 +176,6 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .error { font-size: .8rem; color: var(--danger); margin: 0; }
 .warn { font-size: .8rem; color: var(--warn); margin: 0; }
 .error:empty, .warn:empty { display: none; }
-.setup-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
-.setup-actions .sep { width: 1px; align-self: stretch; background: var(--divider); }
 
 .matches { display: flex; flex-direction: column; gap: 10px; }
 .match {
