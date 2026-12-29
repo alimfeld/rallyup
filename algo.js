@@ -239,14 +239,16 @@ function sampleCandidate(items, k, mode, counts, rng) {
 }
 
 // shortcut: exact enumeration below EXACT_LIMIT; larger fields use randomized
-// sampling capped by SAMPLE_TRIALS/time. Upgrade to a real local search if large
-// constrained fields become common.
+// sampling capped by SAMPLE_TRIALS/time, plus a backtracking feasibility search
+// for hard rules. Upgrade to a real local search if soft-rule optimization on
+// large fields matters.
 const EXACT_LIMIT = 20000;
 const SAMPLE_TRIALS = 4000;
 const MIN_TRIALS = 256;
 const SAMPLE_MS = 1200;
 
 function tupleLess(a, b) {
+  if (a.length !== b.length) throw new Error('cost vectors differ in length');
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i];
   return false;
 }
@@ -264,12 +266,90 @@ export function canGenerate(state) {
   return (state.courts ?? 2) >= 1 && activeUnits(state).length >= minActiveUnits(state);
 }
 
-function makeEvaluator(ctx) {
-  const { rules, mode, tagSets, history, ranks, activeIds, counts, preferPlay, lastBench, histBurden, priorities } = ctx;
-  const hasTag = (id, tag) => !!tagSets.get(id)?.has(tag);
-  const teamHas = (team, tag) => team.some(id => hasTag(id, tag));
-  const strength = team => team.reduce((s, id) => s + (ranks.get(id) || 0), 0);
+function teamHas(team, tag, hasTag) {
+  return team.some(id => hasTag(id, tag));
+}
 
+function withOffends(rule, team, hasTag) {
+  if (team.length < 2) return false;
+  const [x, y] = team;
+  const xa = hasTag(x, rule.a), xb = hasTag(x, rule.b);
+  const ya = hasTag(y, rule.a), yb = hasTag(y, rule.b);
+  return rule.neg
+    ? (xa && yb) || (ya && xb)
+    : (xa && !yb) || (xb && !ya) || (ya && !xb) || (yb && !xa);
+}
+
+function againstOffence(rule, A, B, hasTag) {
+  if (!rule.neg) {
+    const offA = (teamHas(A, rule.a, hasTag) && !teamHas(B, rule.b, hasTag)) ||
+      (teamHas(A, rule.b, hasTag) && !teamHas(B, rule.a, hasTag));
+    const offB = (teamHas(B, rule.a, hasTag) && !teamHas(A, rule.b, hasTag)) ||
+      (teamHas(B, rule.b, hasTag) && !teamHas(A, rule.a, hasTag));
+    return { offA, offB };
+  }
+  const both = (teamHas(A, rule.a, hasTag) && teamHas(B, rule.b, hasTag)) ||
+    (teamHas(A, rule.b, hasTag) && teamHas(B, rule.a, hasTag));
+  return { offA: both, offB: both };
+}
+
+function countRuleViolations(rule, matches, hasTag, history) {
+  let count = 0;
+  const unitCharges = [];
+  const addCharge = (team, n = 1) => unitCharges.push([team, n]);
+
+  if (rule.type === 'with') {
+    for (const m of matches) for (const team of [m.a, m.b]) {
+      if (withOffends(rule, team, hasTag)) { count++; addCharge(team); }
+    }
+  } else if (rule.type === 'against') {
+    for (const m of matches) {
+      const { offA, offB } = againstOffence(rule, m.a, m.b, hasTag);
+      if (rule.neg) {
+        if (offA) { count++; addCharge(m.a); addCharge(m.b); }
+      } else if (offA || offB) {
+        count++;
+        if (offA) addCharge(m.a);
+        if (offB) addCharge(m.b);
+      }
+    }
+  } else if (rule.type === 'repeat-partner') {
+    for (const m of matches) for (const team of [m.a, m.b]) {
+      const n = team.length === 2 ? history.partner(team[0], team[1]) : 0;
+      if (n) { count += n; addCharge(team, n); }
+    }
+  } else if (rule.type === 'repeat-opponent') {
+    for (const m of matches) {
+      let n = 0;
+      for (const x of m.a) for (const y of m.b) n += history.opp(x, y);
+      if (n) { count += n; addCharge(m.a, n); addCharge(m.b, n); }
+    }
+  }
+  return { count, unitCharges };
+}
+
+function balanceValue(rule, strengths) {
+  if (rule.type === 'balance-matches') {
+    let value = 0;
+    for (let i = 0; i < strengths.length; i += 2) value += Math.abs(strengths[i] - strengths[i + 1]);
+    return value;
+  }
+  const arr = strengths.slice().sort((a, b) => a - b);
+  let prefix = 0, spread = 0;
+  for (let i = 0; i < arr.length; i++) { spread += arr[i] * i - prefix; prefix += arr[i]; }
+  return spread;
+}
+
+function makeEvaluator(ctx) {
+  const { rules, mode, hasTag, history, ranks, activeIds, counts, preferPlay, lastBench, histBurden } = ctx;
+  const strength = team => team.reduce((s, id) => s + (ranks.get(id) || 0), 0);
+  // Each soft rule gets its own cost slot, ordered by priority then rule order.
+  const softRules = rules.filter(r => !r.hard && !r.default)
+    .sort((a, b) => b.priority - a.priority || a.line - b.line);
+  const softSlot = new Map(softRules.map((r, i) => [r, i]));
+
+  // Cost order: equal games, avoid back-to-back bench, longest rested,
+  // soft rules (priority then line), built-in repeat defaults, player burden.
   return function evaluate(matches, withSummary = false) {
     const selected = new Set();
     for (const m of matches) {
@@ -287,7 +367,7 @@ function makeEvaluator(ctx) {
     cost.push(benchSum);
 
     const charges = new Map();
-    const buckets = new Map(priorities.map(p => [p, 0]));
+    const softCost = softRules.map(() => 0);
     let defPartner = 0, defOpp = 0;
     const outcomes = withSummary ? [] : null;
     let strengths = null;
@@ -302,66 +382,10 @@ function makeEvaluator(ctx) {
 
     for (const r of rules) {
       if (r.type === 'balance-teams' || r.type === 'balance-matches') {
-        const s = getStrengths();
-        let value;
-        if (r.type === 'balance-matches') {
-          value = 0;
-          for (let i = 0; i < s.length; i += 2) value += Math.abs(s[i] - s[i + 1]);
-        } else {
-          const arr = s.slice().sort((a, b) => a - b);
-          let prefix = 0, spread = 0;
-          for (let i = 0; i < arr.length; i++) { spread += arr[i] * i - prefix; prefix += arr[i]; }
-          value = spread;
-        }
-        buckets.set(r.priority, buckets.get(r.priority) + value);
+        softCost[softSlot.get(r)] += balanceValue(r, getStrengths());
         continue;
       }
-
-      let count = 0;
-      const unitCharges = [];
-      const addCharge = (team, n = 1) => unitCharges.push([team, n]);
-      const teamOffends = team => {
-        if (team.length < 2) return false;
-        const [x, y] = team;
-        const xa = hasTag(x, r.a), xb = hasTag(x, r.b), ya = hasTag(y, r.a), yb = hasTag(y, r.b);
-        return r.neg
-          ? (xa && yb) || (ya && xb)
-          : (xa && !yb) || (xb && !ya) || (ya && !xb) || (yb && !xa);
-      };
-
-      if (r.type === 'with') {
-        for (const m of matches) for (const team of [m.a, m.b]) {
-          if (teamOffends(team)) { count++; addCharge(team); }
-        }
-      } else if (r.type === 'against') {
-        for (const m of matches) {
-          const A = m.a, B = m.b;
-          if (!r.neg) {
-            const offA = (teamHas(A, r.a) && !teamHas(B, r.b)) || (teamHas(A, r.b) && !teamHas(B, r.a));
-            const offB = (teamHas(B, r.a) && !teamHas(A, r.b)) || (teamHas(B, r.b) && !teamHas(A, r.a));
-            if (offA || offB) {
-              count++;
-              if (offA) addCharge(A);
-              if (offB) addCharge(B);
-            }
-          } else {
-            const bad = (teamHas(A, r.a) && teamHas(B, r.b)) || (teamHas(A, r.b) && teamHas(B, r.a));
-            if (bad) { count++; addCharge(A); addCharge(B); }
-          }
-        }
-      } else if (r.type === 'repeat-partner') {
-        for (const m of matches) for (const team of [m.a, m.b]) {
-          const n = team.length === 2 ? history.partner(team[0], team[1]) : 0;
-          if (n) { count += n; addCharge(team, n); }
-        }
-      } else if (r.type === 'repeat-opponent') {
-        for (const m of matches) {
-          let n = 0;
-          for (const x of m.a) for (const y of m.b) n += history.opp(x, y);
-          if (n) { count += n; addCharge(m.a, n); addCharge(m.b, n); }
-        }
-      }
-
+      const { count, unitCharges } = countRuleViolations(r, matches, hasTag, history);
       if (!count) continue;
       if (r.hard) {
         if (!outcomes) return null;
@@ -373,12 +397,12 @@ function makeEvaluator(ctx) {
         if (r.type === 'repeat-partner') defPartner += count;
         else defOpp += count;
       } else {
-        buckets.set(r.priority, buckets.get(r.priority) + count);
+        softCost[softSlot.get(r)] += count;
+        if (outcomes) outcomes.push({ rule: r.label, count });
       }
-      if (outcomes && !r.default) outcomes.push({ rule: r.label, count });
     }
 
-    for (const p of priorities) cost.push(buckets.get(p));
+    cost.push(...softCost);
     if (mode === 'rotating') cost.push(defPartner);
     cost.push(defOpp);
     const burdens = activeIds.map(id => (histBurden.get(id) || 0) + (charges.get(id) || 0));
@@ -388,8 +412,66 @@ function makeEvaluator(ctx) {
   };
 }
 
+// Find a hard-feasible round for large fields when random sampling misses it.
+function makeHardFinder(activeIds, mode, hardRules, hasTag) {
+  const withRules = hardRules.filter(r => r.type === 'with');
+  const againstRules = hardRules.filter(r => r.type === 'against');
+  let units;
+  if (mode === 'fixed') {
+    units = activeIds.map(id => [id]);
+  } else {
+    units = [];
+    for (let i = 0; i < activeIds.length; i++) {
+      for (let j = i + 1; j < activeIds.length; j++) {
+        const team = [activeIds[i], activeIds[j]];
+        if (!withRules.some(r => withOffends(r, team, hasTag))) units.push(team);
+      }
+    }
+  }
+  const compatible = (a, b) => !againstRules.some(r => {
+    const { offA, offB } = againstOffence(r, a, b, hasTag);
+    return offA || offB;
+  });
+
+  return function find(k, rng, deadline) {
+    if (units.length < 2 * k) return null;
+    const order = shuffle(units.slice(), rng);
+    const used = new Set();
+    const picked = [];
+    let steps = 0;
+    const overlaps = unit => unit.some(id => used.has(id));
+
+    function search(start) {
+      if (picked.length === k) return true;
+      for (let i = start; i < order.length; i++) {
+        if ((++steps & 1023) === 0 && Date.now() > deadline) return false;
+        const a = order[i];
+        if (overlaps(a)) continue;
+        for (const id of a) used.add(id);
+        for (let j = i + 1; j < order.length; j++) {
+          if ((++steps & 1023) === 0 && Date.now() > deadline) {
+            for (const id of a) used.delete(id);
+            return false;
+          }
+          const b = order[j];
+          if (overlaps(b) || !compatible(a, b)) continue;
+          for (const id of b) used.add(id);
+          picked.push({ a, b });
+          if (search(i + 1)) return true;
+          picked.pop();
+          for (const id of b) used.delete(id);
+        }
+        for (const id of a) used.delete(id);
+      }
+      return false;
+    }
+
+    return search(0) ? picked.map(m => ({ a: m.a.slice(), b: m.b.slice() })) : null;
+  };
+}
+
 // Shared by generation and manual-edit re-checks so both judge rules identically.
-function buildContext(state, rounds, rng, rulesText = state.rules) {
+function buildContext(state, rounds, rulesText = state.rules) {
   const text = rulesText || '';
   const parsed = parseRules(text);
   const validation = validateRules(state, parsed);
@@ -401,7 +483,7 @@ function buildContext(state, rounds, rng, rulesText = state.rules) {
   const rules = parsed.rules.slice();
   if (mode === 'rotating') rules.push({ type: 'repeat-partner', hard: false, priority: null, default: true, line: 0, label: 'not repeat partner' });
   rules.push({ type: 'repeat-opponent', hard: false, priority: null, default: true, line: 0, label: 'not repeat opponent' });
-  const priorities = [...new Set(rules.filter(r => !r.hard && !r.default).map(r => r.priority))].sort((a, b) => b - a);
+  const hardRules = rules.filter(r => r.hard);
 
   const counts = new Map();
   const lastBench = new Map();
@@ -419,23 +501,24 @@ function buildContext(state, rounds, rng, rulesText = state.rules) {
   const preferPlay = new Set(rounds.length ? (rounds[rounds.length - 1].bench || []) : []);
   const history = pairHistory(rounds);
   const tagSets = new Map((state.players || []).map(p => [p.id, new Set(p.tags || [])]));
-  const tieOrder = shuffle(activeIds.slice(), rng);
-  const standings = computeStandings(active, rounds, tieOrder);
-  const ranks = new Map(standings.map((row, i) => [row.id, i + 1]));
+  const hasTag = (id, tag) => !!tagSets.get(id)?.has(tag);
+  const standings = computeStandings(active, rounds);
+  const ranks = new Map(standings.map(row => [row.id, row.rank]));
   const evaluate = makeEvaluator({
-    rules, mode, tagSets, history, ranks, activeIds, counts, preferPlay, lastBench, histBurden, priorities,
+    rules, mode, hasTag, history, ranks, activeIds, counts, preferPlay, lastBench, histBurden,
   });
-  return { mode, active, activeIds, activeSet, evaluate, counts, rulesText: text };
+  return { mode, active, activeIds, activeSet, evaluate, counts, rulesText: text, hardRules, hasTag };
 }
 
 export function generateRound(state, rng = Math.random) {
   const rounds = state.rounds || [];
-  const ctx = buildContext(state, rounds, rng);
+  const ctx = buildContext(state, rounds);
   if (!ctx) return null;
-  const { mode, active, activeIds, activeSet, evaluate, counts, rulesText } = ctx;
+  const { mode, active, activeIds, activeSet, evaluate, counts, rulesText, hardRules, hasTag } = ctx;
   const maxK = Math.min(state.courts ?? 2, Math.floor(active.length / (mode === 'fixed' ? 2 : 4)));
   if (maxK < 1) return null;
   const solveDeadline = Date.now() + SAMPLE_MS;
+  let findHard = null;
 
   for (let k = maxK; k >= 1; k--) {
     const exactCount = mode === 'fixed'
@@ -454,6 +537,15 @@ export function generateRound(state, rng = Math.random) {
         // A floor per court count stops an impossible large round from spending the whole budget.
         if (trial >= MIN_TRIALS && (trial & 63) === 0 && Date.now() > solveDeadline) break;
         consider(sampleCandidate(activeIds, k, mode, counts, rng));
+      }
+      if (!best && hardRules.length && Date.now() <= solveDeadline) {
+        if (!findHard) findHard = makeHardFinder(activeIds, mode, hardRules, hasTag);
+        for (let trial = 0; trial < SAMPLE_TRIALS; trial++) {
+          if ((trial & 31) === 0 && Date.now() > solveDeadline) break;
+          const matches = findHard(k, rng, solveDeadline);
+          if (!matches) break;
+          consider(matches);
+        }
       }
     }
     if (!best) continue;
@@ -479,11 +571,11 @@ export function generateRound(state, rng = Math.random) {
 
 // Recompute the last round's violations/charges after a manual swap, using the rules
 // and history that round was generated with.
-export function recheckRound(state, rng = Math.random) {
+export function recheckRound(state) {
   const rounds = state.rounds || [];
   const round = rounds[rounds.length - 1];
   if (!round || typeof round.rules !== 'string') return null;
-  const ctx = buildContext(state, rounds.slice(0, -1), rng, round.rules);
+  const ctx = buildContext(state, rounds.slice(0, -1), round.rules);
   if (!ctx) return null;
   const res = ctx.evaluate(round.matches, true);
   const inRound = new Set([...round.bench, ...round.matches.flatMap(m => [...m.a, ...m.b])]);

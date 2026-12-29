@@ -23,7 +23,7 @@ Alice & Bob #club1
 
 ## Rules (optional)
 
-One rule per line, keywords case-insensitive, blank lines ignored. Unmarked rules are **soft priority 1**; write `hard:` to enforce, or `soft N:` for higher priority (higher N first). Objectives are always soft; `hard:` on an objective is an error.
+One rule per line, keywords case-insensitive, blank lines ignored. Unmarked rules are **soft priority 1**; write `hard:` to enforce, or `soft N:` for higher priority (higher N first). Rules with the same priority are compared in the order written. Objectives are always soft; `hard:` on an objective is an error.
 
 ```
 hard: #m with #f
@@ -46,7 +46,7 @@ soft 1: balance matches
 - Built-in fairness: equal games, don't bench someone twice in a row unless hard rules force it, then longest-rested; no bench rules in the language.
 - Built-in history: avoid repeat partners (Rotating partners only) and repeat opponents at the lowest soft priority, and spread repeats evenly across pairings when they are unavoidable; not rules, cannot be written or overridden.
 - Objective order: hard rules (never violated) → play/bench fairness → soft rules by priority → built-in history defaults → cumulative soft-violation burden fairness (spreads inevitable violations across players/units over rounds).
-- If hard rules cannot all be met, the round is not generated and the hard rules are named. When the candidate space is small the best arrangement is found exactly; larger fields use time-capped randomized search and show any soft-rule violations on the round.
+- If hard rules cannot all be met, the round is not generated and the hard rules are named. When the candidate space is small the best arrangement is found exactly; larger fields use time-capped randomized search plus a hard-rule feasibility search, and show any soft-rule violations on the round.
 - Rules can be edited before Start and between rounds, applying only to future rounds. If hard rules force fewer legal matches than courts, the round simply has fewer matches.
 - In the last round, players on a side with no score yet and on the bench can be hand-edited: select two of them to swap. Violations (hard rules shown in red) and charges are recalculated with the rules that round was generated under; a side locks as soon as its score is entered, and earlier rounds are locked.
 - State is saved in localStorage (`rallyup-v5`). No legacy compatibility.

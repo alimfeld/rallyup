@@ -217,6 +217,47 @@ test('balance matches picks closest opponents after fairness', () => {
   assert.deepEqual([...r.matches[0].a, ...r.matches[0].b].sort(), ['p3', 'p4']);
 });
 
+test('tied standings players count as equal strength for balance objectives', () => {
+  const ps = players(8);
+  const prev = {
+    matches: [
+      { a: ['p1', 'p2'], b: ['p3', 'p4'], sa: 11, sb: 11 },
+      { a: ['p5', 'p6'], b: ['p7', 'p8'], sa: 11, sb: 11 },
+    ],
+    bench: [], charges: {}, violations: [],
+  };
+  const used = new Set(prev.matches.flatMap(m => [pairKey(...m.a), pairKey(...m.b)]));
+  for (let seed = 1; seed <= 20; seed++) {
+    const state = { mode: 'rotating', courts: 2, players: ps, paused: [], rules: 'balance teams', rounds: [prev] };
+    const r = generateRound(state, seeded(seed));
+    assert.equal(r.matches.length, 2);
+    for (const m of r.matches) for (const team of [m.a, m.b]) {
+      assert.ok(!used.has(pairKey(...team)), 'avoidable repeat partner: ' + pairKey(...team));
+    }
+  }
+});
+
+test('same-priority rules are separate criteria, not mixed units', () => {
+  const ps = [
+    { id: 'p1', name: 'p1', tags: ['a'] },
+    { id: 'p2', name: 'p2', tags: [] },
+    { id: 'p3', name: 'p3', tags: [] },
+    { id: 'p4', name: 'p4', tags: ['a'] },
+  ];
+  const rounds = [
+    { matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'], sa: 11, sb: 1 }], bench: [], charges: {}, violations: [] },
+    { matches: [{ a: ['p1', 'p3'], b: ['p2', 'p4'], sa: 11, sb: 5 }], bench: [], charges: {}, violations: [] },
+  ];
+  const state = { mode: 'rotating', courts: 1, players: ps, paused: [], rules: '#a not with #a\nbalance matches', rounds };
+  for (let seed = 1; seed <= 10; seed++) {
+    const r = generateRound(state, seeded(seed));
+    assert.deepEqual(r.violations, []);
+    for (const m of r.matches) for (const team of [m.a, m.b]) {
+      assert.ok(!(team.includes('p1') && team.includes('p4')), 'pairing balance must not override the tag rule');
+    }
+  }
+});
+
 test('violation burden is spread across rounds', () => {
   const tags = { a: 'm', b: 'm', c: 'm', d: 'm', e: 'm', f: 'f', g: 'f', h: 'f' };
   const ps = Object.entries(tags).map(([id, t]) => ({ id, name: id, tags: [t] }));
@@ -340,6 +381,25 @@ test('large fields fall back to bounded randomized search and still satisfy hard
   for (const m of r.matches) for (const team of [m.a, m.b]) {
     const tags = team.map(id => ps.find(p => p.id === id).tags[0]).sort().join('');
     assert.equal(tags, 'fm');
+  }
+});
+
+test('large constrained fields still fill every court when feasible', () => {
+  const ps = [], rules = [];
+  for (let i = 0; i < 7; i++) {
+    ps.push({ id: 'a' + i, name: 'a' + i, tags: ['a' + i] });
+    ps.push({ id: 'b' + i, name: 'b' + i, tags: ['b' + i] });
+    rules.push(`hard: #a${i} with #b${i}`);
+  }
+  const state = { mode: 'rotating', courts: 2, players: ps, paused: [], rules: rules.join('\n'), rounds: [] };
+  for (let seed = 1; seed <= 10; seed++) {
+    const r = generateRound(state, seeded(seed));
+    assert.ok(r);
+    assert.equal(r.matches.length, 2);
+    for (const m of r.matches) for (const team of [m.a, m.b]) {
+      assert.equal(team.map(id => id[0]).sort().join(''), 'ab');
+      assert.equal(team[0].slice(1), team[1].slice(1));
+    }
   }
 });
 
