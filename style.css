@@ -93,16 +93,19 @@ input, select {
   padding: 9px 11px;
   width: 100%;
 }
-#courts { max-width: 140px; }
+#courts { max-width: 90px; }
 header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; }
 .header-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; margin-left: auto; }
 .note { font-size: .8rem; color: var(--muted); margin: 0; }
 
-.chips-row { display: flex; align-items: flex-start; gap: 4px; margin-bottom: 8px; }
-.chips-row .chips { flex: 1; min-width: 0; margin-bottom: 0; }
-button.share-btn { flex: none; display: inline-flex; align-items: center; gap: 4px; border: 0; padding: 3px 8px; font-size: .88rem; white-space: nowrap; }
+.setup-section { display: flex; flex-direction: column; gap: 8px; }
+.setup-section + .setup-section { margin-top: 6px; }
+.section-head { display: flex; align-items: center; gap: 8px; }
+.section-title { margin: 0; font-size: .95rem; font-weight: 600; color: var(--ink); }
+.section-count { margin-left: 2px; font-size: .82rem; font-weight: 400; color: var(--muted); }
+button.share-btn { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 4px; border: 0; padding: 3px 8px; font-size: .88rem; white-space: nowrap; }
 .share-btn svg { width: 14px; height: 14px; flex: none; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip-wrap {
   display: inline-flex;
   align-items: stretch;
@@ -145,16 +148,14 @@ button.share-btn { flex: none; display: inline-flex; align-items: center; gap: 4
 .chip.paused .chip-name { text-decoration: line-through; }
 .add-row { display: flex; gap: 8px; }
 .add-row input { flex: 1; }
-.roster { display: flex; flex-direction: column; gap: 6px; }
-.rules-box { border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; }
-.rules-box[open] { border-color: var(--accent); padding-bottom: 10px; }
+.rules-box { padding: 0; }
 .rules-box summary {
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: 44px;
   cursor: pointer;
-  font-size: .85rem;
+  font-size: .95rem;
   font-weight: 600;
   color: var(--ink);
   list-style: none;

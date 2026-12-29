@@ -272,12 +272,17 @@ function setupHTML() {
   const shareText = rosterStatus || shareLabel();
   return `
   ${started() ? '<p class="note">Changes apply to future rounds.</p>' : ''}
-  <div class="roster">
-    ${state.players.length ? `<div class="chips-row">
-      <div class="chips">${state.players.map(chipHTML).join('')}</div>
-      <button type="button" class="ghost share-btn" data-action="export-players" aria-label="${esc(shareText)} players">${SHARE_ICON}<span class="share-label">${esc(shareText)}</span></button>
+  <div class="setup-section">
+    <h3 class="section-title">Courts</h3>
+    <input id="courts" type="number" min="1" max="10" inputmode="numeric" value="${state.courts}" aria-label="Courts">
+  </div>
+  <div class="setup-section">
+    <div class="section-head">
+      <h3 class="section-title">${fixed ? 'Sides' : 'Players'} <span class="section-count">(${state.players.length})</span></h3>
+      ${state.players.length ? `<button type="button" class="ghost share-btn" data-action="export-players" aria-label="${esc(shareText)} players">${SHARE_ICON}<span class="share-label">${esc(shareText)}</span></button>` : ''}
       <span class="sr-only" id="roster-status" role="status" aria-live="polite"></span>
-    </div>` : ''}
+    </div>
+    ${state.players.length ? `<div class="chips">${state.players.map(chipHTML).join('')}</div>` : ''}
     <form class="add-row" id="add-player" autocomplete="off">
       <input id="player-input" value="${editing ? esc(entryText(editing)) : ''}" placeholder="${esc(placeholder)}" aria-label="${esc(editing ? 'Edit ' + unit(state) : label)}">
       <button type="submit">${editing ? 'Save' : 'Add'}</button>
@@ -286,14 +291,15 @@ function setupHTML() {
     <p class="error" id="add-error" role="alert">${esc(addError)}</p>
     ${state.players.length ? `<p class="note">Select a name to edit; its icon pauses, resumes or removes.</p>` : ''}
   </div>
-  <label>Courts <input id="courts" type="number" min="1" max="10" inputmode="numeric" value="${state.courts}"></label>
-  <details class="rules-box" ${rulesOpen ? 'open' : ''}>
-    <summary>Rules (optional)<span class="rules-badge ${badge.cls}" id="rules-sum">${badge.text}</span></summary>
-    <textarea id="rules" spellcheck="false" aria-label="Rules" aria-describedby="rules-msg"${badge.hasErrors ? ' aria-invalid="true"' : ''} placeholder="${rulesPlaceholder}">${esc(state.rules)}</textarea>
-    <div class="rules-msg" id="rules-msg">${rulesMsgHTML()}</div>
-    <p class="sr-only" id="rules-live" aria-live="polite"></p>
-    <p class="note">One rule per line. Soft by default; <code>hard:</code> enforces, <code>soft N:</code> sets priority (higher first). Fairness and no-repeat are built in.</p>
-  </details>`;
+  <div class="setup-section">
+    <details class="rules-box" ${rulesOpen ? 'open' : ''}>
+      <summary>Rules (optional)<span class="rules-badge ${badge.cls}" id="rules-sum">${badge.text}</span></summary>
+      <textarea id="rules" spellcheck="false" aria-label="Rules" aria-describedby="rules-msg"${badge.hasErrors ? ' aria-invalid="true"' : ''} placeholder="${rulesPlaceholder}">${esc(state.rules)}</textarea>
+      <div class="rules-msg" id="rules-msg">${rulesMsgHTML()}</div>
+      <p class="sr-only" id="rules-live" aria-live="polite"></p>
+      <p class="note">One rule per line. Soft by default; <code>hard:</code> enforces, <code>soft N:</code> sets priority (higher first). Fairness and no-repeat are built in.</p>
+    </details>
+  </div>`;
 }
 
 const dirtyState = () => !!(state.rounds.length || state.players.length || state.rules.trim() || state.courts !== 2);
