@@ -58,13 +58,13 @@ export function parseRules(text) {
     const trimmed = raw.trim();
     if (!trimmed) return;
     let hard = false, priority = 1, body = trimmed;
-    const prefix = trimmed.match(/^(hard|soft(?:\s+\d+)?)\s*:\s*(.*)$/i);
+    const prefix = trimmed.match(/^(hard|soft(?:\s+[+-]?\d+)?)\s*:\s*(.*)$/i);
     if (prefix) {
       const head = prefix[1].toLowerCase();
       body = prefix[2].trim();
       if (head === 'hard') { hard = true; priority = null; }
       else {
-        const num = head.match(/^soft\s+(\d+)$/);
+        const num = head.match(/^soft\s+([+-]?\d+)$/);
         priority = num ? Number(num[1]) : 1;
         if (priority < 1) { errors.push({ line, message: 'Priority must be a positive integer' }); return; }
       }
@@ -244,6 +244,7 @@ const EXACT_LIMIT = 20000;
 const SAMPLE_TRIALS = 4000;
 const MIN_TRIALS = 256;
 const SAMPLE_MS = 1200;
+const MIN_HARD_MS = 150;
 
 function tupleLess(a, b) {
   if (a.length !== b.length) throw new Error('cost vectors differ in length');
@@ -469,7 +470,7 @@ function makeHardFinder(activeIds, mode, hardRules, hasTag) {
 }
 
 // Shared by generation and manual-edit re-checks so both judge rules identically.
-function buildContext(state, rounds, rulesText = state.rules) {
+function buildContext(state, rounds, rulesText = state.rules, tagSnapshot = null) {
   const text = rulesText || '';
   const parsed = parseRules(text);
   const validation = validateRules(state, parsed);
@@ -498,7 +499,9 @@ function buildContext(state, rounds, rulesText = state.rules) {
   });
   const preferPlay = new Set(rounds.length ? (rounds[rounds.length - 1].bench || []) : []);
   const history = pairHistory(rounds);
-  const tagSets = new Map((state.players || []).map(p => [p.id, new Set(p.tags || [])]));
+  const tagSets = tagSnapshot
+    ? new Map(Object.entries(tagSnapshot).map(([id, tags]) => [id, new Set(tags || [])]))
+    : new Map((state.players || []).map(p => [p.id, new Set(p.tags || [])]));
   const hasTag = (id, tag) => !!tagSets.get(id)?.has(tag);
   const standings = computeStandings(active, rounds);
   const ranks = new Map(standings.map(row => [row.id, row.rank]));
@@ -536,11 +539,12 @@ export function generateRound(state, rng = Math.random) {
         if (trial >= MIN_TRIALS && (trial & 63) === 0 && Date.now() > solveDeadline) break;
         consider(sampleCandidate(activeIds, k, mode, counts, rng));
       }
-      if (!best && hardRules.length && Date.now() <= solveDeadline) {
+      if (!best && hardRules.length) {
         if (!findHard) findHard = makeHardFinder(activeIds, mode, hardRules, hasTag);
+        const hardDeadline = Math.max(solveDeadline, Date.now() + MIN_HARD_MS);
         for (let trial = 0; trial < SAMPLE_TRIALS; trial++) {
-          if ((trial & 31) === 0 && Date.now() > solveDeadline) break;
-          const matches = findHard(k, rng, solveDeadline);
+          if (trial > 0 && (trial & 31) === 0 && Date.now() > hardDeadline) break;
+          const matches = findHard(k, rng, hardDeadline);
           if (!matches) break;
           consider(matches);
         }
@@ -562,6 +566,7 @@ export function generateRound(state, rng = Math.random) {
       violations: res.outcomes || [],
       charges,
       rules: rulesText,
+      tags: Object.fromEntries((state.players || []).map(p => [p.id, (p.tags || []).slice()])),
     };
   }
   return null;
@@ -573,7 +578,8 @@ function roundCheck(state, ri) {
   const rounds = state.rounds || [];
   const round = rounds[ri];
   if (!round || typeof round.rules !== 'string') return null;
-  const ctx = buildContext(state, rounds.slice(0, ri), round.rules);
+  const snapshot = round.tags && typeof round.tags === 'object' && !Array.isArray(round.tags) ? round.tags : null;
+  const ctx = buildContext(state, rounds.slice(0, ri), round.rules, snapshot);
   if (!ctx) return null;
   const res = ctx.evaluate(round.matches, true);
   const inRound = new Set([...round.bench, ...round.matches.flatMap(m => [...m.a, ...m.b])]);

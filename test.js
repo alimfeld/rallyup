@@ -62,6 +62,9 @@ test('rule parser and validation', () => {
   const bad = parseRules('hard: balance teams\nsoft 0: #m with #f\n#m with\n#m#f\nwat\nnot repeat partner\nhard: not repeat opponent');
   assert.equal(bad.rules.length, 0);
   assert.equal(bad.errors.length, 7);
+  const negative = parseRules('soft -1: #m with #f');
+  assert.deepEqual(negative.errors, [{ line: 1, message: 'Priority must be a positive integer' }]);
+  assert.equal(negative.rules.length, 0);
 
   const fixed = { mode: 'fixed', paused: [], players: [{ id: 'p1', name: 'A', tags: ['m'] }] };
   const check = validateRules(fixed, parseRules('hard: #m with #f\nbalance teams\n#club1 against #club2'));
@@ -324,6 +327,8 @@ test('standings, match done, canGenerate, modeLabel', () => {
   assert.equal(scoreFromInput('-1'), 0);
   assert.equal(scoreFromInput('1.5'), 2);
   assert.equal(scoreFromInput('12'), 12);
+  assert.equal(scoreFromInput('1e999'), null);
+  assert.equal(scoreFromInput('abc'), null);
   assert.equal(modeLabel({ mode: 'fixed' }), 'Fixed sides');
   assert.equal(modeLabel({ mode: 'rotating' }), 'Rotating partners');
 });
@@ -385,12 +390,48 @@ test('parseState validates the new schema only', () => {
   assert.equal(badScore.rounds.length, 0);
 });
 
+test('parseState reports dropped rounds and wrong-typed fields as damaged', () => {
+  const base = {
+    mode: 'rotating', players: players(4), paused: [], rules: '',
+    rounds: [{ matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'] }], bench: [], rules: '' }],
+  };
+  assert.equal(parseState(JSON.stringify(base)).damaged, undefined);
+  const noMode = parseState(JSON.stringify({ players: base.players, rounds: base.rounds }));
+  assert.equal(noMode.damaged, true);
+  assert.deepEqual(noMode.rounds, []);
+  for (const bad of [
+    { paused: 'p1' },
+    { players: {} },
+    { rules: 5 },
+    { rounds: {} },
+    { players: [{ id: 'p1', name: 'A', tags: 'f' }] },
+    { rounds: [{ ...base.rounds[0], violations: [{ rule: 'r', count: 0 }] }] },
+  ]) {
+    assert.equal(parseState(JSON.stringify({ ...base, ...bad })).damaged, true, JSON.stringify(bad));
+  }
+  const badViol = parseState(JSON.stringify({ ...base, rounds: [{ ...base.rounds[0], violations: [{ rule: 'r', count: 0 }] }] }));
+  assert.deepEqual(badViol.rounds[0].violations, []);
+});
+
+test('a generated round round-trips cleanly with no rules', () => {
+  const state = { mode: 'rotating', courts: 1, players: players(4), paused: [], rules: '', rounds: [] };
+  state.rounds.push(generateRound(state, seeded(1)));
+  const s = parseState(JSON.stringify(state));
+  assert.equal(s.damaged, undefined);
+  assert.equal(s.rounds.length, 1);
+  assert.equal(s.rounds[0].rules, '');
+  assert.deepEqual(s.rounds[0].tags, Object.fromEntries(state.players.map(p => [p.id, []])));
+});
+
 test('courts are always integers', () => {
   assert.equal(clampCourts(2.5), 3);
   assert.equal(clampCourts('2.4'), 2);
   assert.equal(clampCourts('abc'), 2);
   assert.equal(clampCourts('', 1), 1);
+  assert.equal(clampCourts(0), 1);
+  assert.equal(clampCourts('0'), 1);
   assert.equal(clampCourts(99), 10);
+  assert.equal(parseState(JSON.stringify({ mode: 'fixed', courts: 0, players: [] })).courts, 1);
   assert.equal(parseState(JSON.stringify({ mode: 'fixed', courts: 2.5, players: [] })).courts, 3);
   const state = { mode: 'fixed', courts: 2.5, players: players(16), paused: [], rules: '', rounds: [] };
   const r = generateRound(state, seeded(1));
@@ -466,6 +507,29 @@ test('expired search budget still tries smaller court counts', () => {
   let round;
   try {
     round = generateRound(state, () => 0.5);
+  } finally {
+    Date.now = realNow;
+  }
+  assert.ok(round);
+  assert.equal(round.matches.length, 1);
+  for (const m of round.matches) for (const team of [m.a, m.b]) {
+    assert.equal(team.map(id => ps.find(p => p.id === id).tags[0]).sort().join(''), 'fm');
+  }
+});
+
+test('expired budget still runs the hard-rule finder at a smaller court count', () => {
+  const ps = [
+    ...Array.from({ length: 22 }, (_, i) => ({ id: 'm' + i, name: 'm' + i, tags: ['m'] })),
+    { id: 'f0', name: 'f0', tags: ['f'] }, { id: 'f1', name: 'f1', tags: ['f'] },
+  ];
+  const state = { mode: 'rotating', courts: 2, players: ps, paused: [], rules: 'hard: #m with #f', rounds: [] };
+  const realNow = Date.now;
+  let t = realNow();
+  Date.now = () => (t += 2000);
+  let round;
+  try {
+    // 0.99 makes sampling always pick the first ids (all #m), so only the finder can succeed.
+    round = generateRound(state, () => 0.99);
   } finally {
     Date.now = realNow;
   }
@@ -591,6 +655,25 @@ test('manual swap: refused when the round has no rules snapshot', () => {
   const before = JSON.stringify(round);
   assert.equal(swapLastRound(state, { mi: 0, side: 'a', idx: 1 }, { mi: 0, side: 'b', idx: 0 }), false);
   assert.equal(JSON.stringify(round), before);
+});
+
+test('recheckRounds uses the round tag snapshot, not later tag edits', () => {
+  const state = {
+    mode: 'rotating', courts: 1, paused: [], rules: '',
+    players: [
+      { id: 'p1', name: 'p1', tags: ['a'] }, { id: 'p2', name: 'p2', tags: ['a'] },
+      { id: 'p3', name: 'p3', tags: [] }, { id: 'p4', name: 'p4', tags: [] },
+    ],
+    rounds: [{
+      matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'] }],
+      bench: [], violations: [], charges: {}, rules: '#a not with #a',
+      tags: { p1: ['a'], p2: ['a'], p3: [], p4: [] },
+    }],
+  };
+  state.players[1].tags = [];
+  recheckRounds(state, 0);
+  assert.deepEqual(state.rounds[0].violations, [{ rule: '#a not with #a', count: 1 }]);
+  assert.deepEqual(state.rounds[0].charges, { p1: 1, p2: 1 });
 });
 
 test('recheckRounds recomputes later rounds after an earlier round is deleted', () => {

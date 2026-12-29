@@ -11,7 +11,10 @@ function emptyState() {
   return { mode: null, courts: 2, players: [], paused: [], rules: '', rounds: [] };
 }
 
-export const clampCourts = (v, fallback = 2) => Math.min(10, Math.max(1, Math.round(Number(v) || fallback)));
+export const clampCourts = (v, fallback = 2) => {
+  const n = v === '' || v == null ? NaN : Number(v);
+  return Math.min(10, Math.max(1, Math.round(Number.isFinite(n) ? n : fallback)));
+};
 const cleanName = s => String(s || '').trim().replace(/\s+/g, ' ');
 const normName = s => cleanName(s).toLowerCase();
 const entryText = p => [p.name, ...(p.tags || []).map(t => '#' + t)].join(' ');
@@ -74,9 +77,11 @@ export function parseState(raw) {
   if (Object.hasOwn(MODES, saved.mode)) s.mode = saved.mode;
   else if (saved.mode != null) damaged = true;
   s.courts = clampCourts(saved.courts);
+  if (saved.rules != null && typeof saved.rules !== 'string') damaged = true;
   s.rules = typeof saved.rules === 'string' ? saved.rules : '';
 
   const seen = new Set(), seenIds = new Set();
+  if (saved.players != null && !Array.isArray(saved.players)) damaged = true;
   const rawPlayers = Array.isArray(saved.players) ? saved.players : [];
   for (const p of rawPlayers) {
     if (!p || typeof p.id !== 'string' || !/^[\w-]+$/.test(p.id) || typeof p.name !== 'string') { damaged = true; continue; }
@@ -90,12 +95,13 @@ export function parseState(raw) {
         const tag = t.toLowerCase();
         if (!tags.includes(tag)) tags.push(tag);
       }
-    }
+    } else if (p.tags != null) damaged = true;
     seen.add(normName(name));
     seenIds.add(p.id);
     s.players.push({ id: p.id, name, tags });
   }
   const ids = new Set(s.players.map(p => p.id));
+  if (saved.paused != null && !Array.isArray(saved.paused)) damaged = true;
   const paused = Array.isArray(saved.paused) ? saved.paused : [];
   const pausedIds = [...new Set(paused.filter(id => ids.has(id)))];
   if (pausedIds.length !== paused.length) damaged = true;
@@ -118,26 +124,50 @@ export function parseState(raw) {
     const used = [...r.bench, ...r.matches.flatMap(m => [...m.a, ...m.b])];
     return new Set(used).size === used.length;
   };
+  if (saved.rounds != null && !Array.isArray(saved.rounds)) damaged = true;
   const rawRounds = Array.isArray(saved.rounds) ? saved.rounds : [];
   s.rounds = rawRounds.filter(validRound).map(r => {
-    if (!r.rules || typeof r.rules !== 'string') damaged = true;
+    if (typeof r.rules !== 'string') damaged = true;
     const charges = {};
     if (r.charges && typeof r.charges === 'object') {
       for (const [id, n] of Object.entries(r.charges)) {
         if (ids.has(id) && Number.isInteger(n) && n > 0) charges[id] = n;
         else damaged = true;
       }
+    } else if (r.charges != null) damaged = true;
+    let violations = [];
+    if (Array.isArray(r.violations)) {
+      const kept = r.violations.filter(v => v && typeof v.rule === 'string' && Number.isInteger(v.count) && v.count > 0);
+      if (kept.length !== r.violations.length) damaged = true;
+      violations = kept.map(v => (v.hard ? { rule: v.rule, count: v.count, hard: true } : { rule: v.rule, count: v.count }));
+    } else if (r.violations != null) damaged = true;
+    let tags;
+    if (r.tags != null) {
+      if (typeof r.tags !== 'object' || Array.isArray(r.tags)) damaged = true;
+      else {
+        tags = {};
+        for (const [id, list] of Object.entries(r.tags)) {
+          if (!ids.has(id) || !Array.isArray(list)) { damaged = true; continue; }
+          const clean = [];
+          for (const t of list) {
+            if (typeof t !== 'string' || !TAG_RE.test(t)) { damaged = true; continue; }
+            const tag = t.toLowerCase();
+            if (!clean.includes(tag)) clean.push(tag);
+          }
+          tags[id] = clean;
+        }
+      }
     }
-    const violations = Array.isArray(r.violations)
-      ? r.violations.filter(v => v && typeof v.rule === 'string' && Number.isInteger(v.count) && v.count > 0)
-        .map(v => (v.hard ? { rule: v.rule, count: v.count, hard: true } : { rule: v.rule, count: v.count }))
-      : [];
     const out = { matches: r.matches.map(copyMatch), bench: [...r.bench], violations, charges };
     if (typeof r.rules === 'string') out.rules = r.rules;
+    if (tags) out.tags = tags;
     return out;
   });
   if (s.rounds.length !== rawRounds.length) damaged = true;
-  if (!s.mode) s.rounds = [];
+  if (!s.mode) {
+    if (s.rounds.length) damaged = true;
+    s.rounds = [];
+  }
   if (damaged) s.damaged = true;
   return s;
 }
@@ -156,7 +186,11 @@ const nameOf = id => nameMap.get(id) ?? '?';
 const started = () => state.rounds.length > 0;
 const unit = s => (s.mode === 'fixed' ? 'side' : 'player');
 const plural = n => (n === 1 ? '' : 's');
-export const scoreFromInput = v => (v === '' ? null : Math.max(0, Math.round(Number(v) || 0)));
+export const scoreFromInput = v => {
+  if (v === '') return null;
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) ? Math.max(0, n) : null;
+};
 
 function rulesInfo(s = state) {
   const parsed = parseRules(s.rules || '');
