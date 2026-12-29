@@ -326,7 +326,7 @@ function tournamentHTML() {
   return `
   <header>
     <div class="title"><h1>RallyUp</h1><span class="sub">${esc(modeLabel(state))}</span></div>
-    <div class="actions"><button class="ghost" data-action="reset">End</button></div>
+    <div class="actions"><button class="ghost" data-action="reset-tournament">Reset</button><button class="ghost" data-action="reset">End</button></div>
   </header>
   ${errorMsg ? `<p class="error" id="round-error">${esc(errorMsg)}</p>` : ''}
   <div class="accordions">${panels.join('')}</div>
@@ -414,6 +414,15 @@ doc?.addEventListener('click', e => {
     errorMsg = '';
     openPanel = started() ? 'round:' + Math.min(ri, state.rounds.length - 1) : 'players';
     save(); render();
+  } else if (action === 'reset-tournament') {
+    if (confirm('Reset this tournament? Players and rules stay; rounds, scores and pauses are cleared.')) {
+      state.rounds = [];
+      state.paused = [];
+      openPanel = 'players';
+      editingId = null;
+      errorMsg = '';
+      save(); render();
+    }
   } else if (action === 'reset') {
     if (confirm('End this tournament and start over?')) {
       state = emptyState();
