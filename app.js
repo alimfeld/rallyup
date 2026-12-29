@@ -1,4 +1,4 @@
-import { generateRound, canGenerate, computeStandings, isMatchDone, parseRules, validateRules, needsScores } from './algo.js';
+import { generateRound, canGenerate, computeStandings, isMatchDone, hasScore, parseRules, validateRules, needsScores, swapLastRound } from './algo.js';
 
 const doc = typeof document !== 'undefined' ? document : null;
 const KEY = 'rallyup-v4';
@@ -89,9 +89,11 @@ export function parseState(raw) {
       }
       const violations = Array.isArray(r.violations)
         ? r.violations.filter(v => v && typeof v.rule === 'string' && Number.isInteger(v.count) && v.count > 0)
-          .map(v => ({ rule: v.rule, count: v.count }))
+          .map(v => (v.hard ? { rule: v.rule, count: v.count, hard: true } : { rule: v.rule, count: v.count }))
         : [];
-      return { matches: r.matches.map(copyMatch), bench: [...r.bench], violations, charges };
+      const out = { matches: r.matches.map(copyMatch), bench: [...r.bench], violations, charges };
+      if (typeof r.rules === 'string') out.rules = r.rules;
+      return out;
     }) : [];
     s.entered = !!saved.entered || s.rounds.length > 0;
     return s;
@@ -143,6 +145,7 @@ let state = doc ? load() : emptyState();
 let openPanel = started() ? 'round:' + (state.rounds.length - 1) : 'players';
 let rulesOpen = !!state.rules.trim();
 let editingId = null;
+let selected = null; // { ri, slot } for a pending manual swap
 let addError = '';
 let errorMsg = '';
 
@@ -227,12 +230,26 @@ function playersSummary() {
   return `${state.courts} court${state.courts === 1 ? '' : 's'} · ${n} ${state.mode === 'fixed' ? 'entrant' : 'player'}${n === 1 ? '' : 's'}${paused ? ` · ${paused} paused` : ''}`;
 }
 
+function editableRound(ri) {
+  return ri === state.rounds.length - 1 && state.rounds[ri].matches.some(m => !hasScore(m.sa) || !hasScore(m.sb));
+}
+
+function slotHTML(ri, slot, id, sel, can) {
+  const name = esc(nameOf(id));
+  const on = can && sel === slot;
+  const label = can ? `${on ? 'Deselect' : 'Select'} ${name}` : name;
+  return `<button class="slot${can ? ' editable' : ''}${on ? ' selected' : ''}" type="button" data-action="swap" data-round="${ri}" data-slot="${slot}"${can ? '' : ' disabled'} aria-pressed="${on}" aria-label="${label}">${name}</button>`;
+}
+
 function matchHTML(m, mi, ri) {
+  const sel = selected && selected.ri === ri ? selected.slot : null;
   const team = (ids, side) => {
+    const editable = editableRound(ri) && !hasScore(m['s' + side]);
     const names = esc(ids.map(nameOf).join(' & '));
+    const shown = ids.map((id, idx) => slotHTML(ri, `${mi}-${side}-${idx}`, id, sel, editable)).join(' &amp; ');
     return `
     <div class="team">
-      <span class="names">${names}</span>
+      <span class="names">${shown}</span>
       <input class="score" type="number" inputmode="numeric" min="0" data-r="${ri}" data-m="${mi}" data-side="${side}" value="${m['s' + side] ?? ''}" aria-label="Court ${mi + 1} team ${side === 'a' ? 1 : 2} score, ${names}">
     </div>`;
   };
@@ -243,18 +260,27 @@ function roundDoneCount(ri) {
   return state.rounds[ri].matches.filter(isMatchDone).length;
 }
 function roundSummary(ri) {
-  return `${roundDoneCount(ri)}/${state.rounds[ri].matches.length}`;
+  const r = state.rounds[ri];
+  const hard = (r.violations || []).some(v => v.hard);
+  return `${roundDoneCount(ri)}/${r.matches.length}${hard ? ' ⚠' : ''}`;
 }
 function roundBodyHTML(ri) {
   const round = state.rounds[ri];
-  const bench = round.bench.map(nameOf);
-  const violations = (round.violations || []).length
-    ? `<p class="warn">Soft rules violated: ${round.violations.map(v => `${esc(v.rule)} ×${v.count}`).join(', ')}</p>`
-    : '';
+  const editable = editableRound(ri);
+  const sel = selected && selected.ri === ri ? selected.slot : null;
+  const bench = round.bench.map((id, idx) => slotHTML(ri, `b-${idx}`, id, sel, editable));
+  const hard = (round.violations || []).filter(v => v.hard);
+  const soft = (round.violations || []).filter(v => !v.hard);
+  const fmt = list => list.map(v => `${esc(v.rule)} ×${v.count}`).join(', ');
+  const violations = [
+    hard.length ? `<p class="error">Hard rules violated: ${fmt(hard)}</p>` : '',
+    soft.length ? `<p class="warn">Soft rules violated: ${fmt(soft)}</p>` : '',
+  ].join('');
   return `
+  ${editable ? '<p class="note">Tap two players to swap.</p>' : ''}
   <div class="matches">${round.matches.map((m, mi) => matchHTML(m, mi, ri)).join('')}</div>
   ${violations}
-  ${bench.length ? `<div class="bench"><span>Bench:</span>${bench.map(n => `<span class="chip">${esc(n)}</span>`).join('')}</div>` : ''}
+  ${bench.length ? `<div class="bench"><span>Bench:</span>${bench.join('')}</div>` : ''}
   <div class="round-actions"><button class="ghost" data-action="delete-round" data-round="${ri}">Delete round</button></div>`;
 }
 
@@ -356,6 +382,7 @@ function nextRound() {
     return;
   }
   state.rounds.push(round);
+  selected = null;
   openPanel = 'round:' + (state.rounds.length - 1);
   save();
   render();
@@ -382,6 +409,32 @@ function refreshFooter() {
   btn.textContent = f.label;
 }
 
+// Update swap affordances in place (no re-render, so score inputs keep focus and layout holds).
+function refreshSlots(ri) {
+  const round = state.rounds[ri];
+  if (!round) return;
+  const editable = editableRound(ri);
+  const can = s => {
+    if (!editable) return false;
+    if (s.startsWith('b-')) return true;
+    const [mi, side] = s.split('-');
+    return !hasScore(round.matches[Number(mi)]['s' + side]);
+  };
+  if (selected && selected.ri === ri && !can(selected.slot)) selected = null;
+  const sel = selected && selected.ri === ri ? selected.slot : null;
+  for (const btn of document.querySelectorAll(`.slot[data-round="${ri}"]`)) {
+    const s = btn.dataset.slot;
+    const c = can(s);
+    const on = c && sel === s;
+    const name = btn.textContent;
+    btn.disabled = !c;
+    btn.classList.toggle('editable', c);
+    btn.classList.toggle('selected', on);
+    btn.setAttribute('aria-pressed', String(on));
+    btn.setAttribute('aria-label', c ? `${on ? 'Deselect' : 'Select'} ${name}` : name);
+  }
+}
+
 // Refresh the pieces that change while typing scores or rules.
 function refreshDerived(ri) {
   const pSum = document.querySelector('[data-sum="players"]');
@@ -404,13 +457,29 @@ doc?.addEventListener('click', e => {
   if (!t) return;
   const { action } = t.dataset;
   if (action === 'next') nextRound();
-  else if (action === 'delete-round') {
+  else if (action === 'swap') {
+    const ri = Number(t.dataset.round);
+    const key = t.dataset.slot;
+    const parseSlot = k => {
+      const [a, b, c] = k.split('-');
+      return a === 'b' ? { bench: Number(b) } : { mi: Number(a), side: b, idx: Number(c) };
+    };
+    if (selected && selected.ri === ri && selected.slot !== key &&
+        swapLastRound(state, parseSlot(selected.slot), parseSlot(key))) {
+      selected = null;
+      save(); render();
+    } else {
+      selected = selected && selected.ri === ri && selected.slot === key ? null : { ri, slot: key };
+      render();
+    }
+  } else if (action === 'delete-round') {
     const ri = Number(t.dataset.round);
     const round = state.rounds[ri];
     if (!round) return;
     const scored = round.matches.some(isMatchDone);
     if (!confirm(`Delete round ${ri + 1}${scored ? ' and its scores' : ''}?`)) return;
     state.rounds.splice(ri, 1);
+    selected = null;
     errorMsg = '';
     openPanel = started() ? 'round:' + Math.min(ri, state.rounds.length - 1) : 'players';
     save(); render();
@@ -418,6 +487,7 @@ doc?.addEventListener('click', e => {
     if (confirm('Reset this tournament? Players and rules stay; rounds, scores and pauses are cleared.')) {
       state.rounds = [];
       state.paused = [];
+      selected = null;
       openPanel = 'players';
       editingId = null;
       errorMsg = '';
@@ -426,6 +496,7 @@ doc?.addEventListener('click', e => {
   } else if (action === 'reset') {
     if (confirm('End this tournament and start over?')) {
       state = emptyState();
+      selected = null;
       openPanel = 'players';
       rulesOpen = false;
       editingId = null;
@@ -534,6 +605,7 @@ doc?.addEventListener('input', e => {
   const m = state.rounds[ri].matches[Number(t.dataset.m)];
   m['s' + t.dataset.side] = t.value === '' ? null : Math.max(0, Number(t.value) || 0);
   save();
+  refreshSlots(ri);
   refreshDerived(ri);
 });
 

@@ -1,6 +1,6 @@
+export const hasScore = v => v !== null && v !== undefined && v !== '' && typeof v !== 'boolean' && Number.isFinite(Number(v));
 export function isMatchDone(m) {
-  const has = v => v !== null && v !== undefined && v !== '' && typeof v !== 'boolean' && Number.isFinite(Number(v));
-  return has(m.sa) && has(m.sb);
+  return hasScore(m.sa) && hasScore(m.sb);
 }
 
 // Ranked by win %, then point difference (draws count as half a win).
@@ -358,7 +358,11 @@ function makeEvaluator(ctx) {
       }
 
       if (!count) continue;
-      if (r.hard) return null;
+      if (r.hard) {
+        if (!outcomes) return null;
+        outcomes.push({ rule: r.label, count, hard: true });
+        continue;
+      }
       for (const team of unitCharges) chargeTeam(team);
       if (r.default) {
         if (r.type === 'repeat-partner') defPartner += count;
@@ -379,16 +383,14 @@ function makeEvaluator(ctx) {
   };
 }
 
-export function generateRound(state, rng = Math.random) {
-  const parsed = parseRules(state.rules || '');
+// Shared by generation and manual-edit re-checks so both judge rules identically.
+function buildContext(state, rounds, rng, rulesText = state.rules) {
+  const text = rulesText || '';
+  const parsed = parseRules(text);
   const validation = validateRules(state, parsed);
   if (validation.errors.length) return null;
   const mode = state.mode === 'fixed' ? 'fixed' : 'rotating';
   const active = activeUnits(state);
-  const maxK = Math.min(state.courts ?? 2, Math.floor(active.length / (mode === 'fixed' ? 2 : 4)));
-  if (maxK < 1) return null;
-
-  const rounds = state.rounds || [];
   const activeIds = active.map(p => p.id);
   const activeSet = new Set(activeIds);
   const rules = parsed.rules.slice();
@@ -417,11 +419,20 @@ export function generateRound(state, rng = Math.random) {
   const tieOrder = shuffle(activeIds.slice(), rng);
   const standings = computeStandings(active, rounds, tieOrder);
   const ranks = new Map(standings.map((row, i) => [row.id, i + 1]));
-
   const evaluate = makeEvaluator({
     rules, mode, tagSets, history, ranks, activeIds, counts, preferPlay, lastBench, histBurden, priorities,
     hasDefaultPartner, hasDefaultOpponent,
   });
+  return { mode, active, activeIds, activeSet, evaluate, counts, rulesText: text };
+}
+
+export function generateRound(state, rng = Math.random) {
+  const rounds = state.rounds || [];
+  const ctx = buildContext(state, rounds, rng);
+  if (!ctx) return null;
+  const { mode, active, activeIds, activeSet, evaluate, counts, rulesText } = ctx;
+  const maxK = Math.min(state.courts ?? 2, Math.floor(active.length / (mode === 'fixed' ? 2 : 4)));
+  if (maxK < 1) return null;
   const solveDeadline = Date.now() + SAMPLE_MS;
 
   for (let k = maxK; k >= 1; k--) {
@@ -457,7 +468,52 @@ export function generateRound(state, rng = Math.random) {
       bench: activeIds.filter(id => !selected.has(id)),
       violations: res.outcomes || [],
       charges,
+      rules: rulesText,
     };
   }
   return null;
+}
+
+// Recompute the last round's violations/charges after a manual swap, using the rules
+// and history that round was generated with.
+export function recheckRound(state, rng = Math.random) {
+  const rounds = state.rounds || [];
+  const round = rounds[rounds.length - 1];
+  if (!round) return null;
+  const ctx = buildContext(state, rounds.slice(0, -1), rng, round.rules);
+  if (!ctx) return null;
+  const res = ctx.evaluate(round.matches, true);
+  const inRound = new Set([...round.bench, ...round.matches.flatMap(m => [...m.a, ...m.b])]);
+  const charges = {};
+  for (const [id, n] of res.charges) if (n > 0 && inRound.has(id)) charges[id] = n;
+  return { violations: res.outcomes || [], charges };
+}
+
+// Manually swap two player slots in the last round. Only bench and unscored-match slots
+// are swappable; same-team pairs are ignored.
+export function swapLastRound(state, a, b) {
+  const rounds = state.rounds || [];
+  const round = rounds[rounds.length - 1];
+  if (!round) return false;
+  const slot = s => {
+    if (!s) return null;
+    if (s.bench !== undefined) {
+      return s.bench >= 0 && s.bench < round.bench.length ? { arr: round.bench, idx: s.bench } : null;
+    }
+    const m = round.matches[s.mi];
+    if (!m || (s.side !== 'a' && s.side !== 'b') || hasScore(m['s' + s.side])) return null;
+    const arr = m[s.side];
+    return s.idx >= 0 && s.idx < arr.length ? { arr, idx: s.idx } : null;
+  };
+  const ra = slot(a), rb = slot(b);
+  if (!ra || !rb || ra.arr === rb.arr) return false;
+  [ra.arr[ra.idx], rb.arr[rb.idx]] = [rb.arr[rb.idx], ra.arr[ra.idx]];
+  const check = recheckRound(state);
+  // shortcut: if the round's rules can't be evaluated (invalid edited rules, no snapshot),
+  // violations/charges keep their previous values until the next successful re-check.
+  if (check) {
+    round.violations = check.violations;
+    round.charges = check.charges;
+  }
+  return true;
 }

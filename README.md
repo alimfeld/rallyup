@@ -50,6 +50,7 @@ not repeat opponent
 - Objective order: hard rules (never violated) → play/bench fairness → soft rules by priority → built-in history defaults → cumulative soft-violation burden fairness (spreads inevitable violations across players/units over rounds).
 - If hard rules cannot all be met, the round is not generated and the hard rules are named. When the candidate space is small the best arrangement is found exactly; larger fields use time-capped randomized search and show any soft-rule violations on the round.
 - Rules can be edited before Start and between rounds, applying only to future rounds. If hard rules force fewer legal matches than courts, the round simply has fewer matches.
+- In the last round, players on a side with no score yet and on the bench can be hand-edited: tap two of them to swap. Violations (hard rules shown in red) and charges are recalculated with the rules that round was generated under; a side locks as soon as its score is entered, and earlier rounds are locked.
 - State is saved in localStorage (`rallyup-v4`). No legacy compatibility.
 
 ## Run

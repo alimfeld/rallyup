@@ -124,6 +124,20 @@ header { display: flex; align-items: center; justify-content: space-between; }
   padding: 5px 4px;
 }
 .bench { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: .85rem; color: var(--muted); margin-top: 10px; }
+.slot {
+  font: inherit;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 1px 6px;
+  font-weight: 600;
+  cursor: default;
+}
+.slot.editable { border-style: dashed; border-color: var(--line); cursor: pointer; }
+.slot.selected { border: 1px solid var(--accent); background: #dcfce7; color: var(--accent); }
+.slot:disabled { color: var(--ink); opacity: 1; }
+.bench .slot { font-weight: 400; }
 .round-actions { display: flex; justify-content: flex-end; }
 
 table { width: 100%; border-collapse: collapse; font-size: .95rem; }
