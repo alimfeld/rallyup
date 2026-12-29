@@ -239,10 +239,20 @@ test('standings, match done, canGenerate, modeLabel', () => {
   assert.equal(isMatchDone(fresh.matches[0]), false);
   fresh.matches[0].sa = 0; fresh.matches[0].sb = 0;
   assert.equal(isMatchDone(fresh.matches[0]), true);
-  const st = computeStandings(players(4), [{
-    matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'], sa: 11, sb: 5 }], bench: [],
+  const st = computeStandings(players(5), [{
+    matches: [
+      { a: ['p1', 'p2'], b: ['p3', 'p4'], sa: 11, sb: 5 },
+      { a: ['p1', 'p2'], b: ['p3', 'p4'], sa: 5, sb: 5 },
+      { a: ['p1', 'p2'], b: ['p3', 'p4'] },
+    ], bench: [],
   }]);
-  assert.deepEqual(st.map(r => r.rank), [1, 1, 3, 3]);
+  assert.deepEqual(st.map(r => r.rank), [1, 1, 3, 3, 5]);
+  assert.deepEqual(st.slice(0, 4).map(r => [r.played, r.wins, r.losses, r.draws, r.diff, r.pct]), [
+    [3, 1, 0, 1, 6, 0.75],
+    [3, 1, 0, 1, 6, 0.75],
+    [3, 0, 1, 1, -6, 0.25],
+    [3, 0, 1, 1, -6, 0.25],
+  ]);
   assert.equal(modeLabel({ mode: 'fixed' }), 'Fixed sides');
   assert.equal(modeLabel({ mode: 'rotating' }), 'Rotating doubles');
 });

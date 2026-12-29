@@ -289,17 +289,17 @@ const fmtDiff = d => d > 0 ? '+' + d : String(d);
 
 function standingsTableHTML(list, id) {
   const rows = computeStandings(list, state.rounds)
-    .map(r => `<tr><td>${r.rank}. ${esc(r.name)}</td><td>${r.played}</td><td>${r.wins}</td><td>${fmtDiff(r.diff)}</td><td class="pts">${fmtPct(r.pct)}</td></tr>`)
+    .map(r => `<tr><td>${r.rank}. ${esc(r.name)}</td><td>${r.played}</td><td>${r.wins}-${r.losses}-${r.draws}</td><td>${fmtDiff(r.diff)}</td><td class="pts">${fmtPct(r.pct)}</td></tr>`)
     .join('');
   return `
   <table>
-    <thead><tr><th>${state.mode === 'fixed' ? 'Side' : 'Player'}</th><th>GP</th><th>W</th><th>+/−</th><th class="pts">Win%</th></tr></thead>
+    <thead><tr><th>${state.mode === 'fixed' ? 'Side' : 'Player'}</th><th>GP</th><th>W-L-D</th><th>+/−</th><th class="pts">Win%</th></tr></thead>
     <tbody ${id ? `id="${id}"` : ''}>${rows}</tbody>
   </table>`;
 }
 
 function standingsBodyHTML() {
-  return standingsTableHTML(state.players, 'standing-rows') + '<p class="note">Ranked by win %, then point difference (+/−).</p>';
+  return standingsTableHTML(state.players, 'standing-rows') + '<p class="note">GP counts all games; W-L-D and Win% use scored games. Ranked by win %, then point difference (+/−).</p>';
 }
 
 function standingsHasScores() {

@@ -6,28 +6,31 @@ export function isMatchDone(m) {
 // Ranked by win %, then point difference (draws count as half a win).
 // order: optional list of ids used to break ties before falling back to name.
 export function computeStandings(players, rounds, order) {
-  const rows = new Map(players.map(p => [p.id, { id: p.id, name: p.name, points: 0, against: 0, wins: 0, played: 0, diff: 0, pct: 0 }]));
+  const rows = new Map(players.map(p => [p.id, { id: p.id, name: p.name, points: 0, against: 0, wins: 0, losses: 0, draws: 0, played: 0, diff: 0, pct: 0 }]));
   for (const r of rounds) for (const m of r.matches) {
-    if (!isMatchDone(m)) continue;
-    const sa = Number(m.sa), sb = Number(m.sb);
+    const done = isMatchDone(m);
+    const sa = done ? Number(m.sa) : 0, sb = done ? Number(m.sb) : 0;
     const add = (x, sf, sA) => {
-      x.points += sf; x.against += sA; x.played++;
-      if (sf > sA) x.wins++; else if (sf === sA) x.wins += 0.5;
+      x.played++;
+      if (!done) return;
+      x.points += sf; x.against += sA;
+      if (sf > sA) x.wins++; else if (sf < sA) x.losses++; else x.draws++;
     };
     for (const id of m.a) { const x = rows.get(id); if (x) add(x, sa, sb); }
     for (const id of m.b) { const x = rows.get(id); if (x) add(x, sb, sa); }
   }
+  const scored = x => x.wins + x.losses + x.draws;
   for (const x of rows.values()) {
     x.diff = x.points - x.against;
-    if (x.played) x.pct = x.wins / x.played;
+    if (scored(x)) x.pct = (x.wins + x.draws / 2) / scored(x);
   }
   const same = (x, y) =>
-    !!x.played === !!y.played &&
+    !!scored(x) === !!scored(y) &&
     Math.abs(x.pct - y.pct) <= 1e-9 && x.diff === y.diff;
   const pos = order ? new Map(order.map((id, i) => [id, i])) : null;
   const tie = (x, y) => (pos ? (pos.get(x.id) ?? 1e9) - (pos.get(y.id) ?? 1e9) : 0);
   const sorted = [...rows.values()].sort((x, y) =>
-    (y.played ? 1 : 0) - (x.played ? 1 : 0) ||
+    (scored(y) ? 1 : 0) - (scored(x) ? 1 : 0) ||
     y.pct - x.pct || y.diff - x.diff || tie(x, y) || x.name.localeCompare(y.name));
   let prev = null, prevRank = 0;
   sorted.forEach((row, i) => {
