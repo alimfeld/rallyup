@@ -1,5 +1,5 @@
 export function isMatchDone(m) {
-  const has = v => v !== null && v !== undefined && v !== '';
+  const has = v => v !== null && v !== undefined && v !== '' && typeof v !== 'boolean' && Number.isFinite(Number(v));
   return has(m.sa) && has(m.sb);
 }
 
@@ -37,52 +37,116 @@ export function computeStandings(players, rounds, order) {
   return sorted;
 }
 
-// teams: rotating (new partner each round) | mixed (rotating, one from each class) |
-//        fixed (pre-entered pairs, one entrant per side) | singles (one player per side).
-// groups: open (no split) | pools (each group schedules independently) | versus (two groups play each other).
-export function resolveMode(state) {
-  const teams = state.teams || 'rotating';
-  const groups = state.groups || 'open';
-  const mixed = teams === 'mixed';
-  const versus = groups === 'versus';
-  const sideSize = teams === 'rotating' || mixed ? 2 : 1;
-  return {
-    teams, groups, mixed, versus,
-    pools: groups === 'pools',
-    mixedVersus: mixed && versus,
-    sideSize,
-    perMatch: sideSize * 2,
-  };
+const TAG_RE = /^[\p{L}\p{N}_-]+$/u;
+
+function parseTagToken(token) {
+  if (!token || token[0] !== '#') return null;
+  const body = token.slice(1);
+  return TAG_RE.test(body) ? body.toLowerCase() : null;
 }
 
-function groupIds(state) {
-  const n = Array.isArray(state.groupNames) && state.groupNames.length ? state.groupNames.length : 2;
-  return Array.from({ length: state.groups === 'versus' ? 2 : n }, (_, i) => i + 1);
+// Rules are one per line:
+//   [hard:|soft [N]:] #a [not] with|against #b
+//   [hard:|soft [N]:] not repeat partner|opponent
+//   [soft [N]:] balance teams|matches
+// Unmarked rules are soft priority 1; higher N is more important.
+export function parseRules(text) {
+  const rules = [], errors = [];
+  const lines = String(text || '').split(/\r?\n/);
+  lines.forEach((raw, idx) => {
+    const line = idx + 1;
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    let hard = false, priority = 1, body = trimmed;
+    const prefix = trimmed.match(/^(hard|soft(?:\s+\d+)?)\s*:\s*(.*)$/i);
+    if (prefix) {
+      const head = prefix[1].toLowerCase();
+      body = prefix[2].trim();
+      if (head === 'hard') { hard = true; priority = null; }
+      else {
+        const num = head.match(/^soft\s+(\d+)$/);
+        priority = num ? Number(num[1]) : 1;
+        if (priority < 1) { errors.push({ line, message: 'Priority must be a positive integer' }); return; }
+      }
+    }
+    if (!body) { errors.push({ line, message: 'Missing rule' }); return; }
+    const parts = body.split(/\s+/);
+    const lower = parts.map(x => x.toLowerCase());
+    const t1 = parseTagToken(parts[0]);
+    const t2 = parseTagToken(parts[parts.length - 1]);
+    const looksTagged = parts[0][0] === '#' || parts[parts.length - 1][0] === '#';
+    let rule = null;
+    if (looksTagged) {
+      let neg = false, assoc = null;
+      if (parts.length === 3 && (lower[1] === 'with' || lower[1] === 'against')) assoc = lower[1];
+      else if (parts.length === 4 && lower[1] === 'not' && (lower[2] === 'with' || lower[2] === 'against')) { neg = true; assoc = lower[2]; }
+      if (!assoc) errors.push({ line, message: 'Expected #a [not] with|against #b' });
+      else if (!t1 || !t2) errors.push({ line, message: 'Tags use letters, digits, _ or - after #' });
+      else {
+        rule = { type: assoc, a: t1, b: t2, neg, hard, priority, line, label: `#${t1}${neg ? ' not' : ''} ${assoc} #${t2}` };
+      }
+    } else if (lower[0] === 'not' && lower[1] === 'repeat' && lower.length === 3 && (lower[2] === 'partner' || lower[2] === 'opponent')) {
+      rule = { type: lower[2] === 'partner' ? 'repeat-partner' : 'repeat-opponent', hard, priority, line, label: `not repeat ${lower[2]}` };
+    } else if (lower[0] === 'balance' && lower.length === 2 && (lower[1] === 'teams' || lower[1] === 'matches')) {
+      const type = lower[1] === 'teams' ? 'balance-teams' : 'balance-matches';
+      if (hard) errors.push({ line, message: 'Objectives cannot be hard' });
+      else rule = { type, hard: false, priority, line, label: `balance ${lower[1]}` };
+    } else {
+      errors.push({ line, message: 'Unknown rule' });
+    }
+    if (rule) rules.push(rule);
+  });
+  return { rules, errors };
 }
 
-function eligiblePlayers(state) {
-  const { players, paused = [] } = state;
-  return players.filter(p => !paused.includes(p.id));
+export function validateRules(state, parsed = parseRules(state.rules)) {
+  const mode = state.mode === 'fixed' ? 'fixed' : 'rotating';
+  const errors = [...parsed.errors];
+  for (const r of parsed.rules) {
+    if (mode === 'fixed' && (r.type === 'with' || r.type === 'repeat-partner')) {
+      errors.push({ line: r.line, message: 'Partner rules require Rotating doubles' });
+    } else if (mode === 'fixed' && r.type === 'balance-teams') {
+      errors.push({ line: r.line, message: 'balance teams requires Rotating doubles' });
+    }
+  }
+  const activeTags = new Set();
+  for (const p of state.players || []) {
+    if ((state.paused || []).includes(p.id)) continue;
+    for (const t of p.tags || []) activeTags.add(t);
+  }
+  const missing = new Map();
+  for (const r of parsed.rules) {
+    for (const t of [r.a, r.b]) {
+      if (t && !activeTags.has(t) && !missing.has(t)) missing.set(t, r.line);
+    }
+  }
+  const warnings = [...missing].map(([tag, line]) => ({ line, message: `No active player has #${tag}` }));
+  return { errors, warnings };
 }
 
-// One list per scheduling group (or a single list when open).
-function groupLists(state) {
-  const eligible = eligiblePlayers(state);
-  if (!state.groups || state.groups === 'open') return [eligible];
-  return groupIds(state).map(g => eligible.filter(p => p.group === g));
+export function needsScores(state, parsed = parseRules(state.rules)) {
+  return parsed.rules.some(r => r.type === 'balance-teams' || r.type === 'balance-matches');
 }
 
-// Mixed splits a group into its two player classes; other teams modes don't use classes.
-function splitClasses(list, mixed) {
-  if (!mixed) return [list];
-  return [list.filter(p => p.cls === 1), list.filter(p => p.cls === 2)];
+function shuffle(arr, rng) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
 }
 
-// How many matches a single group can field at once.
-function groupCapacity(players, m) {
-  const pools = splitClasses(players, m.mixed);
-  const perPool = m.mixed ? m.sideSize : m.perMatch;
-  return Math.min(...pools.map(p => Math.floor(p.length / perPool)));
+function choose(n, k) {
+  k = Math.min(k, n - k);
+  let r = 1;
+  for (let i = 1; i <= k; i++) r = r * (n - k + i) / i;
+  return Math.round(r);
+}
+
+function pairingCount(n) {
+  let r = 1;
+  for (let x = n - 1; x > 1; x -= 2) r *= x;
+  return r;
 }
 
 function pairHistory(rounds) {
@@ -100,18 +164,6 @@ function pairHistory(rounds) {
   };
 }
 
-function shuffle(arr, rng) {
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-  }
-  return arr;
-}
-
-// shortcut: exact enumeration capped at 300k full-round candidates; larger groups use 1000 random full-round samples.
-const EXACT_LIMIT = 300000;
-const SAMPLE_TRIALS = 1000;
-
 function* pairings(list) {
   if (!list.length) { yield []; return; }
   const [first, ...rest] = list;
@@ -119,14 +171,6 @@ function* pairings(list) {
     const next = rest[i];
     const rem = rest.slice(0, i).concat(rest.slice(i + 1));
     for (const p of pairings(rem)) yield [[first, next], ...p];
-  }
-}
-
-function* permutations(list) {
-  if (!list.length) { yield []; return; }
-  for (let i = 0; i < list.length; i++) {
-    const rest = list.slice(0, i).concat(list.slice(i + 1));
-    for (const p of permutations(rest)) yield [list[i], ...p];
   }
 }
 
@@ -139,108 +183,33 @@ function* combinations(arr, k, start = 0, out = []) {
   }
 }
 
-function choose(n, k) {
-  k = Math.min(k, n - k);
-  let r = 1;
-  for (let i = 1; i <= k; i++) r = r * (n - k + i) / i;
-  return Math.round(r);
-}
-
-// fair = { counts, preferPlay, lastBench }; preferPlay gets priority to play on a games-count tie.
-function fairInfo(pool, k, fair) {
-  if (k <= 0) return { mandatory: [], tied: [], need: 0 };
-  if (k >= pool.length) return { mandatory: pool.slice(), tied: [], need: 0 };
-  const { counts, preferPlay } = fair;
-  const cutoff = pool.map(p => counts.get(p.id) || 0).sort((a, b) => a - b)[k - 1];
-  const mandatory = pool.filter(p => (counts.get(p.id) || 0) < cutoff);
-  let tied = pool.filter(p => (counts.get(p.id) || 0) === cutoff);
-  let need = k - mandatory.length;
-  if (need === tied.length) return { mandatory: mandatory.concat(tied), tied: [], need: 0 };
-  if (preferPlay && preferPlay.size) {
-    const preferred = tied.filter(p => preferPlay.has(p.id));
-    if (preferred.length >= need) {
-      tied = preferred;
-    } else if (preferred.length) {
-      mandatory.push(...preferred);
-      tied = tied.filter(p => !preferPlay.has(p.id));
-      need -= preferred.length;
-    }
-  }
-  if (need === tied.length) return { mandatory: mandatory.concat(tied), tied: [], need: 0 };
-  return { mandatory, tied, need };
-}
-
-function fairCount(pool, k, fair) {
-  const { tied, need } = fairInfo(pool, k, fair);
-  return choose(tied.length, need);
-}
-
-function* fairSelections(pool, k, fair) {
-  const { mandatory, tied, need } = fairInfo(pool, k, fair);
-  for (const pick of combinations(tied, need)) yield mandatory.concat(pick);
-}
-
-function fairRandom(pool, k, fair, rng) {
-  const { mandatory, tied, need } = fairInfo(pool, k, fair);
-  return mandatory.concat(shuffle(tied.slice(), rng).slice(0, need));
-}
-
-function* selectionSets(pools, takes, fair, i = 0, acc = []) {
-  if (i === pools.length) { yield acc; return; }
-  for (const sel of fairSelections(pools[i], takes[i], fair)) {
-    yield* selectionSets(pools, takes, fair, i + 1, [...acc, sel]);
+// All size-k matchings (k disjoint pairs) from list.
+function* matchings(list, k) {
+  if (k === 0) { yield []; return; }
+  if (list.length < 2 * k) return;
+  const [first, ...rest] = list;
+  if (rest.length >= 2 * k) yield* matchings(rest, k);
+  for (let j = 0; j < rest.length; j++) {
+    const rem = rest.slice(0, j).concat(rest.slice(j + 1));
+    if (rem.length < 2 * (k - 1)) continue;
+    for (const m of matchings(rem, k - 1)) yield [[first, rest[j]], ...m];
   }
 }
 
-function factorial(n) {
-  let r = 1;
-  for (let i = 2; i <= n; i++) r *= i;
-  return r;
-}
-
-function pairingCount(n) {
-  let r = 1;
-  for (let x = n - 1; x > 1; x -= 2) r *= x;
-  return r;
-}
-
-// Exported for tests that keep the counts in sync with the generators below.
-export function arrangementCount(m, courts) {
-  if (m.mixedVersus) return factorial(courts) ** 3;
-  if (m.mixed) return factorial(2 * courts) * pairingCount(2 * courts);
-  if (m.versus) return (m.sideSize === 2 ? pairingCount(2 * courts) ** 2 : 1) * factorial(courts);
-  if (m.sideSize === 1) return pairingCount(2 * courts);
-  return pairingCount(4 * courts) * pairingCount(2 * courts);
-}
-
-// Split a selected pool into sides: single entrants stay as [id]; doubles are paired into teams.
-function* teamPartitions(ids, sideSize) {
-  if (sideSize === 1) { yield ids.map(id => [id]); return; }
-  yield* pairings(ids);
-}
-
-// Teams from one side's pools: mixed pairs zips the two classes, other modes partition one pool.
-function* teamSets(pools, m) {
-  if (m.mixed) {
-    const [p1, p2] = pools;
-    for (const perm of permutations(p2)) yield p1.map((id, i) => [id, perm[i]]);
-  } else {
-    yield* teamPartitions(pools[0], m.sideSize);
+function* fixedCandidates(items, k) {
+  for (const matching of matchings(items, k)) {
+    yield matching.map(([u, v]) => ({ a: [u], b: [v] }));
   }
 }
 
-export function* arrangements(pools, m) {
-  if (m.versus) {
-    const a = m.mixed ? pools.slice(0, 2) : pools.slice(0, 1);
-    const b = m.mixed ? pools.slice(2) : pools.slice(1);
-    for (const t1 of teamSets(a, m)) {
-      for (const t2 of teamSets(b, m)) {
-        for (const perm of permutations(t2)) yield t1.map((team, i) => [team, perm[i]]);
+function* rotatingCandidates(items, k) {
+  for (const subset of combinations(items, 4 * k)) {
+    for (const teams of pairings(subset)) {
+      for (const matching of pairings(teams)) {
+        yield matching.map(([t1, t2]) => ({ a: t1, b: t2 }));
       }
     }
-    return;
   }
-  for (const teams of teamSets(pools, m)) yield* pairings(teams);
 }
 
 function randomPairs(items, rng) {
@@ -250,272 +219,245 @@ function randomPairs(items, rng) {
   return pairs;
 }
 
-function randomTeams(ids, sideSize, rng) {
-  if (sideSize === 1) return shuffle(ids.slice(), rng).map(id => [id]);
-  return randomPairs(ids, rng);
-}
-
-function randomTeamSet(pools, m, rng) {
-  if (m.mixed) {
-    const s2 = shuffle(pools[1].slice(), rng);
-    return pools[0].map((id, i) => [id, s2[i]]);
+function sampleCandidate(items, k, mode, counts, rng) {
+  const need = mode === 'fixed' ? 2 * k : 4 * k;
+  let chosen;
+  if (rng() < 0.55) {
+    chosen = shuffle(items.slice(), rng).slice(0, need);
+  } else {
+    const keyed = items.map(id => ({ id, key: (counts.get(id) || 0) + rng() * 1.5 }));
+    keyed.sort((a, b) => a.key - b.key);
+    chosen = keyed.slice(0, need).map(x => x.id);
   }
-  return randomTeams(pools[0], m.sideSize, rng);
+  if (mode === 'fixed') {
+    return randomPairs(chosen, rng).map(([u, v]) => ({ a: [u], b: [v] }));
+  }
+  const teams = randomPairs(chosen, rng);
+  return randomPairs(teams, rng).map(([t1, t2]) => ({ a: t1, b: t2 }));
 }
 
-function randomArrangement(pools, m, rng) {
-  if (!m.versus) return randomPairs(randomTeamSet(pools, m, rng), rng);
-  const a = m.mixed ? pools.slice(0, 2) : pools.slice(0, 1);
-  const b = m.mixed ? pools.slice(2) : pools.slice(1);
-  const t1 = randomTeamSet(a, m, rng);
-  const t2 = shuffle(randomTeamSet(b, m, rng), rng);
-  return t1.map((team, i) => [team, t2[i]]);
-}
+// shortcut: exact enumeration below EXACT_LIMIT; larger fields use randomized
+// sampling capped by SAMPLE_TRIALS/time. Upgrade to a real local search if large
+// constrained fields become common.
+const EXACT_LIMIT = 20000;
+const SAMPLE_TRIALS = 4000;
+const SAMPLE_MS = 1200;
 
 function tupleLess(a, b) {
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i];
   return false;
 }
 
-// Lower is better: prefer benching players whose last bench was furthest in the past.
-function benchScore(bench, lastBench) {
-  let score = 0;
-  for (const id of bench) score += lastBench.get(id) || 0;
-  return score;
-}
-
-function arrangeCost(matches, h, ranks, swiss) {
-  let partner = 0, opp = 0, gap = 0;
-  for (const [a, b] of matches) {
-    if (a.length > 1) partner += h.partner(a[0], a[1]);
-    if (b.length > 1) partner += h.partner(b[0], b[1]);
-    for (const x of a) for (const y of b) opp += h.opp(x, y);
-    if (swiss) {
-      let sa = 0, sb = 0;
-      for (const x of a) sa += ranks.get(x) || 0;
-      for (const y of b) sb += ranks.get(y) || 0;
-      gap += Math.abs(sa - sb);
-    }
-  }
-  return swiss ? [partner, gap, opp] : [partner, opp];
-}
-
-function ranksFor(ids, order) {
-  const set = new Set(ids);
-  const ranks = new Map();
-  let rank = 0;
-  for (const id of order) if (set.has(id)) ranks.set(id, ++rank);
-  return ranks;
-}
-
-function optimize({ pools, takes, nCourts, m, fair, h, order, format, rng }) {
-  const swiss = format === 'swiss';
-  let best = null, bestCost = null;
-  const choose = (matches, bench, ranks) => {
-    const cost = arrangeCost(matches, h, ranks, swiss);
-    cost.push(benchScore(bench, fair.lastBench));
-    if (!bestCost || tupleLess(cost, bestCost)) {
-      bestCost = cost; best = matches;
-    }
-  };
-  const candidate = selectedPools => {
-    const idsPools = selectedPools.map(sel => sel.map(p => p.id));
-    const selected = new Set(idsPools.flat());
-    const bench = pools.flat().filter(p => !selected.has(p.id)).map(p => p.id);
-    const ranks = swiss ? ranksFor(idsPools.flat(), order) : null;
-    return { idsPools, bench, ranks };
-  };
-
-  const exactCount = pools.reduce((n, pool, i) => n * fairCount(pool, takes[i], fair), 1)
-    * arrangementCount(m, nCourts);
-  if (exactCount <= EXACT_LIMIT) {
-    for (const selectedPools of selectionSets(pools, takes, fair)) {
-      const { idsPools, bench, ranks } = candidate(selectedPools);
-      for (const matches of arrangements(idsPools, m)) choose(matches, bench, ranks);
-    }
-  } else {
-    for (let i = 0; i < SAMPLE_TRIALS; i++) {
-      const selectedPools = pools.map((pool, j) => fairRandom(pool, takes[j], fair, rng));
-      const { idsPools, bench, ranks } = candidate(selectedPools);
-      choose(randomArrangement(idsPools, m, rng), bench, ranks);
-    }
-  }
-  if (!best) return null;
-  return best.map(([a, b]) => ({ a, b }));
-}
-
-const rankedIds = (ids, players, rounds, order) =>
-  computeStandings(players.filter(p => ids.includes(p.id)), rounds, order).map(r => r.id);
-
-function mexicanoMatches(rankedPools, m) {
-  const matches = [];
-  if (m.mixedVersus) {
-    const [a1, a2, b1, b2] = rankedPools;
-    const k = Math.min(a1.length, a2.length, b1.length, b2.length);
-    for (let j = 0; j < k; j++) {
-      matches.push({ a: [a1[j], a2[k - 1 - j]], b: [b1[j], b2[k - 1 - j]] });
-    }
-    return matches;
-  }
-  if (m.mixed) {
-    const [r1, r2] = rankedPools;
-    for (let i = 0; i * 2 + 1 < r1.length; i++) {
-      matches.push({ a: [r1[2 * i], r2[2 * i + 1]], b: [r1[2 * i + 1], r2[2 * i]] });
-    }
-    return matches;
-  }
-  if (m.versus) {
-    const [r1, r2] = rankedPools;
-    for (let i = 0; i < Math.floor(r1.length / m.sideSize); i++) {
-      matches.push({
-        a: r1.slice(i * m.sideSize, (i + 1) * m.sideSize),
-        b: r2.slice(i * m.sideSize, (i + 1) * m.sideSize),
-      });
-    }
-    return matches;
-  }
-  const order = rankedPools[0];
-  if (m.sideSize === 1) {
-    for (let i = 0; i + 1 < order.length; i += 2) matches.push({ a: [order[i]], b: [order[i + 1]] });
-  } else {
-    for (let i = 0; i + 3 < order.length; i += 4) {
-      matches.push({ a: [order[i], order[i + 3]], b: [order[i + 1], order[i + 2]] });
-    }
-  }
-  return matches;
-}
-
-// Swap players inside equal-rank slots when it reduces repeat partners, then opponents.
-function rotateTies(idsPools, standings, h, m) {
-  const cost = () => {
-    let partner = 0, opp = 0;
-    for (const { a, b } of mexicanoMatches(idsPools, m)) {
-      if (a.length > 1) partner += h.partner(a[0], a[1]);
-      if (b.length > 1) partner += h.partner(b[0], b[1]);
-      for (const x of a) for (const y of b) opp += h.opp(x, y);
-    }
-    return [partner, opp];
-  };
-  for (;;) {
-    const cur = cost();
-    let best = null;
-    for (let p = 0; p < idsPools.length; p++) {
-      const rows = standings[p];
-      for (let i = 0; i < rows.length; i++) for (let j = i + 1; j < rows.length; j++) {
-        if (rows[i].rank !== rows[j].rank) continue;
-        [idsPools[p][i], idsPools[p][j]] = [idsPools[p][j], idsPools[p][i]];
-        const c = cost();
-        if (tupleLess(c, cur) && (!best || tupleLess(c, best.cost))) best = { p, i, j, cost: c };
-        [idsPools[p][i], idsPools[p][j]] = [idsPools[p][j], idsPools[p][i]];
-      }
-    }
-    if (!best) return;
-    [idsPools[best.p][best.i], idsPools[best.p][best.j]] = [idsPools[best.p][best.j], idsPools[best.p][best.i]];
-  }
-}
-
-function roundFromPools({ players, rounds, pools, nCourts, m, fair, format, rng }) {
-  const { counts, preferPlay, lastBench } = fair;
-  const h = pairHistory(rounds);
-  const takePerPool = m.mixedVersus
-    ? nCourts
-    : pools.length > 1 ? nCourts * m.sideSize : nCourts * m.perMatch;
-
-  if (format === 'mexicano') {
-    const byPlayed = list => shuffle(list.slice(), rng).sort((x, y) =>
-      (counts.get(x.id) || 0) - (counts.get(y.id) || 0) ||
-      (preferPlay.has(y.id) ? 1 : 0) - (preferPlay.has(x.id) ? 1 : 0) ||
-      (lastBench.get(y.id) || 0) - (lastBench.get(x.id) || 0));
-    const sorted = pools.map(byPlayed);
-    // Break ranking ties by the fair selection order, not by player name.
-    const standings = sorted.map(pool => {
-      const ids = pool.slice(0, takePerPool).map(p => p.id);
-      return computeStandings(players.filter(p => ids.includes(p.id)), rounds, ids);
-    });
-    const rankedPools = standings.map(rows => rows.map(r => r.id));
-    rotateTies(rankedPools, standings, h, m);
-    return mexicanoMatches(rankedPools, m);
-  }
-
-  const shuffled = pools.map(pool => shuffle(pool.slice(), rng));
-  const order = format === 'swiss'
-    ? rankedIds(shuffled.flat().map(p => p.id), players, rounds)
-    : null;
-  return optimize({ pools: shuffled, takes: pools.map(() => takePerPool), nCourts, m, fair, h, order, format, rng });
-}
-
-// Split the court budget across playable pools proportional to group size, capped by
-// each pool's match capacity; tied shares rotate by round so small groups still play.
-function poolQuotas(pools, m, courts, roundIndex) {
-  const active = pools
-    .map(pool => ({ pool, cap: groupCapacity(pool, m), weight: pool.length }))
-    .filter(x => x.cap >= 1);
-  if (!active.length) return [];
-  const total = active.reduce((s, x) => s + x.weight, 0);
-  const quotas = active.map(() => 0);
-  const offset = roundIndex % active.length;
-  for (let k = 0; k < courts; k++) {
-    let pick = -1, best = -Infinity;
-    for (let j = 0; j < active.length; j++) {
-      const i = (j + offset) % active.length;
-      if (quotas[i] >= active[i].cap) continue;
-      const deficit = courts * active[i].weight / total - quotas[i];
-      if (pick < 0 || deficit > best + 1e-9) { pick = i; best = deficit; }
-    }
-    if (pick < 0) break;
-    quotas[pick]++;
-  }
-  return active.map((x, i) => ({ pool: x.pool, courts: quotas[i] }));
-}
-
-// One plan per round: which pools play and how many courts each gets.
-// Shared by canGenerate and generateRound so they cannot disagree.
-function roundPlan(state, m, courts, roundIndex) {
-  const groups = groupLists(state);
-  if (m.pools) {
-    return poolQuotas(groups, m, courts, roundIndex)
-      .filter(q => q.courts >= 1)
-      .map(q => ({ pools: splitClasses(q.pool, m.mixed), nCourts: q.courts }));
-  }
-  const pools = m.versus
-    ? (m.mixed ? groups.flatMap(g => splitClasses(g, true)) : groups)
-    : splitClasses(groups[0], m.mixed);
-  const perPool = m.versus
-    ? (m.mixed ? 1 : m.sideSize)
-    : (m.mixed ? m.sideSize : m.perMatch);
-  const nCourts = Math.min(courts, ...pools.map(p => Math.floor(p.length / perPool)));
-  return nCourts >= 1 ? [{ pools, nCourts }] : [];
+function activeUnits(state) {
+  const paused = state.paused || [];
+  return (state.players || []).filter(p => !paused.includes(p.id));
 }
 
 export function canGenerate(state) {
-  return roundPlan(state, resolveMode(state), state.courts ?? 2, 0).length > 0;
+  const need = state.mode === 'fixed' ? 2 : 4;
+  return (state.courts ?? 2) >= 1 && activeUnits(state).length >= need;
+}
+
+function makeEvaluator(ctx) {
+  const { rules, mode, tagSets, history, ranks, activeIds, counts, preferPlay, lastBench, histBurden, priorities } = ctx;
+  const hasTag = (id, tag) => !!tagSets.get(id)?.has(tag);
+  const teamHas = (team, tag) => team.some(id => hasTag(id, tag));
+  const strength = team => team.reduce((s, id) => s + (ranks.get(id) || 0), 0);
+
+  return function evaluate(matches, withSummary = false) {
+    const selected = new Set();
+    for (const m of matches) {
+      for (const id of m.a) selected.add(id);
+      for (const id of m.b) selected.add(id);
+    }
+    const finalCounts = activeIds.map(id => (counts.get(id) || 0) + (selected.has(id) ? 1 : 0));
+    finalCounts.sort((a, b) => a - b);
+    const cost = finalCounts.map(c => -c);
+    let pref = 0;
+    for (const id of preferPlay) if (selected.has(id)) pref++;
+    cost.push(-pref);
+    let benchSum = 0;
+    for (const id of activeIds) if (!selected.has(id)) benchSum += lastBench.get(id) || 0;
+    cost.push(benchSum);
+
+    const charges = new Map();
+    const buckets = new Map(priorities.map(p => [p, 0]));
+    let defPartner = 0, defOpp = 0;
+    const outcomes = withSummary ? [] : null;
+    let strengths = null;
+    const getStrengths = () => {
+      if (!strengths) {
+        strengths = [];
+        for (const m of matches) { strengths.push(strength(m.a)); strengths.push(strength(m.b)); }
+      }
+      return strengths;
+    };
+    const charge = id => charges.set(id, (charges.get(id) || 0) + 1);
+    const chargeTeam = team => { for (const id of team) charge(id); };
+
+    for (const r of rules) {
+      if (r.type === 'balance-teams' || r.type === 'balance-matches') {
+        const s = getStrengths();
+        let value;
+        if (r.type === 'balance-matches') {
+          value = 0;
+          for (let i = 0; i < s.length; i += 2) value += Math.abs(s[i] - s[i + 1]);
+        } else {
+          const arr = s.slice().sort((a, b) => a - b);
+          let prefix = 0, spread = 0;
+          for (let i = 0; i < arr.length; i++) { spread += arr[i] * i - prefix; prefix += arr[i]; }
+          value = spread;
+        }
+        buckets.set(r.priority, buckets.get(r.priority) + value);
+        continue;
+      }
+
+      let count = 0;
+      const unitCharges = [];
+      const teamOffends = team => {
+        if (team.length < 2) return false;
+        const [x, y] = team;
+        const xa = hasTag(x, r.a), xb = hasTag(x, r.b), ya = hasTag(y, r.a), yb = hasTag(y, r.b);
+        return r.neg
+          ? (xa && yb) || (ya && xb)
+          : (xa && !yb) || (xb && !ya) || (ya && !xb) || (yb && !xa);
+      };
+
+      if (r.type === 'with') {
+        for (const m of matches) for (const team of [m.a, m.b]) {
+          if (teamOffends(team)) { count++; unitCharges.push(team); }
+        }
+      } else if (r.type === 'against') {
+        for (const m of matches) {
+          const A = m.a, B = m.b;
+          if (!r.neg) {
+            const offA = (teamHas(A, r.a) && !teamHas(B, r.b)) || (teamHas(A, r.b) && !teamHas(B, r.a));
+            const offB = (teamHas(B, r.a) && !teamHas(A, r.b)) || (teamHas(B, r.b) && !teamHas(A, r.a));
+            if (offA || offB) {
+              count++;
+              if (offA) unitCharges.push(A);
+              if (offB) unitCharges.push(B);
+            }
+          } else {
+            const bad = (teamHas(A, r.a) && teamHas(B, r.b)) || (teamHas(A, r.b) && teamHas(B, r.a));
+            if (bad) { count++; unitCharges.push(A, B); }
+          }
+        }
+      } else if (r.type === 'repeat-partner') {
+        for (const m of matches) for (const team of [m.a, m.b]) {
+          if (team.length === 2 && history.partner(team[0], team[1]) > 0) {
+            count++; unitCharges.push(team);
+          }
+        }
+      } else if (r.type === 'repeat-opponent') {
+        for (const m of matches) {
+          let repeated = false;
+          for (const x of m.a) for (const y of m.b) if (history.opp(x, y) > 0) repeated = true;
+          if (repeated) { count++; unitCharges.push(m.a, m.b); }
+        }
+      }
+
+      if (!count) continue;
+      if (r.hard) return null;
+      for (const team of unitCharges) chargeTeam(team);
+      if (r.default) {
+        if (r.type === 'repeat-partner') defPartner += count;
+        else defOpp += count;
+      } else {
+        buckets.set(r.priority, buckets.get(r.priority) + count);
+      }
+      if (outcomes) outcomes.push({ rule: r.label, count });
+    }
+
+    for (const p of priorities) cost.push(buckets.get(p));
+    if (ctx.hasDefaultPartner) cost.push(defPartner);
+    if (ctx.hasDefaultOpponent) cost.push(defOpp);
+    const burdens = activeIds.map(id => (histBurden.get(id) || 0) + (charges.get(id) || 0));
+    burdens.sort((a, b) => b - a);
+    cost.push(...burdens);
+    return { cost, charges, outcomes };
+  };
 }
 
 export function generateRound(state, rng = Math.random) {
-  const { players, rounds = [], courts = 2, format = 'americano' } = state;
-  const m = resolveMode(state);
-  const plan = roundPlan(state, m, courts, rounds.length);
-  if (!plan.length) return null;
+  const parsed = parseRules(state.rules || '');
+  const validation = validateRules(state, parsed);
+  if (validation.errors.length) return null;
+  const mode = state.mode === 'fixed' ? 'fixed' : 'rotating';
+  const active = activeUnits(state);
+  const maxK = Math.min(state.courts ?? 2, Math.floor(active.length / (mode === 'fixed' ? 2 : 4)));
+  if (maxK < 1) return null;
+
+  const rounds = state.rounds || [];
+  const activeIds = active.map(p => p.id);
+  const activeSet = new Set(activeIds);
+  const rules = parsed.rules.slice();
+  const hasDefaultPartner = mode === 'rotating' && !rules.some(r => r.type === 'repeat-partner');
+  const hasDefaultOpponent = !rules.some(r => r.type === 'repeat-opponent');
+  if (hasDefaultPartner) rules.push({ type: 'repeat-partner', hard: false, priority: null, default: true, line: 0, label: 'not repeat partner' });
+  if (hasDefaultOpponent) rules.push({ type: 'repeat-opponent', hard: false, priority: null, default: true, line: 0, label: 'not repeat opponent' });
+  const priorities = [...new Set(rules.filter(r => !r.hard && !r.default).map(r => r.priority))].sort((a, b) => b - a);
 
   const counts = new Map();
-  for (const r of rounds) for (const mt of r.matches) {
-    for (const id of mt.a) counts.set(id, (counts.get(id) || 0) + 1);
-    for (const id of mt.b) counts.set(id, (counts.get(id) || 0) + 1);
-  }
   const lastBench = new Map();
+  const histBurden = new Map();
   rounds.forEach((r, i) => {
+    for (const m of r.matches) {
+      for (const id of m.a) counts.set(id, (counts.get(id) || 0) + 1);
+      for (const id of m.b) counts.set(id, (counts.get(id) || 0) + 1);
+    }
     for (const id of r.bench || []) lastBench.set(id, i + 1);
+    for (const [id, n] of Object.entries(r.charges || {})) {
+      if (Number.isInteger(n) && n > 0) histBurden.set(id, (histBurden.get(id) || 0) + n);
+    }
   });
   const preferPlay = new Set(rounds.length ? (rounds[rounds.length - 1].bench || []) : []);
-  const fair = { counts, preferPlay, lastBench };
+  const history = pairHistory(rounds);
+  const tagSets = new Map((state.players || []).map(p => [p.id, new Set(p.tags || [])]));
+  const tieOrder = shuffle(activeIds.slice(), rng);
+  const standings = computeStandings(active, rounds, tieOrder);
+  const ranks = new Map(standings.map((row, i) => [row.id, i + 1]));
 
-  const matches = [];
-  for (const { pools, nCourts } of plan) {
-    const found = roundFromPools({ players, rounds, pools, nCourts, m, fair, format, rng });
-    if (found) matches.push(...found);
+  const evaluate = makeEvaluator({
+    rules, mode, tagSets, history, ranks, activeIds, counts, preferPlay, lastBench, histBurden, priorities,
+    hasDefaultPartner, hasDefaultOpponent,
+  });
+  const solveDeadline = Date.now() + SAMPLE_MS;
+
+  for (let k = maxK; k >= 1; k--) {
+    const exactCount = mode === 'fixed'
+      ? choose(activeIds.length, 2 * k) * pairingCount(2 * k)
+      : choose(activeIds.length, 4 * k) * pairingCount(4 * k) * pairingCount(2 * k);
+    let best = null;
+    const consider = matches => {
+      const res = evaluate(matches);
+      if (res && (!best || tupleLess(res.cost, best.cost))) best = { matches, cost: res.cost };
+    };
+    if (exactCount <= EXACT_LIMIT) {
+      const gen = mode === 'fixed' ? fixedCandidates(activeIds, k) : rotatingCandidates(activeIds, k);
+      for (const matches of gen) consider(matches);
+    } else {
+      for (let trial = 0; trial < SAMPLE_TRIALS; trial++) {
+        if ((trial & 63) === 0 && Date.now() > solveDeadline) break;
+        consider(sampleCandidate(activeIds, k, mode, counts, rng));
+      }
+    }
+    if (!best) continue;
+
+    const res = evaluate(best.matches, true);
+    const selected = new Set();
+    for (const m of best.matches) {
+      for (const id of m.a) selected.add(id);
+      for (const id of m.b) selected.add(id);
+    }
+    const charges = {};
+    for (const [id, n] of res.charges) if (n > 0 && activeSet.has(id)) charges[id] = n;
+    return {
+      matches: best.matches.map(m => ({ a: m.a.slice(), b: m.b.slice() })),
+      bench: activeIds.filter(id => !selected.has(id)),
+      violations: res.outcomes || [],
+      charges,
+    };
   }
-  if (!matches.length) return null;
-  const played = new Set(matches.flatMap(mt => [...mt.a, ...mt.b]));
-  const bench = eligiblePlayers(state).filter(p => !played.has(p.id)).map(p => p.id);
-  return { matches, bench };
+  return null;
 }

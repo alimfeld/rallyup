@@ -2,35 +2,55 @@
 
 Minimal single-screen PWA to run a small tournament (pickleball, etc.).
 
-1. Pick a **format**: **Americano** (avoids repeat matchups), **Mexicano** (ranked pairings) or **Swiss** (level matchups).
-2. Pick **teams**: **Rotating** (new partners each round), **Mixed** (rotating doubles, every team one from each of two classes), **Fixed** (pre-entered pairs — enter both names per team), or **Singles** (one player per side).
-3. Pick **groups**: **Open** (no split), **Pools** (two or more groups, each group plays only within itself; set the number of groups in Setup; the court budget splits by group size), or **Versus** (two groups play against each other). Teams and groups are independent — e.g. Mixed + Pools, or Mixed + Versus.
-4. Press Continue, set courts and add players, then press Start tournament. Rounds show up as you play; press Next round after entering scores.
-5. Setup, Standings and each round are accordion panels. Standings appears once the tournament has started; End resets the tournament.
-- Enter team scores; standings (win %, point difference +/−, wins, games played) update live.
-- Players can be paused/resumed or added late; they join from the next round.
-- In Setup, Mixed shows two class columns per group (class names are editable once for the tournament); Fixed shows two name fields per team.
-- Setup can import players from a CSV file and export the current roster to `rallyup-players.csv`.
-- State is saved in localStorage; works offline after first load.
+1. Pick **Play as**: **Rotating doubles** (two players per side, new partners each round) or **Fixed sides** (one entrant per side — `Alice` or `Alice & Bob`). This choice is locked for the tournament.
+2. Press Continue, set courts, add players, optionally add rules, then press Start tournament.
+3. Enter scores; standings update live. Press Next round after entering scores when a rules objective needs standings. Rounds show up as you play.
+4. Setup, Standings and each round are accordion panels. Standings appears once the tournament has started; End resets the tournament.
 
-## Player CSV format
+## Players and tags
 
-Simple CSV, one row per player (or per fixed pair). Header row:
+Each entry is one line: a name plus optional trailing `#tags`.
 
-```csv
-name,group,class,partner
-Alice,1,1,
-Bob,1,2,
-Carol,2,1,
-Dave,2,2,
+```
+Alice #f #club1
+Bob #m #club2
+Alice & Bob #club1
 ```
 
-- `name` — required. Quote fields containing commas or quotes (`"Smith, Ann"`).
-- `group` — optional, 1-based group number. Defaults to group 1.
-- `class` — optional, `1` or `2` (Mixed mode). Defaults to 1.
-- `partner` — fixed pairs only: second member of the pair, e.g. `Alice,Bob` as `Alice,,,Bob`. Rows without a partner are skipped in Fixed mode.
-- Columns may be in any order. A file with no header row (e.g. one name per line) imports names only.
-- Duplicate players/pairs (ignoring case, whitespace and pair member order) are skipped; the count is shown after import.
+- `#` cannot appear in a name; tags are whitespace-separated words starting with `#`, case-insensitive, letters/digits/`_`/`-`. An entry with no tags is fine and unconstrained.
+- In **Fixed sides**, each line is one side (a single player or a pair — opaque to the app). In **Rotating doubles**, each line is one player.
+- Click ✎ on a player chip to edit the name/tags; played players can be paused/resumed or have tags edited at any time.
+
+## Rules (optional)
+
+One rule per line, keywords case-insensitive, blank lines ignored. Unmarked rules are **soft priority 1**; write `hard:` to enforce, or `soft N:` for higher priority (higher N first). Objectives are always soft; `hard:` on an objective is an error.
+
+```
+hard: #m with #f
+soft 2: #club1 against #club2
+#club1 not against #club1
+#m not with #m
+soft 1: balance teams
+soft 1: balance matches
+not repeat partner
+not repeat opponent
+```
+
+- **`#a with #b` / `#a not with #b`** — partner rules (Rotating doubles only), symmetric: every member tagged `#a` must have a partner tagged `#b` (and vice versa); `not` forbids the two tags being partners (same tag: no two `#a` partners).
+- **`#a against #b` / `#a not against #b`** — opponent rules (both modes), symmetric: teams tagged `#a` must face teams tagged `#b` (and vice versa); `not` forbids the matchup.
+- **`not repeat partner` / `not repeat opponent`** — history rules. They are built-in soft defaults at the lowest rule priority unless written explicitly (possibly `hard:` or at a priority).
+- **`balance teams` / `balance matches`** — standings objectives: even combined strength across all teams in the round (`balance teams`, Rotating doubles only) or close opponents within each match (`balance matches`). Strength is combined standings rank; scores are required before generating the next round while either objective is present.
+- `#a with #b` and `#a against #b` are mutual, so strict cross-club matches need only `#club1 against #club2`; a team carrying both tags requires its partner/opponent to satisfy both.
+
+**Validation:** syntax errors and mode-mismatched rules (partner rules / `balance teams` in Fixed sides) block Start; rules referencing tags no active player has show a warning only.
+
+## Scheduling behaviour
+
+- Built-in fairness: equal games, don't bench someone twice in a row unless hard rules force it, then longest-rested; no bench rules in the language.
+- Objective order: hard rules (never violated) → play/bench fairness → soft rules by priority → built-in history defaults → cumulative soft-violation burden fairness (spreads inevitable violations across players/units over rounds).
+- If hard rules cannot all be met, the round is not generated and the hard rules are named. When the candidate space is small the best arrangement is found exactly; larger fields use time-capped randomized search and show any soft-rule violations on the round.
+- Rules can be edited before Start and between rounds, applying only to future rounds. If hard rules force fewer legal matches than courts, the round simply has fewer matches.
+- State is saved in localStorage (`rallyup-v4`). No legacy compatibility.
 
 ## Run
 
