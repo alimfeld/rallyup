@@ -304,9 +304,9 @@ header .sub { font-size: .78rem; color: var(--muted); white-space: nowrap; }
 
 /* hover feedback on desktop */
 @media (hover: hover) {
-  button:hover, .acc-head:hover, .slot.editable:hover { background: var(--hover); }
-  button.primary:hover { background: var(--accent); filter: brightness(1.05); }
-  button.ghost:hover:not(.danger) { color: var(--ink); }
+  button:not(:disabled):hover, .acc-head:hover { background: var(--hover); }
+  button.primary:not(:disabled):hover { background: var(--accent); filter: brightness(1.05); }
+  button.ghost:not(:disabled):hover:not(.danger) { color: var(--ink); }
   .mode-card:hover { border-color: var(--accent); }
 }
 
