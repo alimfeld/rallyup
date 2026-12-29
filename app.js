@@ -172,7 +172,6 @@ function modeHTML() {
       <legend>Format</legend>
       <div class="mode-grid">${cards}</div>
     </fieldset>
-    ${state.players.length || state.rules.trim() ? '<p class="note">You can change format until the first round starts. Switching keeps players and rules; rules that no longer fit will show an error.</p>' : ''}
   </form>
   <footer class="bar"><div class="inner">
     <button class="primary" type="submit" form="modes">Continue</button>
@@ -273,14 +272,13 @@ function setupHTML() {
 }`;
 }
 
-const dirtyState = () => !!(state.rounds.length || state.players.length || state.rules.trim() || state.courts !== 2 || state.mode !== 'rotating');
+const dirtyState = () => !!(state.rounds.length || state.players.length || state.rules.trim() || state.courts !== 2);
 
 function headerActionsHTML() {
   const actions = [];
-  if (!started()) actions.push('<button type="button" class="ghost" data-action="change-format">Change format</button>');
   if (state.rounds.length) actions.push('<button type="button" class="ghost danger" data-action="clear-rounds" aria-label="Clear rounds" title="Clear rounds (players and rules stay)">Clear</button>');
-  if (dirtyState()) actions.push('<button type="button" class="ghost danger" data-action="new-tournament" aria-label="New tournament" title="New tournament (deletes everything)">New</button>');
-  return actions.length ? `<div class="header-actions">${actions.join('')}</div>` : '';
+  actions.push('<button type="button" class="ghost danger" data-action="new-tournament" aria-label="New tournament" title="New tournament (deletes everything)">New</button>');
+  return `<div class="header-actions">${actions.join('')}</div>`;
 }
 
 function setupSummary() {
@@ -684,14 +682,6 @@ doc?.addEventListener('click', e => {
     errorMsg = '';
     save(); render();
     document.querySelector(`[data-action="toggle-pause"][data-id="${id}"]`)?.focus();
-  } else if (action === 'change-format') {
-    if (started()) return;
-    state.entered = false;
-    editingId = null;
-    addError = '';
-    errorMsg = '';
-    save(); render();
-    focusMode();
   } else if (action === 'edit-player') {
     editingId = t.dataset.id;
     addError = '';

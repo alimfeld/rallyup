@@ -2,10 +2,10 @@
 
 Minimal single-screen PWA to run a small tournament (pickleball, etc.).
 
-1. Pick **Format**: **Rotating partners** (two players per side, new partners each round) or **Fixed sides** (one player or pair per side — `Alice` or `Alice & Bob`). This choice is locked once the first round starts.
+1. Pick **Format**: **Rotating partners** (two players per side, new partners each round) or **Fixed sides** (one player or pair per side — `Alice` or `Alice & Bob`). Changing format requires starting a new tournament.
 2. Press Continue, set courts, add players, optionally add rules, then press Start tournament.
 3. Enter scores; standings update live. Press Generate next round after entering scores when a rules objective needs standings. Rounds show up as you play.
-4. Setup, Standings and each round are accordion panels. Standings appears once the tournament has started. Header actions: before the first round, **Change format** keeps players and rules; **Clear** clears rounds, scores and pauses but keeps players and rules; **New** starts a new tournament and deletes everything.
+4. Setup, Standings and each round are accordion panels. Standings appears once the tournament has started. Header actions: **Clear** clears rounds, scores and pauses but keeps players and rules; **New** starts a new tournament and deletes everything.
 
 ## Players and tags
 
