@@ -151,7 +151,8 @@ export function modeLabel(s) {
 
 let state = doc ? load() : emptyState();
 const initialRulesError = rulesInfo().errors.length > 0;
-let openPanel = initialRulesError ? 'setup' : started() ? 'round:' + (state.rounds.length - 1) : 'setup';
+let setupOpen = initialRulesError || !started();
+let openPanel = initialRulesError ? null : started() ? 'round:' + (state.rounds.length - 1) : null;
 let rulesOpen = initialRulesError || !!state.rules.trim();
 let editingId = null;
 let selected = null; // { ri, slot } for a pending manual swap
@@ -424,19 +425,34 @@ function accHTML(panel, title, summary, body) {
 function tournamentHTML() {
   const footer = footerState(state);
   const hint = errorMsg || footer.hint;
-  const panels = [accHTML('setup', 'Setup', esc(setupSummary()), setupHTML())];
+  const setup = (setupOpen || !started()) ? `
+  <section class="setup-panel" aria-label="Setup">
+    <div class="setup-head">
+      <span class="acc-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS.setup}</svg></span>
+      <span class="acc-title" role="heading" aria-level="2">Setup</span>
+      <span class="acc-sum" data-sum="setup">${esc(setupSummary())}</span>
+    </div>
+    <div class="acc-body">${setupHTML()}</div>
+  </section>` : '';
+  const panels = [];
   if (started()) {
     panels.push(accHTML('standings', 'Standings', esc(standingsSummary()), standingsBodyHTML()));
     for (let ri = state.rounds.length - 1; ri >= 0; ri--) {
       panels.push(accHTML('round:' + ri, `Round ${ri + 1}`, roundSummary(ri), roundBodyHTML(ri)));
     }
   }
+  const rulesError = rulesInfo().errors.length > 0;
+  const setupBtn = started() ? `<button type="button" class="icon-btn ghost${rulesError ? ' danger' : ''}" data-action="toggle-setup" aria-label="Setup" title="Setup" aria-expanded="${setupOpen}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS.setup}</svg></button>` : '';
   return `
   <header>
     <div class="title"><h1>RallyUp</h1><span class="sub">${esc(modeLabel(state))}</span></div>
-    ${started() ? '' : '<button type="button" class="ghost" data-action="change-format">Change format</button>'}
+    <div class="head-actions">
+      ${setupBtn}
+      ${started() ? '' : '<button type="button" class="ghost" data-action="change-format">Change format</button>'}
+    </div>
   </header>
-  <div class="accordions">${panels.join('')}</div>
+  ${setup}
+  ${panels.length ? `<div class="accordions">${panels.join('')}</div>` : ''}
   <footer class="bar"><div class="inner">
     <p class="hint${errorMsg ? ' error' : ''}" id="next-hint" role="status" aria-live="polite">${hint ? esc(hint) : ''}</p>
     <button class="primary" id="next" data-action="next" aria-describedby="next-hint" ${footer.disabled ? 'disabled' : ''}>${footer.label}</button>
@@ -482,6 +498,7 @@ function nextRound() {
   state.rounds.push(round);
   selected = null;
   swapMsg = '';
+  setupOpen = false;
   openPanel = 'round:' + (state.rounds.length - 1);
   save();
   render();
@@ -623,20 +640,22 @@ doc?.addEventListener('click', e => {
     selected = null;
     swapMsg = '';
     errorMsg = '';
-    openPanel = started() ? 'round:' + Math.min(ri, state.rounds.length - 1) : 'setup';
+    openPanel = started() ? 'round:' + Math.min(ri, state.rounds.length - 1) : null;
     save(); render();
-    focusPanel(openPanel);
+    if (openPanel) focusPanel(openPanel);
+    else focusEntry();
   } else if (action === 'clear-rounds') {
     if (confirm('Clear rounds? Players and rules stay; rounds, scores and pauses are cleared.')) {
       state.rounds = [];
       state.paused = [];
       selected = null;
       swapMsg = '';
-      openPanel = 'setup';
+      setupOpen = true;
+      openPanel = null;
       editingId = null;
       errorMsg = '';
       save(); render();
-      focusPanel('setup');
+      focusEntry();
     }
   } else if (action === 'new-tournament') {
     const dirty = state.rounds.length || state.players.length || state.rules.trim();
@@ -644,7 +663,8 @@ doc?.addEventListener('click', e => {
       state = emptyState();
       selected = null;
       swapMsg = '';
-      openPanel = 'setup';
+      setupOpen = true;
+      openPanel = null;
       rulesOpen = false;
       rulesLiveLast = '';
       editingId = null;
@@ -664,7 +684,7 @@ doc?.addEventListener('click', e => {
     addError = '';
     errorMsg = '';
     save(); render();
-    focusPanel('setup');
+    focusEntry();
   } else if (action === 'toggle-pause') {
     const id = t.dataset.id;
     state.paused = state.paused.includes(id) ? state.paused.filter(x => x !== id) : [...state.paused, id];
@@ -673,6 +693,11 @@ doc?.addEventListener('click', e => {
     errorMsg = '';
     save(); render();
     document.querySelector(`[data-action="toggle-pause"][data-id="${id}"]`)?.focus();
+  } else if (action === 'toggle-setup') {
+    setupOpen = !setupOpen;
+    openPanel = setupOpen ? null : started() ? 'round:' + (state.rounds.length - 1) : null;
+    render();
+    document.querySelector('[data-action="toggle-setup"]')?.focus();
   } else if (action === 'change-format') {
     if (started()) return;
     state.entered = false;
@@ -685,7 +710,6 @@ doc?.addEventListener('click', e => {
     editingId = t.dataset.id;
     addError = '';
     errorMsg = '';
-    openPanel = 'setup';
     render();
     focusEntry();
   } else if (action === 'cancel-edit') {
@@ -701,9 +725,10 @@ doc?.addEventListener('submit', e => {
   const form = e.target;
   if (form.id === 'modes') {
     state.entered = true;
-    openPanel = 'setup';
+    setupOpen = true;
+    openPanel = null;
     save(); render();
-    focusPanel('setup');
+    focusEntry();
   } else if (form.id === 'add-player') {
     const parsed = parseEntryLine(form.querySelector('#player-input').value);
     if (parsed.error) { setAddError(parsed.error); return; }
