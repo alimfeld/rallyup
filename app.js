@@ -209,24 +209,17 @@ function rulesMsgHTML() {
 function rulesBadge() {
   const { errors, warnings } = rulesInfo();
   const text = [
-    errors.length ? `${errors.length} error${plural(errors.length)}` : '',
-    warnings.length ? `${warnings.length} warning${plural(warnings.length)}` : '',
+    errors.length ? `${errors.length} rule error${plural(errors.length)}` : '',
+    warnings.length ? `${warnings.length} rule warning${plural(warnings.length)}` : '',
   ].filter(Boolean).join(', ');
   return { text, cls: errors.length ? 'error' : warnings.length ? 'warn' : '', hasErrors: errors.length > 0 };
 }
 
 let rulesLiveLast = '';
-function rulesLiveText() {
-  const { errors, warnings } = rulesInfo();
-  return [
-    errors.length ? `${errors.length} rule error${plural(errors.length)}` : '',
-    warnings.length ? `${warnings.length} rule warning${plural(warnings.length)}` : '',
-  ].filter(Boolean).join(', ');
-}
 function announceRules() {
   const live = document.getElementById('rules-live');
   if (!live) return;
-  const text = rulesLiveText();
+  const text = rulesBadge().text;
   if (!text && !rulesLiveLast) return;
   if (text === rulesLiveLast) return;
   rulesLiveLast = text;
@@ -245,7 +238,6 @@ function setupHTML() {
   const placeholder = fixed ? 'e.g. Alice & Bob #club1' : 'e.g. Alice #f';
   const rulesPlaceholder = RULE_PLACEHOLDERS[fixed ? 'fixed' : 'rotating'].replace(/\n/g, '&#10;');
   const badge = rulesBadge();
-  const { errors } = rulesInfo();
   return `
   ${started() ? '<p class="note">Changes apply to future rounds.</p>' : ''}
   <div class="roster">
@@ -261,7 +253,7 @@ function setupHTML() {
   <label>Courts <input id="courts" type="number" min="1" max="10" inputmode="numeric" value="${state.courts}"></label>
   <details class="rules-box" ${rulesOpen ? 'open' : ''}>
     <summary>Rules (optional)<span class="rules-badge ${badge.cls}" id="rules-sum">${badge.text}</span></summary>
-    <textarea id="rules" rows="6" spellcheck="false" aria-label="Rules" aria-describedby="rules-msg"${errors.length ? ' aria-invalid="true"' : ''} placeholder="${rulesPlaceholder}">${esc(state.rules)}</textarea>
+    <textarea id="rules" rows="6" spellcheck="false" aria-label="Rules" aria-describedby="rules-msg"${badge.hasErrors ? ' aria-invalid="true"' : ''} placeholder="${rulesPlaceholder}">${esc(state.rules)}</textarea>
     <div class="rules-msg" id="rules-msg">${rulesMsgHTML()}</div>
     <p class="sr-only" id="rules-live" aria-live="polite"></p>
     <p class="note">One rule per line. Soft by default; <code>hard:</code> enforces, <code>soft N:</code> sets priority (higher first). Fairness and no-repeat are built in.</p>
@@ -280,10 +272,8 @@ function headerActionsHTML() {
 function setupSummary() {
   const n = state.players.length;
   const paused = state.paused.length;
-  const { errors, warnings } = rulesInfo();
-  const rules = errors.length ? ` · ${errors.length} rule error${plural(errors.length)}`
-    : warnings.length ? ` · ${warnings.length} rule warning${plural(warnings.length)}` : '';
-  return `${state.courts} court${plural(state.courts)} · ${n} ${unit(state)}${plural(n)}${paused ? ` · ${paused} paused` : ''}${rules}`;
+  const rules = rulesBadge().text;
+  return `${state.courts} court${plural(state.courts)} · ${n} ${unit(state)}${plural(n)}${paused ? ` · ${paused} paused` : ''}${rules ? ` · ${rules}` : ''}`;
 }
 
 function editableRound(ri) {
