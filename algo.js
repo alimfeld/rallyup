@@ -4,8 +4,7 @@ export function isMatchDone(m) {
 }
 
 // Ranked by win %, then point difference (draws count as half a win).
-// order: optional list of ids used to break ties before falling back to name.
-export function computeStandings(players, rounds, order) {
+export function computeStandings(players, rounds) {
   const rows = new Map(players.map(p => [p.id, { id: p.id, name: p.name, points: 0, against: 0, wins: 0, losses: 0, draws: 0, played: 0, diff: 0, pct: 0 }]));
   for (const r of rounds) for (const m of r.matches) {
     const done = isMatchDone(m);
@@ -27,11 +26,9 @@ export function computeStandings(players, rounds, order) {
   const same = (x, y) =>
     !!scored(x) === !!scored(y) &&
     Math.abs(x.pct - y.pct) <= 1e-9 && x.diff === y.diff;
-  const pos = order ? new Map(order.map((id, i) => [id, i])) : null;
-  const tie = (x, y) => (pos ? (pos.get(x.id) ?? 1e9) - (pos.get(y.id) ?? 1e9) : 0);
   const sorted = [...rows.values()].sort((x, y) =>
     (scored(y) ? 1 : 0) - (scored(x) ? 1 : 0) ||
-    y.pct - x.pct || y.diff - x.diff || tie(x, y) || x.name.localeCompare(y.name));
+    y.pct - x.pct || y.diff - x.diff || x.name.localeCompare(y.name));
   let prev = null, prevRank = 0;
   sorted.forEach((row, i) => {
     if (!prev || !same(row, prev)) { prevRank = i + 1; prev = row; }
