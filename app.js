@@ -190,24 +190,32 @@ function rulesMsgHTML() {
   ].join('');
 }
 
+const RULE_PLACEHOLDERS = {
+  rotating: 'hard: #m with #f\nsoft 2: #club1 against #club2\nnot repeat partner\nbalance teams',
+  fixed: 'hard: #club1 against #club2\n#club1 not against #club1\nnot repeat opponent\nbalance matches',
+};
+
 function setupHTML() {
   const editing = editingId ? state.players.find(p => p.id === editingId) : null;
-  const placeholder = state.mode === 'fixed' ? 'Side (e.g. Alice or Alice & Bob)' : 'Player name';
+  const fixed = state.mode === 'fixed';
+  const placeholder = fixed ? 'Side (e.g. Alice & Bob)' : 'Player (e.g. Alice)';
+  const tagNote = fixed ? 'Add tags after the side: Alice #f or Alice & Bob #club1' : 'Add tags after the name: Alice #f #club1';
+  const rulesPlaceholder = RULE_PLACEHOLDERS[fixed ? 'fixed' : 'rotating'].replace(/\n/g, '&#10;');
   return `
   <label>Courts <input id="courts" type="number" min="1" max="10" inputmode="numeric" value="${state.courts}"></label>
   <div class="roster">
     <div class="chips">${state.players.map(chipHTML).join('') || '<span class="note">No players yet</span>'}</div>
     <form class="add-row" id="add-player" autocomplete="off">
-      <input id="player-input" value="${editing ? esc(entryText(editing)) : ''}" placeholder="${esc(placeholder)}" aria-label="${editing ? 'Edit entry' : placeholder}">
+      <input id="player-input" value="${editing ? esc(entryText(editing)) : ''}" placeholder="${esc(placeholder)}" aria-label="${esc(editing ? 'Edit entry' : placeholder)}">
       <button type="submit">${editing ? 'Save' : 'Add'}</button>
       ${editing ? '<button type="button" class="ghost" data-action="cancel-edit">Cancel</button>' : ''}
     </form>
-    <p class="note">Add tags after the name: Alice #f #club1</p>
+    <p class="note">${esc(tagNote)}</p>
     <p class="error" id="add-error">${esc(addError)}</p>
   </div>
   <details class="rules-box" ${rulesOpen ? 'open' : ''}>
     <summary>Rules (optional)</summary>
-    <textarea id="rules" rows="5" spellcheck="false" aria-label="Rules" placeholder="hard: #m with #f&#10;soft 2: #club1 against #club2&#10;not repeat partner&#10;balance matches">${esc(state.rules)}</textarea>
+    <textarea id="rules" rows="5" spellcheck="false" aria-label="Rules" placeholder="${rulesPlaceholder}">${esc(state.rules)}</textarea>
     <div class="rules-msg" id="rules-msg">${rulesMsgHTML()}</div>
     <p class="note">One rule per line. Soft by default; write <code>hard:</code> to enforce. <code>soft N:</code> sets priority (higher N first).</p>
   </details>`;
