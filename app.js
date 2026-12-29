@@ -268,8 +268,7 @@ function setupHTML() {
     <div class="rules-msg" id="rules-msg">${rulesMsgHTML()}</div>
     <p class="sr-only" id="rules-live" aria-live="polite"></p>
     <p class="note">One rule per line. Soft by default; <code>hard:</code> enforces, <code>soft N:</code> sets priority (higher first). Fairness and no-repeat are built in.</p>
-  </details>
-}`;
+  </details>`;
 }
 
 const dirtyState = () => !!(state.rounds.length || state.players.length || state.rules.trim() || state.courts !== 2);
