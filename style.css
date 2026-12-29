@@ -162,7 +162,7 @@ header { display: flex; flex-wrap: wrap; align-items: center; justify-content: s
 .rules-badge.warn { color: var(--warn); }
 .rules-box textarea {
   width: 100%;
-  margin-top: 8px;
+  margin: 8px 0;
   display: block;
   field-sizing: content;
   min-height: 10em; /* 6 placeholder lines + padding/border; 9em clips the last line */
