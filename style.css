@@ -40,6 +40,17 @@ body {
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: contain;
 }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
 #app {
   max-width: 560px;
   margin: 0 auto;
@@ -80,7 +91,7 @@ input, select {
   padding: 9px 11px;
   width: 100%;
 }
-header { display: flex; align-items: center; justify-content: space-between; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .note { font-size: .8rem; color: var(--muted); margin: 0; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
@@ -145,6 +156,8 @@ header { display: flex; align-items: center; justify-content: space-between; }
 .rules-help .note { margin-top: 6px; }
 .error { font-size: .8rem; color: var(--danger); margin: 0; }
 .warn { font-size: .8rem; color: var(--warn); margin: 0; }
+.error:empty, .warn:empty { display: none; }
+.error.banner { padding: 8px 10px; border: 1px solid var(--danger); border-radius: 10px; background: var(--card); }
 .setup-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 
 .matches { display: flex; flex-direction: column; gap: 10px; }
@@ -161,6 +174,7 @@ header { display: flex; align-items: center; justify-content: space-between; }
 .team { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 3px 0; }
 .team .names { font-weight: 600; }
 .team.winner .names, .team.winner .slot { color: var(--accent); }
+.team.winner .names::after { content: ' ✓'; }
 .team.winner input.score { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .team input.score {
   width: 64px;
@@ -199,6 +213,7 @@ th:first-child, td:first-child { text-align: left; }
 th { font-size: .72rem; color: var(--muted); font-weight: 600; text-transform: uppercase; }
 th abbr { text-decoration: none; }
 td.pct { font-weight: 700; }
+.paused-tag { margin-left: 6px; font-size: .68rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
 
 footer.bar {
   position: fixed;
@@ -221,7 +236,7 @@ footer.bar button { flex: 1; padding: 14px; }
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 12px;
+  padding: 12px 34px 12px 12px;
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--card);
@@ -232,9 +247,8 @@ footer.bar button { flex: 1; padding: 14px; }
 .mode-card span { font-size: .85rem; color: var(--muted); }
 .mode-card:active { border-color: var(--accent); }
 .mode-card:has(input:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.mode-card:has(input:checked)::after { content: '✓'; position: absolute; top: 11px; right: 13px; color: var(--accent); font-weight: 700; }
 .mode-card:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-.mode-card:has(input:disabled) { opacity: .4; cursor: not-allowed; }
-.mode-card:has(input:disabled):active { border-color: var(--line); }
 
 /* tournament header */
 header .title { display: flex; flex-direction: column; }

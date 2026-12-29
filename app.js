@@ -168,6 +168,7 @@ function modeHTML() {
       <legend>Format</legend>
       <div class="mode-grid">${cards}</div>
     </fieldset>
+    ${state.players.length || state.rules.trim() ? '<p class="note">Switching format keeps your players and rules.</p>' : ''}
   </form>
   <footer class="bar"><div class="inner">
     <button class="primary" type="submit" form="modes">Continue</button>
@@ -213,6 +214,24 @@ function rulesBadge() {
   return { text: text ? ` · ${text}` : '', cls: errors.length ? 'error' : warnings.length ? 'warn' : '' };
 }
 
+let rulesLiveLast = '';
+function rulesLiveText() {
+  const { errors, warnings } = rulesInfo();
+  return [
+    errors.length ? `${errors.length} rule error${plural(errors.length)}` : '',
+    warnings.length ? `${warnings.length} rule warning${plural(warnings.length)}` : '',
+  ].filter(Boolean).join(', ');
+}
+function announceRules() {
+  const live = document.getElementById('rules-live');
+  if (!live) return;
+  const text = rulesLiveText();
+  if (!text && !rulesLiveLast) return;
+  if (text === rulesLiveLast) return;
+  rulesLiveLast = text;
+  live.textContent = text || 'No rule errors';
+}
+
 const RULE_PLACEHOLDERS = {
   rotating: 'hard: #m with #f\nsoft 2: #club1 against #club2\nnot repeat partner\nbalance teams',
   fixed: 'hard: #club1 against #club2\n#club1 not against #club1\nnot repeat opponent\nbalance matches',
@@ -225,13 +244,10 @@ function setupHTML() {
   const tagNote = fixed ? 'Add tags after the side: Alice #f or Alice & Bob #club1' : 'Add tags after the name: Alice #f #club1';
   const rulesPlaceholder = RULE_PLACEHOLDERS[fixed ? 'fixed' : 'rotating'].replace(/\n/g, '&#10;');
   const badge = rulesBadge();
-  const rulesOpenNow = rulesOpen || rulesInfo().errors.length > 0;
   const resetActions = [];
-  if (!started()) resetActions.push('<button type="button" class="ghost" data-action="change-format">Change format</button>');
   if (state.rounds.length) resetActions.push('<button type="button" class="ghost danger" data-action="clear-rounds">Clear rounds</button>');
   if (started() || state.players.length || state.rules.trim()) resetActions.push('<button type="button" class="ghost danger" data-action="new-tournament">New tournament</button>');
   return `
-  <label>Courts <input id="courts" type="number" min="1" max="10" inputmode="numeric" value="${state.courts}"></label>
   <div class="roster">
     <div class="chips">${state.players.map(chipHTML).join('') || `<span class="note">No ${unit(state)}s yet</span>`}</div>
     <form class="add-row" id="add-player" autocomplete="off">
@@ -239,14 +255,16 @@ function setupHTML() {
       <button type="submit">${editing ? 'Save' : 'Add'}</button>
       ${editing ? '<button type="button" class="ghost" data-action="cancel-edit">Cancel</button>' : ''}
     </form>
-    <p class="note">${esc(tagNote)}. Select a name to edit it. The icon pauses or resumes played ${unit(state)}s, or removes new ones.</p>
+    <p class="note">${esc(tagNote)}. Select a name to edit it. The icon pauses or resumes ${unit(state)}s that have played, or removes new ones.</p>
     <p class="error" id="add-error" role="alert">${esc(addError)}</p>
   </div>
-  <details class="rules-box" ${rulesOpenNow ? 'open' : ''}>
+  <label>Courts <input id="courts" type="number" min="1" max="10" inputmode="numeric" value="${state.courts}"></label>
+  <details class="rules-box" ${rulesOpen ? 'open' : ''}>
     <summary>Rules (optional)<span class="rules-badge ${badge.cls}" id="rules-sum">${badge.text}</span></summary>
     <textarea id="rules" rows="5" spellcheck="false" aria-label="Rules" placeholder="${rulesPlaceholder}">${esc(state.rules)}</textarea>
-    <div class="rules-msg" id="rules-msg" aria-live="polite">${rulesMsgHTML()}</div>
-    <p class="note">One rule per line. Soft by default; write <code>hard:</code> to enforce, <code>soft N:</code> for priority (higher N first).</p>
+    <div class="rules-msg" id="rules-msg">${rulesMsgHTML()}</div>
+    <p class="sr-only" id="rules-live" aria-live="polite"></p>
+    <p class="note">One rule per line. Soft by default; write <code>hard:</code> to enforce, <code>soft N:</code> for priority (higher N first).${started() ? ' Changes apply to future rounds.' : ''}</p>
     <details class="rules-help">
       <summary>Rule syntax</summary>
       <p class="note"><code>#a with #b</code> · <code>#a not with #b</code> · <code>#a against #b</code> · <code>#a not against #b</code> · <code>not repeat partner</code> · <code>not repeat opponent</code> · <code>balance teams</code> · <code>balance matches</code></p>
@@ -266,6 +284,22 @@ function setupSummary() {
 
 function editableRound(ri) {
   return ri === state.rounds.length - 1 && state.rounds[ri].matches.some(m => !hasScore(m.sa) || !hasScore(m.sb));
+}
+
+function slotId(ri, slot) {
+  const round = state.rounds[ri];
+  if (!round) return null;
+  const [a, b, c] = slot.split('-');
+  return a === 'b' ? round.bench[Number(b)] : round.matches[Number(a)]?.[b]?.[Number(c)];
+}
+
+function swapInstruction(ri) {
+  if (!editableRound(ri)) return 'Scores entered — swaps are locked.';
+  if (selected && selected.ri === ri) {
+    const id = slotId(ri, selected.slot);
+    if (id) return `Now select who to swap with ${nameOf(id)}.`;
+  }
+  return `Select two ${unit(state)}s to swap.`;
 }
 
 function slotHTML(ri, slot, id, sel, can, button) {
@@ -296,9 +330,10 @@ function matchHTML(m, mi, ri) {
 
 function roundSummary(ri) {
   const r = state.rounds[ri];
-  const hard = (r.violations || []).some(v => v.hard);
+  const hard = (r.violations || []).filter(v => v.hard).length;
+  const soft = (r.violations || []).length - hard;
   const done = r.matches.filter(isMatchDone).length;
-  return `${done}/${r.matches.length} scored${hard ? ' ⚠' : ''}`;
+  return `${done}/${r.matches.length} scored${hard ? ` · ${hard} hard` : ''}${soft ? ` · ${soft} soft` : ''}`;
 }
 function roundBodyHTML(ri) {
   const round = state.rounds[ri];
@@ -313,7 +348,7 @@ function roundBodyHTML(ri) {
     hard.length ? `<p class="error">Hard rules violated: ${fmt(hard)}</p>` : '',
     soft.length ? `<p class="warn">Soft rules violated: ${fmt(soft)}</p>` : '',
   ].join('');
-  const swapNote = last ? `<p class="note swap-note" id="swap-note-${ri}">${editable ? `Select two ${unit(state)}s to swap.` : 'Swapping locked.'}</p>` : '';
+  const swapNote = last ? `<p class="note swap-note" id="swap-note-${ri}">${esc(swapInstruction(ri))}</p>` : '';
   return `
   ${swapNote}
   <div class="matches">${round.matches.map((m, mi) => matchHTML(m, mi, ri)).join('')}</div>
@@ -326,10 +361,12 @@ const fmtPct = p => Math.round(p * 100) + '%';
 const fmtDiff = d => d > 0 ? '+' + d : String(d);
 
 function standingsTableHTML(list) {
+  const paused = new Set(state.paused);
   const rows = computeStandings(list, state.rounds)
     .map(r => {
       const scored = r.wins + r.losses + r.draws > 0;
-      return `<tr><td>${r.rank}. ${esc(r.name)}</td><td>${r.played}</td><td>${scored ? `${r.wins}-${r.losses}-${r.draws}` : '–'}</td><td>${scored ? fmtDiff(r.diff) : '–'}</td><td class="pct">${scored ? fmtPct(r.pct) : '–'}</td></tr>`;
+      const tag = paused.has(r.id) ? ' <span class="paused-tag">paused</span>' : '';
+      return `<tr><td>${r.rank}. ${esc(r.name)}${tag}</td><td>${r.played}</td><td>${scored ? `${r.wins}-${r.losses}-${r.draws}` : '–'}</td><td>${scored ? fmtDiff(r.diff) : '–'}</td><td class="pct">${scored ? fmtPct(r.pct) : '–'}</td></tr>`;
     })
     .join('');
   return `
@@ -351,7 +388,7 @@ function topSummary(list) {
     if (last && last.rank === r.rank) last.names.push(r.name);
     else groups.push({ rank: r.rank, names: [r.name] });
   }
-  return groups.length ? 'Top: ' + groups.map(g => g.names.join(' / ')).join(' · ') : '';
+  return groups.length ? 'Top: ' + groups.map(g => `${g.rank}. ${g.names.join(' / ')}`).join(' · ') : '';
 }
 function standingsSummary() {
   if (!state.rounds.some(r => r.matches.some(isMatchDone))) return '';
@@ -371,16 +408,20 @@ function accHTML(panel, title, summary, body) {
   <details class="acc" data-acc="${panel}" name="panels" ${open ? 'open' : ''}>
     <summary class="acc-head">
       <span class="acc-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icon}</svg></span>
-      <span class="acc-title">${title}</span>
+      <span class="acc-title" role="heading" aria-level="2">${title}</span>
       <span class="acc-sum" data-sum="${panel}">${summary}</span>
     </summary>
     <div class="acc-body">${body}</div>
   </details>`;
 }
 
+function footerErrorText() {
+  return errorMsg.startsWith('No round satisfies hard rules') ? 'No round satisfies hard rules' : errorMsg;
+}
+
 function tournamentHTML() {
   const footer = footerState(state);
-  const hint = errorMsg || footer.hint;
+  const hint = errorMsg ? footerErrorText() : footer.hint;
   const panels = [accHTML('setup', 'Setup', esc(setupSummary()), setupHTML())];
   if (started()) {
     panels.push(accHTML('standings', 'Standings', esc(standingsSummary()), standingsBodyHTML()));
@@ -391,7 +432,9 @@ function tournamentHTML() {
   return `
   <header>
     <div class="title"><h1>RallyUp</h1><span class="sub">${esc(modeLabel(state))}</span></div>
+    ${started() ? '' : '<button type="button" class="ghost" data-action="change-format">Change format</button>'}
   </header>
+  <p class="error banner" id="next-error" role="alert">${esc(errorMsg)}</p>
   <div class="accordions">${panels.join('')}</div>
   <footer class="bar"><div class="inner">
     <p class="hint${errorMsg ? ' error' : ''}" id="next-hint" role="status" aria-live="polite">${hint ? esc(hint) : ''}</p>
@@ -399,9 +442,26 @@ function tournamentHTML() {
   </div></footer>`;
 }
 
+function fitFooter() {
+  const bar = document.querySelector('footer.bar');
+  const app = document.getElementById('app');
+  if (bar && app) app.style.paddingBottom = `${bar.offsetHeight + 14}px`;
+}
+
 function render() {
   nameMap = new Map(state.players.map(p => [p.id, p.name]));
   document.getElementById('app').innerHTML = !state.entered ? modeHTML() : tournamentHTML();
+  fitFooter();
+}
+
+function focusPanel(panel) {
+  document.querySelector(`.acc[data-acc="${panel}"] > summary`)?.focus();
+}
+function focusMode() {
+  document.querySelector('.mode-card input:checked')?.focus();
+}
+function focusSlot(ri, slot) {
+  document.querySelector(`.slot[data-round="${ri}"][data-slot="${slot}"]`)?.focus();
 }
 
 // --- actions ---
@@ -423,6 +483,7 @@ function nextRound() {
   openPanel = 'round:' + (state.rounds.length - 1);
   save();
   render();
+  focusPanel(openPanel);
 }
 
 function focusEntry() {
@@ -446,9 +507,12 @@ function refreshFooter() {
   btn.textContent = f.label;
   const hint = document.getElementById('next-hint');
   if (hint) {
-    hint.textContent = errorMsg || f.hint || '';
+    hint.textContent = errorMsg ? footerErrorText() : (f.hint || '');
     hint.classList.toggle('error', !!errorMsg);
   }
+  const banner = document.getElementById('next-error');
+  if (banner) banner.textContent = errorMsg;
+  fitFooter();
 }
 
 // Update swap affordances in place (no re-render, so score inputs keep focus and layout holds).
@@ -476,7 +540,7 @@ function refreshSlots(ri) {
     btn.setAttribute('aria-label', c ? `${on ? 'Deselect' : 'Select'} ${name}` : name);
   }
   const note = document.getElementById(`swap-note-${ri}`);
-  if (note) note.textContent = editable ? `Select two ${unit(state)}s to swap.` : 'Swapping locked.';
+  if (note) note.textContent = swapInstruction(ri);
 }
 
 function refreshWinners(ri) {
@@ -507,7 +571,6 @@ function refreshDerived(ri) {
   if (ri !== undefined) {
     const rSum = document.querySelector(`[data-sum="round:${ri}"]`);
     if (rSum) rSum.textContent = roundSummary(ri);
-    refreshWinners(ri);
   }
   refreshFooter();
 }
@@ -532,6 +595,7 @@ doc?.addEventListener('click', e => {
       selected = selected && selected.ri === ri && selected.slot === key ? null : { ri, slot: key };
       render();
     }
+    focusSlot(ri, key);
   } else if (action === 'delete-round') {
     const ri = Number(t.dataset.round);
     const round = state.rounds[ri];
@@ -545,6 +609,7 @@ doc?.addEventListener('click', e => {
     errorMsg = '';
     openPanel = started() ? 'round:' + Math.min(ri, state.rounds.length - 1) : 'setup';
     save(); render();
+    focusPanel(openPanel);
   } else if (action === 'clear-rounds') {
     if (confirm('Clear rounds? Players and rules stay; rounds, scores and pauses are cleared.')) {
       state.rounds = [];
@@ -554,6 +619,7 @@ doc?.addEventListener('click', e => {
       editingId = null;
       errorMsg = '';
       save(); render();
+      focusPanel('setup');
     }
   } else if (action === 'new-tournament') {
     const dirty = state.rounds.length || state.players.length || state.rules.trim();
@@ -562,20 +628,25 @@ doc?.addEventListener('click', e => {
       selected = null;
       openPanel = 'setup';
       rulesOpen = false;
+      rulesLiveLast = '';
       editingId = null;
       addError = '';
       errorMsg = '';
       save(); render();
+      focusMode();
     }
   } else if (action === 'remove-player') {
     const id = t.dataset.id;
-    if (!state.players.some(x => x.id === id)) return;
+    const p = state.players.find(x => x.id === id);
+    if (!p) return;
+    if (!confirm(`Remove ${p.name}?`)) return;
     state.players = state.players.filter(x => x.id !== id);
     state.paused = state.paused.filter(x => x !== id);
     if (editingId === id) editingId = null;
     addError = '';
     errorMsg = '';
     save(); render();
+    focusPanel('setup');
   } else if (action === 'toggle-pause') {
     const id = t.dataset.id;
     state.paused = state.paused.includes(id) ? state.paused.filter(x => x !== id) : [...state.paused, id];
@@ -591,6 +662,7 @@ doc?.addEventListener('click', e => {
     addError = '';
     errorMsg = '';
     save(); render();
+    focusMode();
   } else if (action === 'edit-player') {
     editingId = t.dataset.id;
     addError = '';
@@ -613,6 +685,7 @@ doc?.addEventListener('submit', e => {
     state.entered = true;
     openPanel = 'setup';
     save(); render();
+    focusPanel('setup');
   } else if (form.id === 'add-player') {
     const parsed = parseEntryLine(form.querySelector('#player-input').value);
     if (parsed.error) { setAddError(parsed.error); return; }
@@ -639,7 +712,6 @@ doc?.addEventListener('toggle', e => {
   const d = e.target;
   if (!d.isConnected || !d.matches) return;
   if (d.matches('.rules-box')) {
-    if (!d.open && rulesInfo().errors.length) { d.open = true; return; }
     rulesOpen = d.open;
     return;
   }
@@ -664,7 +736,14 @@ doc?.addEventListener('change', e => {
   } else if (t.matches?.('input.score')) {
     const m = state.rounds[Number(t.dataset.r)]?.matches[Number(t.dataset.m)];
     if (m) t.value = m['s' + t.dataset.side] ?? '';
+  } else if (t.id === 'rules') {
+    announceRules();
   }
+});
+
+doc?.addEventListener('focusout', e => {
+  const t = e.target;
+  if (t.matches?.('input.score')) refreshWinners(Number(t.dataset.r));
 });
 
 doc?.addEventListener('input', e => {
@@ -685,8 +764,6 @@ doc?.addEventListener('input', e => {
     const badge = rulesBadge();
     const sum = document.getElementById('rules-sum');
     if (sum) { sum.textContent = badge.text; sum.className = 'rules-badge ' + badge.cls; }
-    const box = document.querySelector('.rules-box');
-    if (box && !box.open && rulesInfo().errors.length) box.open = true;
     errorMsg = '';
     refreshDerived();
     return;
@@ -697,9 +774,14 @@ doc?.addEventListener('input', e => {
   m['s' + t.dataset.side] = t.value === '' ? null : Math.max(0, Math.round(Number(t.value) || 0));
   errorMsg = '';
   save();
+  document.querySelector(`.match[data-round="${ri}"][data-match="${t.dataset.m}"]`)
+    ?.querySelectorAll('.team.winner').forEach(el => el.classList.remove('winner'));
   refreshSlots(ri);
   refreshDerived(ri);
 });
 
 if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
-if (doc) render();
+if (doc) {
+  render();
+  window.addEventListener('resize', fitFooter);
+}
