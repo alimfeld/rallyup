@@ -243,6 +243,7 @@ function sampleCandidate(items, k, mode, counts, rng) {
 // constrained fields become common.
 const EXACT_LIMIT = 20000;
 const SAMPLE_TRIALS = 4000;
+const MIN_TRIALS = 256;
 const SAMPLE_MS = 1200;
 
 function tupleLess(a, b) {
@@ -451,7 +452,8 @@ export function generateRound(state, rng = Math.random) {
       for (const matches of gen) consider(matches);
     } else {
       for (let trial = 0; trial < SAMPLE_TRIALS; trial++) {
-        if ((trial & 63) === 0 && Date.now() > solveDeadline) break;
+        // A floor per court count stops an impossible large round from spending the whole budget.
+        if (trial >= MIN_TRIALS && (trial & 63) === 0 && Date.now() > solveDeadline) break;
         consider(sampleCandidate(activeIds, k, mode, counts, rng));
       }
     }

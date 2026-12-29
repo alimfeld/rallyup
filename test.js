@@ -317,6 +317,28 @@ test('large fields fall back to bounded randomized search and still satisfy hard
   }
 });
 
+test('expired search budget still tries smaller court counts', () => {
+  const ps = [
+    { id: 'f0', name: 'f0', tags: ['f'] }, { id: 'f1', name: 'f1', tags: ['f'] },
+    ...Array.from({ length: 22 }, (_, i) => ({ id: 'm' + i, name: 'm' + i, tags: ['m'] })),
+  ];
+  const state = { mode: 'rotating', courts: 2, players: ps, paused: [], rules: 'hard: #m with #f', rounds: [] };
+  const realNow = Date.now;
+  let t = realNow();
+  Date.now = () => (t += 2000);
+  let round;
+  try {
+    round = generateRound(state, () => 0.5);
+  } finally {
+    Date.now = realNow;
+  }
+  assert.ok(round);
+  assert.equal(round.matches.length, 1);
+  for (const m of round.matches) for (const team of [m.a, m.b]) {
+    assert.equal(team.map(id => ps.find(p => p.id === id).tags[0]).sort().join(''), 'fm');
+  }
+});
+
 test('swap targets: only other unscored teams or the bench', () => {
   const round = {
     matches: [
