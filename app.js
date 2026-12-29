@@ -385,11 +385,10 @@ function roundBodyHTML(ri) {
   const swapText = last ? swapInstruction(ri) : '';
   const swapNote = last ? `<p class="note swap-note" id="swap-note-${ri}"${swapText ? '' : ' hidden'}>${esc(swapText)}</p>` : '';
   return `
-  ${swapNote}
   <div class="matches">${round.matches.map((m, mi) => matchHTML(m, mi, ri)).join('')}</div>
   ${violations}
   ${bench.length ? `<div class="bench"><span>Bench:</span>${bench.join('')}</div>` : ''}
-  <div class="round-actions"><button class="ghost danger" data-action="delete-round" data-round="${ri}">Delete round</button></div>`;
+  <div class="round-actions">${swapNote}<button class="ghost danger" data-action="delete-round" data-round="${ri}">Delete round</button></div>`;
 }
 
 const fmtPct = p => Math.round(p * 1000) / 10 + '%';
