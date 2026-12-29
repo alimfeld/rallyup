@@ -4,7 +4,7 @@ import {
   generateRound, computeStandings, canGenerate, isMatchDone, hasScore,
   parseRules, validateRules, needsScores, swapLastRound,
 } from './algo.js';
-import { parseState, footerState, modeLabel, parseEntryLine, parseEntryLines, playersText, swapSlotEnabled, scoreFromInput, clampCourts } from './app.js';
+import { parseState, footerState, modeLabel, parseEntryLine, parseEntryLines, playersText, swapSlotEnabled, scoreFromInput, clampCourts, parseSlot } from './app.js';
 
 const ids = n => Array.from({ length: n }, (_, i) => 'p' + (i + 1));
 const players = (n, tags = []) => ids(n).map((id, i) => ({ id, name: id, tags: tags[i] || [] }));
@@ -474,6 +474,11 @@ test('expired search budget still tries smaller court counts', () => {
   for (const m of round.matches) for (const team of [m.a, m.b]) {
     assert.equal(team.map(id => ps.find(p => p.id === id).tags[0]).sort().join(''), 'fm');
   }
+});
+
+test('slot keys parse consistently', () => {
+  assert.deepEqual(parseSlot('0-a-1'), { mi: 0, side: 'a', idx: 1 });
+  assert.deepEqual(parseSlot('b-2'), { bench: 2 });
 });
 
 test('swap targets: only other unscored teams or the bench', () => {

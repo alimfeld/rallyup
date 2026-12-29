@@ -339,7 +339,15 @@ function editableRound(ri) {
   return ri === state.rounds.length - 1 && state.rounds[ri].matches.some(m => !hasScore(m.sa) || !hasScore(m.sb));
 }
 
-const slotGroup = k => k.slice(0, k.lastIndexOf('-'));
+// Slot keys are "match-side-index" for players and "b-index" for the bench.
+export const parseSlot = k => {
+  const [a, b, c] = k.split('-');
+  return a === 'b' ? { bench: Number(b) } : { mi: Number(a), side: b, idx: Number(c) };
+};
+const slotGroup = k => {
+  const s = parseSlot(k);
+  return s.bench !== undefined ? 'b' : `${s.mi}-${s.side}`;
+};
 
 function swapGroups(round) {
   const groups = [];
@@ -368,8 +376,8 @@ function canSwapSlot(ri, key) {
 function slotId(ri, slot) {
   const round = state.rounds[ri];
   if (!round) return null;
-  const [a, b, c] = slot.split('-');
-  return a === 'b' ? round.bench[Number(b)] : round.matches[Number(a)]?.[b]?.[Number(c)];
+  const s = parseSlot(slot);
+  return s.bench !== undefined ? round.bench[s.bench] : round.matches[s.mi]?.[s.side]?.[s.idx];
 }
 
 function swapInstruction(ri) {
@@ -698,10 +706,6 @@ doc?.addEventListener('click', e => {
   else if (action === 'swap') {
     const ri = Number(t.dataset.round);
     const key = t.dataset.slot;
-    const parseSlot = k => {
-      const [a, b, c] = k.split('-');
-      return a === 'b' ? { bench: Number(b) } : { mi: Number(a), side: b, idx: Number(c) };
-    };
     if (selected && selected.ri === ri && selected.slot !== key) {
       swapLastRound(state, parseSlot(selected.slot), parseSlot(key));
       selected = null;
