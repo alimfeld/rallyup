@@ -155,7 +155,6 @@ let openPanel = initialRulesError ? 'setup' : started() ? 'round:' + (state.roun
 let rulesOpen = initialRulesError || !!state.rules.trim();
 let editingId = null;
 let selected = null; // { ri, slot } for a pending manual swap
-let swapMsg = '';
 let addError = '';
 let errorMsg = '';
 
@@ -290,6 +289,32 @@ function editableRound(ri) {
   return ri === state.rounds.length - 1 && state.rounds[ri].matches.some(m => !hasScore(m.sa) || !hasScore(m.sb));
 }
 
+const slotGroup = k => k.slice(0, k.lastIndexOf('-'));
+
+function swapGroups(round) {
+  const groups = [];
+  round.matches.forEach((m, mi) => {
+    for (const side of ['a', 'b']) {
+      if (!hasScore(m['s' + side])) groups.push(`${mi}-${side}`);
+    }
+  });
+  if (round.bench.length) groups.push('b');
+  return groups;
+}
+
+// A slot can be swapped only with a different unscored team or the bench.
+export function swapSlotEnabled(round, selectedSlot, key) {
+  const groups = swapGroups(round);
+  const g = slotGroup(key);
+  if (groups.length < 2 || !groups.includes(g)) return false;
+  return !selectedSlot || key === selectedSlot || g !== slotGroup(selectedSlot);
+}
+
+function canSwapSlot(ri, key) {
+  if (!editableRound(ri)) return false;
+  return swapSlotEnabled(state.rounds[ri], selected && selected.ri === ri ? selected.slot : null, key);
+}
+
 function slotId(ri, slot) {
   const round = state.rounds[ri];
   if (!round) return null;
@@ -298,8 +323,7 @@ function slotId(ri, slot) {
 }
 
 function swapInstruction(ri) {
-  if (!editableRound(ri)) return '';
-  if (swapMsg) return swapMsg;
+  if (!editableRound(ri) || swapGroups(state.rounds[ri]).length < 2) return '';
   if (selected && selected.ri === ri) {
     const id = slotId(ri, selected.slot);
     if (id) return `Now select who to swap with ${nameOf(id)}.`;
@@ -322,9 +346,11 @@ function matchHTML(m, mi, ri) {
   const both = hasScore(m.sa) && hasScore(m.sb);
   const win = side => both && (side === 'a' ? m.sa > m.sb : m.sb > m.sa);
   const team = (ids, side) => {
-    const editable = editableRound(ri) && !hasScore(m['s' + side]);
     const names = esc(ids.map(nameOf).join(' & '));
-    const shown = ids.map((id, idx) => slotHTML(ri, `${mi}-${side}-${idx}`, id, sel, editable, last)).join(' &amp; ');
+    const shown = ids.map((id, idx) => {
+      const slot = `${mi}-${side}-${idx}`;
+      return slotHTML(ri, slot, id, sel, canSwapSlot(ri, slot), last);
+    }).join(' &amp; ');
     return `
     <div class="team${win(side) ? ' winner' : ''}" data-side="${side}">
       <span class="names">${shown}<span class="win-mark" aria-hidden="true"> ✓</span><span class="winner-sr sr-only">${win(side) ? ' winner' : ''}</span></span>
@@ -343,10 +369,12 @@ function roundSummary(ri) {
 }
 function roundBodyHTML(ri) {
   const round = state.rounds[ri];
-  const editable = editableRound(ri);
   const last = ri === state.rounds.length - 1;
   const sel = selected && selected.ri === ri ? selected.slot : null;
-  const bench = round.bench.map((id, idx) => slotHTML(ri, `b-${idx}`, id, sel, editable, last));
+  const bench = round.bench.map((id, idx) => {
+    const slot = `b-${idx}`;
+    return slotHTML(ri, slot, id, sel, canSwapSlot(ri, slot), last);
+  });
   const hard = (round.violations || []).filter(v => v.hard);
   const soft = (round.violations || []).filter(v => !v.hard);
   const fmt = list => list.map(v => `${esc(v.rule)} (${v.count} violation${plural(v.count)})`).join(', ');
@@ -481,7 +509,6 @@ function nextRound() {
   }
   state.rounds.push(round);
   selected = null;
-  swapMsg = '';
   openPanel = 'round:' + (state.rounds.length - 1);
   save();
   render();
@@ -519,19 +546,11 @@ function refreshFooter() {
 function refreshSlots(ri) {
   const round = state.rounds[ri];
   if (!round) return;
-  swapMsg = '';
-  const editable = editableRound(ri);
-  const can = s => {
-    if (!editable) return false;
-    if (s.startsWith('b-')) return true;
-    const [mi, side] = s.split('-');
-    return !hasScore(round.matches[Number(mi)]['s' + side]);
-  };
-  if (selected && selected.ri === ri && !can(selected.slot)) selected = null;
+  if (selected && selected.ri === ri && !canSwapSlot(ri, selected.slot)) selected = null;
   const sel = selected && selected.ri === ri ? selected.slot : null;
   for (const btn of document.querySelectorAll(`.slot[data-round="${ri}"]`)) {
     const s = btn.dataset.slot;
-    const c = can(s);
+    const c = canSwapSlot(ri, s);
     const on = c && sel === s;
     const name = btn.textContent;
     btn.disabled = !c;
@@ -595,21 +614,13 @@ doc?.addEventListener('click', e => {
       return a === 'b' ? { bench: Number(b) } : { mi: Number(a), side: b, idx: Number(c) };
     };
     if (selected && selected.ri === ri && selected.slot !== key) {
-      if (swapLastRound(state, parseSlot(selected.slot), parseSlot(key))) {
-        selected = null;
-        swapMsg = '';
-        save(); render();
-        focusSlot(ri, key);
-        return;
-      }
-      swapMsg = 'Pick one from a team and one from another team or the bench.';
+      swapLastRound(state, parseSlot(selected.slot), parseSlot(key));
+      selected = null;
+      save(); render();
+    } else {
+      selected = selected && selected.ri === ri && selected.slot === key ? null : { ri, slot: key };
       render();
-      focusSlot(ri, selected.slot);
-      return;
     }
-    swapMsg = '';
-    selected = selected && selected.ri === ri && selected.slot === key ? null : { ri, slot: key };
-    render();
     focusSlot(ri, key);
   } else if (action === 'delete-round') {
     const ri = Number(t.dataset.round);
@@ -621,7 +632,6 @@ doc?.addEventListener('click', e => {
     state.rounds.splice(ri, 1);
     state.paused = state.paused.filter(participated);
     selected = null;
-    swapMsg = '';
     errorMsg = '';
     openPanel = started() ? 'round:' + Math.min(ri, state.rounds.length - 1) : 'setup';
     save(); render();
@@ -631,7 +641,6 @@ doc?.addEventListener('click', e => {
       state.rounds = [];
       state.paused = [];
       selected = null;
-      swapMsg = '';
       openPanel = 'setup';
       editingId = null;
       errorMsg = '';
@@ -643,7 +652,6 @@ doc?.addEventListener('click', e => {
     if (!dirty || confirm('Start a new tournament? Players, rules and scores will be deleted.')) {
       state = emptyState();
       selected = null;
-      swapMsg = '';
       openPanel = 'setup';
       rulesOpen = false;
       rulesLiveLast = '';

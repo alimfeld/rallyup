@@ -4,7 +4,7 @@ import {
   generateRound, computeStandings, canGenerate, isMatchDone,
   parseRules, validateRules, needsScores, swapLastRound,
 } from './algo.js';
-import { parseState, footerState, modeLabel, parseEntryLine } from './app.js';
+import { parseState, footerState, modeLabel, parseEntryLine, swapSlotEnabled } from './app.js';
 
 const ids = n => Array.from({ length: n }, (_, i) => 'p' + (i + 1));
 const players = (n, tags = []) => ids(n).map((id, i) => ({ id, name: id, tags: tags[i] || [] }));
@@ -329,6 +329,31 @@ test('large fields fall back to bounded randomized search and still satisfy hard
     const tags = team.map(id => ps.find(p => p.id === id).tags[0]).sort().join('');
     assert.equal(tags, 'fm');
   }
+});
+
+test('swap targets: only other unscored teams or the bench', () => {
+  const round = {
+    matches: [
+      { a: ['p1', 'p2'], b: ['p3', 'p4'] },
+      { a: ['p5', 'p6'], b: ['p7', 'p8'], sa: 11, sb: 5 },
+    ],
+    bench: ['p9', 'p10'],
+  };
+  assert.equal(swapSlotEnabled(round, null, '1-a-0'), false);
+  assert.equal(swapSlotEnabled(round, null, '0-a-0'), true);
+  assert.equal(swapSlotEnabled(round, null, 'b-1'), true);
+  assert.equal(swapSlotEnabled(round, '0-a-0', '0-a-0'), true);
+  assert.equal(swapSlotEnabled(round, '0-a-0', '0-a-1'), false);
+  assert.equal(swapSlotEnabled(round, '0-a-0', '0-b-0'), true);
+  assert.equal(swapSlotEnabled(round, '0-a-0', 'b-0'), true);
+  assert.equal(swapSlotEnabled(round, 'b-0', 'b-1'), false);
+  assert.equal(swapSlotEnabled(round, 'b-0', '0-a-0'), true);
+  const solo = { matches: [{ a: ['p1'], b: ['p2'], sa: 3, sb: 1 }, { a: ['p3'], b: ['p4'], sb: 5 }], bench: [] };
+  assert.equal(swapSlotEnabled(solo, null, '1-a-0'), false);
+  const soloBench = { ...solo, bench: ['p5'] };
+  assert.equal(swapSlotEnabled(soloBench, null, '1-a-0'), true);
+  assert.equal(swapSlotEnabled(soloBench, null, 'b-0'), true);
+  assert.equal(swapSlotEnabled(soloBench, '1-a-0', 'b-0'), true);
 });
 
 test('manual swap: last round only, unscored slots, same-team ignored, recomputes violations', () => {
