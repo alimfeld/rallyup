@@ -481,7 +481,7 @@ export function generateRound(state, rng = Math.random) {
 export function recheckRound(state, rng = Math.random) {
   const rounds = state.rounds || [];
   const round = rounds[rounds.length - 1];
-  if (!round) return null;
+  if (!round || typeof round.rules !== 'string') return null;
   const ctx = buildContext(state, rounds.slice(0, -1), rng, round.rules);
   if (!ctx) return null;
   const res = ctx.evaluate(round.matches, true);

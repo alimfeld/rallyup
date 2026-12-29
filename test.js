@@ -409,6 +409,27 @@ test('manual swap: hard violations are flagged, snapshot rules are used', () => 
   assert.deepEqual(round.violations, []);
 });
 
+test('manual swap: round without rules snapshot keeps previous violations', () => {
+  const state = {
+    mode: 'rotating', courts: 1, paused: [], rules: '',
+    players: [
+      { id: 'a1', name: 'a1', tags: [] }, { id: 'a2', name: 'a2', tags: [] },
+      { id: 'b1', name: 'b1', tags: [] }, { id: 'b2', name: 'b2', tags: [] },
+    ],
+    rounds: [{
+      matches: [{ a: ['a1', 'a2'], b: ['b1', 'b2'] }],
+      bench: [],
+      violations: [{ rule: 'old rule', count: 1 }],
+      charges: { a1: 1 },
+    }],
+  };
+  const round = state.rounds[0];
+  assert.equal(swapLastRound(state, { mi: 0, side: 'a', idx: 1 }, { mi: 0, side: 'b', idx: 0 }), true);
+  assert.deepEqual(round.matches[0], { a: ['a1', 'b1'], b: ['a2', 'b2'] });
+  assert.deepEqual(round.violations, [{ rule: 'old rule', count: 1 }]);
+  assert.deepEqual(round.charges, { a1: 1 });
+});
+
 test('parseState keeps hard violation flags and rules snapshot', () => {
   const s = parseState(JSON.stringify({
     mode: 'rotating',
