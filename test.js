@@ -4,7 +4,7 @@ import {
   generateRound, computeStandings, canGenerate, isMatchDone,
   parseRules, validateRules, needsScores, swapLastRound,
 } from './algo.js';
-import { parseState, footerState, modeLabel, parseEntryLine, swapSlotEnabled } from './app.js';
+import { parseState, footerState, modeLabel, parseEntryLine, swapSlotEnabled, scoreFromInput } from './app.js';
 
 const ids = n => Array.from({ length: n }, (_, i) => 'p' + (i + 1));
 const players = (n, tags = []) => ids(n).map((id, i) => ({ id, name: id, tags: tags[i] || [] }));
@@ -254,6 +254,10 @@ test('standings, match done, canGenerate, modeLabel', () => {
     [3, 0, 1, 1, -6, 0.25],
     [3, 0, 1, 1, -6, 0.25],
   ]);
+  assert.equal(scoreFromInput(''), null);
+  assert.equal(scoreFromInput('-1'), 0);
+  assert.equal(scoreFromInput('1.5'), 2);
+  assert.equal(scoreFromInput('12'), 12);
   assert.equal(modeLabel({ mode: 'fixed' }), 'Fixed sides');
   assert.equal(modeLabel({ mode: 'rotating' }), 'Rotating partners');
 });
@@ -284,6 +288,7 @@ test('parseState validates the new schema only', () => {
   assert.deepEqual(s.players.map(p => p.id), ['p1', 'p2', 'p4']);
   assert.deepEqual(s.players[0], { id: 'p1', name: 'Alice', tags: ['m', 'club1'] });
   assert.deepEqual(s.paused, []);
+  assert.deepEqual(parseState(JSON.stringify({ players: [{ id: 'p1', name: 'Alice' }], paused: ['p1'] })).paused, ['p1']);
   assert.equal(s.rounds.length, 1);
   assert.deepEqual(s.rounds[0].charges, { p1: 2 });
   assert.deepEqual(s.rounds[0].violations, [{ rule: '#m with #f', count: 1 }]);

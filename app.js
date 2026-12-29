@@ -94,7 +94,6 @@ export function parseState(raw) {
       if (typeof r.rules === 'string') out.rules = r.rules;
       return out;
     }) : [];
-    s.paused = s.paused.filter(id => s.rounds.some(r => r.bench.includes(id) || r.matches.some(m => m.a.includes(id) || m.b.includes(id))));
     s.entered = !!saved.entered || s.rounds.length > 0;
     return s;
   } catch {
@@ -112,6 +111,7 @@ const nameOf = id => nameMap.get(id) ?? '?';
 const started = () => state.rounds.length > 0;
 const unit = s => (s.mode === 'fixed' ? 'side' : 'player');
 const plural = n => (n === 1 ? '' : 's');
+export const scoreFromInput = v => (v === '' ? null : Math.max(0, Math.round(Number(v) || 0)));
 
 function rulesInfo(s = state) {
   const parsed = parseRules(s.rules || '');
@@ -273,11 +273,13 @@ function setupHTML() {
 }`;
 }
 
+const dirtyState = () => !!(state.rounds.length || state.players.length || state.rules.trim() || state.courts !== 2 || state.mode !== 'rotating');
+
 function headerActionsHTML() {
   const actions = [];
   if (!started()) actions.push('<button type="button" class="ghost" data-action="change-format">Change format</button>');
   if (state.rounds.length) actions.push('<button type="button" class="ghost danger" data-action="clear-rounds" aria-label="Clear rounds" title="Clear rounds (players and rules stay)">Clear</button>');
-  if (started() || state.players.length || state.rules.trim()) actions.push('<button type="button" class="ghost danger" data-action="new-tournament" aria-label="New tournament" title="New tournament (deletes everything)">New</button>');
+  if (dirtyState()) actions.push('<button type="button" class="ghost danger" data-action="new-tournament" aria-label="New tournament" title="New tournament (deletes everything)">New</button>');
   return actions.length ? `<div class="header-actions">${actions.join('')}</div>` : '';
 }
 
@@ -633,7 +635,6 @@ doc?.addEventListener('click', e => {
     const later = ri < state.rounds.length - 1;
     if (!confirm(`Delete round ${ri + 1}${scored ? ' and its scores' : ''}?${later ? ' Later rounds and standings will be affected.' : ''}`)) return;
     state.rounds.splice(ri, 1);
-    state.paused = state.paused.filter(participated);
     selected = null;
     errorMsg = '';
     openPanel = started() ? 'round:' + Math.min(ri, state.rounds.length - 1) : 'setup';
@@ -651,8 +652,7 @@ doc?.addEventListener('click', e => {
       focusPanel('setup');
     }
   } else if (action === 'new-tournament') {
-    const dirty = state.rounds.length || state.players.length || state.rules.trim();
-    if (!dirty || confirm('Start a new tournament? Players, rules and scores will be deleted.')) {
+    if (!dirtyState() || confirm('Start a new tournament? Players, rules, courts and scores will be deleted.')) {
       state = emptyState();
       selected = null;
       openPanel = 'setup';
@@ -796,7 +796,9 @@ doc?.addEventListener('input', e => {
   if (!t.matches || !t.matches('input.score')) return;
   const ri = Number(t.dataset.r);
   const m = state.rounds[ri].matches[Number(t.dataset.m)];
-  m['s' + t.dataset.side] = t.value === '' ? null : Math.max(0, Math.round(Number(t.value) || 0));
+  const score = scoreFromInput(t.value);
+  if (score !== null && t.value !== String(score)) t.value = String(score);
+  m['s' + t.dataset.side] = score;
   errorMsg = '';
   save();
   refreshWinners(ri);
