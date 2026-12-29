@@ -83,6 +83,12 @@ test('zero-config rotating doubles: fair bench, no repeated partners', () => {
   assert.equal(new Set(partners).size, partners.length, 'no repeated partners: ' + partners);
 });
 
+test('implicit default rules never show as violations', () => {
+  const state = { mode: 'rotating', courts: 1, players: players(4), paused: [], rules: '', rounds: [] };
+  for (let i = 0; i < 4; i++) state.rounds.push(generateRound(state, seeded(i + 1)));
+  for (const r of state.rounds) assert.deepEqual(r.violations, []);
+});
+
 test('zero-config fixed sides: one entrant per side, bench fairness, avoids repeat opponents', () => {
   const state = { mode: 'fixed', courts: 2, players: players(6), paused: [], rules: '', rounds: [] };
   for (let i = 0; i < 3; i++) state.rounds.push(generateRound(state, seeded(i + 2)));

@@ -366,7 +366,7 @@ function makeEvaluator(ctx) {
       } else {
         buckets.set(r.priority, buckets.get(r.priority) + count);
       }
-      if (outcomes) outcomes.push({ rule: r.label, count });
+      if (outcomes && !r.default) outcomes.push({ rule: r.label, count });
     }
 
     for (const p of priorities) cost.push(buckets.get(p));
