@@ -286,7 +286,7 @@ function setupHTML() {
   const placeholder = fixed ? 'e.g. Alice & Bob #club1' : 'e.g. Alice #f';
   const rulesPlaceholder = RULE_PLACEHOLDERS[fixed ? 'fixed' : 'rotating'].replace(/\n/g, '&#10;');
   const badge = rulesBadge();
-  const shareText = rosterStatus || shareLabel();
+  const shareLabelText = shareText();
   return `
   ${started() ? '<p class="note">Changes apply to future rounds.</p>' : ''}
   <div class="setup-section">
@@ -296,7 +296,7 @@ function setupHTML() {
   <div class="setup-section">
     <div class="section-head">
       <h3 class="section-title">${fixed ? 'Sides' : 'Players'} <span class="section-count">(${state.players.length})</span></h3>
-      ${state.players.length ? `<button type="button" class="ghost share-btn" data-action="export-players" aria-label="${esc(shareText)} players">${SHARE_ICON}<span class="share-label">${esc(shareText)}</span></button>` : ''}
+      ${state.players.length ? `<button type="button" class="ghost share-btn" data-action="export-players" aria-label="${esc(shareLabelText)} players">${SHARE_ICON}<span class="share-label">${esc(shareLabelText)}</span></button>` : ''}
       <span class="sr-only" id="roster-status" role="status" aria-live="polite"></span>
     </div>
     ${state.players.length ? `<div class="chips">${state.players.map(chipHTML).join('')}</div>` : ''}
@@ -389,19 +389,24 @@ function swapInstruction(ri) {
   return `Select two ${unit(state)}s to swap.`;
 }
 
+const slotActionLabel = (can, on, name) => (can ? `${on ? 'Deselect' : 'Select'} ${name}` : name);
+
 function slotHTML(ri, slot, id, sel, can, button) {
   const name = esc(nameOf(id));
   if (!button) return `<span class="slot">${name}</span>`;
   const on = can && sel === slot;
-  const label = can ? `${on ? 'Deselect' : 'Select'} ${name}` : name;
-  return `<button class="slot${can ? ' editable' : ''}${on ? ' selected' : ''}" type="button" data-action="swap" data-round="${ri}" data-slot="${slot}"${can ? '' : ' disabled'} aria-pressed="${on}" aria-label="${label}">${name}</button>`;
+  return `<button class="slot${can ? ' editable' : ''}${on ? ' selected' : ''}" type="button" data-action="swap" data-round="${ri}" data-slot="${slot}"${can ? '' : ' disabled'} aria-pressed="${on}" aria-label="${slotActionLabel(can, on, name)}">${name}</button>`;
 }
+
+const sideWins = (m, side) => {
+  if (!hasScore(m.sa) || !hasScore(m.sb)) return false;
+  const sa = Number(m.sa), sb = Number(m.sb);
+  return side === 'a' ? sa > sb : sb > sa;
+};
 
 function matchHTML(m, mi, ri) {
   const sel = selected && selected.ri === ri ? selected.slot : null;
   const last = ri === state.rounds.length - 1;
-  const both = hasScore(m.sa) && hasScore(m.sb);
-  const win = side => both && (side === 'a' ? m.sa > m.sb : m.sb > m.sa);
   const team = (ids, side) => {
     const names = esc(ids.map(nameOf).join(' & '));
     const shown = ids.map((id, idx) => {
@@ -409,8 +414,8 @@ function matchHTML(m, mi, ri) {
       return slotHTML(ri, slot, id, sel, canSwapSlot(ri, slot), last);
     }).join(' &amp; ');
     return `
-    <div class="team${win(side) ? ' winner' : ''}" data-side="${side}">
-      <span class="names">${shown}<span class="win-mark" aria-hidden="true"> ✓</span><span class="winner-sr sr-only">${win(side) ? ' winner' : ''}</span></span>
+    <div class="team${sideWins(m, side) ? ' winner' : ''}" data-side="${side}">
+      <span class="names">${shown}<span class="win-mark" aria-hidden="true"> ✓</span><span class="winner-sr sr-only">${sideWins(m, side) ? ' winner' : ''}</span></span>
       <input class="score" type="number" inputmode="numeric" min="0" step="1" data-r="${ri}" data-m="${mi}" data-side="${side}" value="${m['s' + side] ?? ''}" aria-label="Court ${mi + 1}, side ${side === 'a' ? 1 : 2}, score for ${names}">
     </div>`;
   };
@@ -585,14 +590,15 @@ function setAddError(msg) {
   if (el) el.textContent = msg;
 }
 
-const shareLabel = () => (navigator.share ? 'Share' : 'Export');
+const shareText = () => rosterStatus || (navigator.share ? 'Share' : 'Export');
 
 function setRosterStatus(msg) {
   rosterStatus = msg;
   const btn = document.querySelector('[data-action="export-players"]');
   if (btn) {
-    btn.querySelector('.share-label').textContent = msg || shareLabel();
-    btn.setAttribute('aria-label', `${msg || shareLabel()} players`);
+    const label = shareText();
+    btn.querySelector('.share-label').textContent = label;
+    btn.setAttribute('aria-label', `${label} players`);
   }
   const live = document.getElementById('roster-status');
   if (live && msg) live.textContent = msg;
@@ -653,7 +659,7 @@ function refreshSlots(ri) {
     btn.classList.toggle('editable', c);
     btn.classList.toggle('selected', on);
     btn.setAttribute('aria-pressed', String(on));
-    btn.setAttribute('aria-label', c ? `${on ? 'Deselect' : 'Select'} ${name}` : name);
+    btn.setAttribute('aria-label', slotActionLabel(c, on, name));
   }
   const note = document.getElementById(`swap-note-${ri}`);
   if (note) {
@@ -668,10 +674,8 @@ function refreshWinners(ri) {
   for (const el of document.querySelectorAll(`.match[data-round="${ri}"]`)) {
     const m = round.matches[Number(el.dataset.match)];
     if (!m) continue;
-    const both = hasScore(m.sa) && hasScore(m.sb);
     for (const side of ['a', 'b']) {
-      const other = side === 'a' ? 'b' : 'a';
-      const win = both && Number(m['s' + side]) > Number(m['s' + other]);
+      const win = sideWins(m, side);
       const teamEl = el.querySelector(`.team[data-side="${side}"]`);
       teamEl?.classList.toggle('winner', win);
       const sr = teamEl?.querySelector('.winner-sr');
