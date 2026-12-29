@@ -221,6 +221,7 @@ function randomPairs(items, rng) {
 function sampleCandidate(items, k, mode, counts, rng) {
   const need = mode === 'fixed' ? 2 * k : 4 * k;
   let chosen;
+  // Mix pure random picks with least-played picks; the small count noise keeps ties rotating.
   if (rng() < 0.55) {
     chosen = shuffle(items.slice(), rng).slice(0, need);
   } else {
