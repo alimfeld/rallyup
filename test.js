@@ -32,24 +32,21 @@ test('rule parser and validation', () => {
     'hard: #m with #f',
     'soft 2: #club1 against #club2',
     '#a not with #b',
-    'not repeat partner',
-    'hard: not repeat opponent',
     'balance teams',
     'soft 3: balance matches',
   ].join('\n'));
   assert.deepEqual(parsed.errors, []);
-  assert.equal(parsed.rules.length, 7);
+  assert.equal(parsed.rules.length, 5);
   assert.deepEqual(parsed.rules.map(r => [r.type, r.hard, r.priority]), [
     ['with', true, null], ['against', false, 2], ['with', false, 1],
-    ['repeat-partner', false, 1], ['repeat-opponent', true, null],
     ['balance-teams', false, 1], ['balance-matches', false, 3],
   ]);
   assert.equal(parsed.rules[2].neg, true);
   assert.equal(parsed.rules[0].label, '#m with #f');
 
-  const bad = parseRules('hard: balance teams\nsoft 0: #m with #f\n#m with\n#m#f\nwat');
+  const bad = parseRules('hard: balance teams\nsoft 0: #m with #f\n#m with\n#m#f\nwat\nnot repeat partner\nhard: not repeat opponent');
   assert.equal(bad.rules.length, 0);
-  assert.equal(bad.errors.length, 5);
+  assert.equal(bad.errors.length, 7);
 
   const fixed = { mode: 'fixed', paused: [], players: [{ id: 'p1', name: 'A', tags: ['m'] }] };
   const check = validateRules(fixed, parseRules('hard: #m with #f\nbalance teams\n#club1 against #club2'));
@@ -65,7 +62,7 @@ test('rule parser and validation', () => {
 
 test('needsScores is true only for balance objectives', () => {
   const base = { rules: '', mode: 'rotating', players: [], paused: [] };
-  assert.equal(needsScores(base, parseRules('hard: #m with #f\nnot repeat partner')), false);
+  assert.equal(needsScores(base, parseRules('hard: #m with #f')), false);
   assert.equal(needsScores(base, parseRules('balance matches')), true);
   assert.equal(needsScores(base, parseRules('soft 2: balance teams')), true);
 });
@@ -166,26 +163,6 @@ test('symmetric against + not against; hard constraints can reduce match count',
   for (const m of r3.matches) for (const t of [m.a, m.b]) {
     assert.ok(!t.every(id => same.find(p => p.id === id).tags[0] === 'm'));
   }
-});
-
-test('explicit hard history rules: no repeat partner and no repeat opponent', () => {
-  const rot = { mode: 'rotating', courts: 1, players: players(4), paused: [], rules: 'hard: not repeat partner', rounds: [] };
-  for (let i = 0; i < 3; i++) {
-    const r = generateRound(rot, seeded(i + 1));
-    assert.ok(r);
-    rot.rounds.push(r);
-  }
-  const partnerKeys = rot.rounds.flatMap(r => r.matches.flatMap(m => [pairKey(...m.a), pairKey(...m.b)]));
-  assert.equal(new Set(partnerKeys).size, 6);
-
-  const fixed = { mode: 'fixed', courts: 1, players: players(4), paused: [], rules: 'hard: not repeat opponent', rounds: [] };
-  for (let i = 0; i < 4; i++) {
-    const r = generateRound(fixed, seeded(i + 1));
-    assert.ok(r);
-    fixed.rounds.push(r);
-  }
-  const oppKeys = fixed.rounds.flatMap(r => r.matches.map(m => pairKey(m.a[0], m.b[0])));
-  assert.equal(new Set(oppKeys).size, 4);
 });
 
 test('balance teams checks Rotating partners only; pairs strong with weak', () => {

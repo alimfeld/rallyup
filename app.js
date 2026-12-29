@@ -1,7 +1,7 @@
 import { generateRound, canGenerate, minActiveUnits, computeStandings, isMatchDone, hasScore, parseRules, validateRules, needsScores, swapLastRound } from './algo.js';
 
 const doc = typeof document !== 'undefined' ? document : null;
-const KEY = 'rallyup-v4';
+const KEY = 'rallyup-v5';
 const MODES = {
   rotating: { name: 'Rotating partners', desc: 'Two players per side, new partners each round' },
   fixed: { name: 'Fixed sides', desc: 'One player or pair per side, same sides every round' },
@@ -237,8 +237,8 @@ function announceRules() {
 }
 
 const RULE_PLACEHOLDERS = {
-  rotating: 'hard: #m with #f\nsoft 2: #club1 against #club2\nnot repeat partner\nbalance teams',
-  fixed: 'hard: #club1 against #club2\n#club1 not against #club1\nnot repeat opponent\nbalance matches',
+  rotating: 'hard: #m with #f\nsoft 2: #club1 against #club2\nbalance teams',
+  fixed: 'hard: #club1 against #club2\n#club1 not against #club1\nbalance matches',
 };
 
 function setupHTML() {

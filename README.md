@@ -32,13 +32,10 @@ soft 2: #club1 against #club2
 #m not with #m
 soft 1: balance teams
 soft 1: balance matches
-not repeat partner
-not repeat opponent
 ```
 
 - **`#a with #b` / `#a not with #b`** — partner rules (Rotating partners only), symmetric: every member tagged `#a` must have a partner tagged `#b` (and vice versa); `not` forbids the two tags being partners (same tag: no two `#a` partners).
 - **`#a against #b` / `#a not against #b`** — opponent rules (both modes), symmetric: teams tagged `#a` must face teams tagged `#b` (and vice versa); `not` forbids the matchup.
-- **`not repeat partner` / `not repeat opponent`** — history rules. They are built-in soft defaults at the lowest rule priority unless written explicitly (possibly `hard:` or at a priority).
 - **`balance teams` / `balance matches`** — standings objectives: even combined strength across all teams in the round (`balance teams`, Rotating partners only) or close opponents within each match (`balance matches`). Strength is combined standings rank; scores are required before generating the next round while either objective is present.
 - `#a with #b` and `#a against #b` are mutual, so strict cross-club matches need only `#club1 against #club2`; a team carrying both tags requires its partner/opponent to satisfy both.
 
@@ -47,11 +44,12 @@ not repeat opponent
 ## Scheduling behaviour
 
 - Built-in fairness: equal games, don't bench someone twice in a row unless hard rules force it, then longest-rested; no bench rules in the language.
+- Built-in history: avoid repeat partners (Rotating partners only) and repeat opponents at the lowest soft priority; not rules, cannot be written or overridden.
 - Objective order: hard rules (never violated) → play/bench fairness → soft rules by priority → built-in history defaults → cumulative soft-violation burden fairness (spreads inevitable violations across players/units over rounds).
 - If hard rules cannot all be met, the round is not generated and the hard rules are named. When the candidate space is small the best arrangement is found exactly; larger fields use time-capped randomized search and show any soft-rule violations on the round.
 - Rules can be edited before Start and between rounds, applying only to future rounds. If hard rules force fewer legal matches than courts, the round simply has fewer matches.
 - In the last round, players on a side with no score yet and on the bench can be hand-edited: select two of them to swap. Violations (hard rules shown in red) and charges are recalculated with the rules that round was generated under; a side locks as soon as its score is entered, and earlier rounds are locked.
-- State is saved in localStorage (`rallyup-v4`). No legacy compatibility.
+- State is saved in localStorage (`rallyup-v5`). No legacy compatibility.
 
 ## Run
 

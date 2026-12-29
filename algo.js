@@ -50,8 +50,8 @@ function parseTagToken(token) {
 
 // Rules are one per line:
 //   [hard:|soft [N]:] #a [not] with|against #b
-//   [hard:|soft [N]:] not repeat partner|opponent
 //   [soft [N]:] balance teams|matches
+// No-repeat partner/opponent are built-in soft defaults, not rules.
 // Unmarked rules are soft priority 1; higher N is more important.
 export function parseRules(text) {
   const rules = [], errors = [];
@@ -88,8 +88,6 @@ export function parseRules(text) {
       else {
         rule = { type: assoc, a: t1, b: t2, neg, hard, priority, line, label: `#${t1}${neg ? ' not' : ''} ${assoc} #${t2}` };
       }
-    } else if (lower[0] === 'not' && lower[1] === 'repeat' && lower.length === 3 && (lower[2] === 'partner' || lower[2] === 'opponent')) {
-      rule = { type: lower[2] === 'partner' ? 'repeat-partner' : 'repeat-opponent', hard, priority, line, label: `not repeat ${lower[2]}` };
     } else if (lower[0] === 'balance' && lower.length === 2 && (lower[1] === 'teams' || lower[1] === 'matches')) {
       const type = lower[1] === 'teams' ? 'balance-teams' : 'balance-matches';
       if (hard) errors.push({ line, message: 'Objectives cannot be hard' });
@@ -106,7 +104,7 @@ export function validateRules(state, parsed = parseRules(state.rules)) {
   const mode = state.mode === 'fixed' ? 'fixed' : 'rotating';
   const errors = [...parsed.errors];
   for (const r of parsed.rules) {
-    if (mode === 'fixed' && (r.type === 'with' || r.type === 'repeat-partner')) {
+    if (mode === 'fixed' && r.type === 'with') {
       errors.push({ line: r.line, message: 'Partner rules require Rotating partners' });
     } else if (mode === 'fixed' && r.type === 'balance-teams') {
       errors.push({ line: r.line, message: 'balance teams requires Rotating partners' });
@@ -381,8 +379,8 @@ function makeEvaluator(ctx) {
     }
 
     for (const p of priorities) cost.push(buckets.get(p));
-    if (ctx.hasDefaultPartner) cost.push(defPartner);
-    if (ctx.hasDefaultOpponent) cost.push(defOpp);
+    if (mode === 'rotating') cost.push(defPartner);
+    cost.push(defOpp);
     const burdens = activeIds.map(id => (histBurden.get(id) || 0) + (charges.get(id) || 0));
     burdens.sort((a, b) => b - a);
     cost.push(...burdens);
@@ -401,10 +399,8 @@ function buildContext(state, rounds, rng, rulesText = state.rules) {
   const activeIds = active.map(p => p.id);
   const activeSet = new Set(activeIds);
   const rules = parsed.rules.slice();
-  const hasDefaultPartner = mode === 'rotating' && !rules.some(r => r.type === 'repeat-partner');
-  const hasDefaultOpponent = !rules.some(r => r.type === 'repeat-opponent');
-  if (hasDefaultPartner) rules.push({ type: 'repeat-partner', hard: false, priority: null, default: true, line: 0, label: 'not repeat partner' });
-  if (hasDefaultOpponent) rules.push({ type: 'repeat-opponent', hard: false, priority: null, default: true, line: 0, label: 'not repeat opponent' });
+  if (mode === 'rotating') rules.push({ type: 'repeat-partner', hard: false, priority: null, default: true, line: 0, label: 'not repeat partner' });
+  rules.push({ type: 'repeat-opponent', hard: false, priority: null, default: true, line: 0, label: 'not repeat opponent' });
   const priorities = [...new Set(rules.filter(r => !r.hard && !r.default).map(r => r.priority))].sort((a, b) => b - a);
 
   const counts = new Map();
@@ -428,7 +424,6 @@ function buildContext(state, rounds, rng, rulesText = state.rules) {
   const ranks = new Map(standings.map((row, i) => [row.id, i + 1]));
   const evaluate = makeEvaluator({
     rules, mode, tagSets, history, ranks, activeIds, counts, preferPlay, lastBench, histBurden, priorities,
-    hasDefaultPartner, hasDefaultOpponent,
   });
   return { mode, active, activeIds, activeSet, evaluate, counts, rulesText: text };
 }
