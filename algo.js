@@ -123,7 +123,8 @@ export function validateRules(state, parsed = parseRules(state.rules)) {
       if (t && !activeTags.has(t) && !missing.has(t)) missing.set(t, r.line);
     }
   }
-  const warnings = [...missing].map(([tag, line]) => ({ line, message: `No active player has #${tag}` }));
+  const unit = mode === 'fixed' ? 'side' : 'player';
+  const warnings = [...missing].map(([tag, line]) => ({ line, message: `No active ${unit} has #${tag}` }));
   return { errors, warnings };
 }
 

@@ -58,6 +58,7 @@ test('rule parser and validation', () => {
     'balance teams requires Rotating partners',
   ]);
   assert.ok(check.warnings.some(w => w.message.includes('#club1')));
+  assert.ok(check.warnings.every(w => w.message.startsWith('No active side has')));
   assert.ok(!check.warnings.some(w => w.message.includes('#m')));
   assert.equal(validateRules({ mode: 'rotating', paused: ['p1'], players: fixed.players }, parseRules('#m with #f')).warnings.length, 2);
 });
@@ -303,14 +304,15 @@ test('footerState: rule errors, score gating only with objectives, player minimu
   const round = { matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'] }], bench: [], charges: {}, violations: [] };
   const noObj = { ...base, rules: 'hard: #m with #f', rounds: [round] };
   assert.equal(validateRules({ ...base, players: [] }, parseRules('hard: #m with #f')).errors.length, 0);
-  assert.deepEqual(footerState(noObj), { label: 'Generate next round', disabled: false, hint: null });
+  assert.deepEqual(footerState(noObj), { label: 'Generate next round', disabled: false, hint: 'Round 1 has 1 unscored match' });
   const withObj = { ...base, rules: 'hard: #m with #f\nbalance matches', rounds: [round] };
   assert.deepEqual(footerState(withObj), { label: 'Generate next round', disabled: true, hint: 'Enter all scores (0/1) to continue' });
   const done = { matches: [{ ...round.matches[0], sa: 11, sb: 5 }], bench: [], charges: {}, violations: [] };
   assert.deepEqual(footerState({ ...withObj, rounds: [done] }), { label: 'Generate next round', disabled: false, hint: null });
-  assert.deepEqual(footerState({ ...base, rounds: [round] }), { label: 'Generate next round', disabled: false, hint: null });
+  assert.deepEqual(footerState({ ...base, rounds: [round] }), { label: 'Generate next round', disabled: false, hint: 'Round 1 has 1 unscored match' });
+  assert.equal(footerState({ ...base, rounds: [{ ...round, matches: [round.matches[0], round.matches[0]] }] }).hint, 'Round 1 has 2 unscored matches');
   assert.equal(footerState({ mode: 'fixed', courts: 1, players: ps.slice(0, 1), paused: [], rules: '', rounds: [] }).hint, 'Need at least 2 sides (not paused)');
-  assert.equal(footerState({ ...base, players: ps.slice(0, 2), rounds: [round] }).hint, 'Need more players (not paused)');
+  assert.equal(footerState({ ...base, players: ps.slice(0, 2), rounds: [round] }).hint, 'Need at least 4 players (not paused)');
 });
 
 test('large fields fall back to bounded randomized search and still satisfy hard rules', () => {
