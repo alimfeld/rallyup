@@ -521,17 +521,10 @@ function tournamentHTML() {
   </div></footer>`;
 }
 
-function fitFooter() {
-  const bar = document.querySelector('footer.bar');
-  const app = document.getElementById('app');
-  if (bar && app) app.style.paddingBottom = `${bar.offsetHeight + 14}px`;
-}
-
 function render() {
   nameMap = new Map(state.players.map(p => [p.id, p.name]));
   const notice = state.damaged ? '<p class="warn">Some saved data was damaged and skipped.</p>' : '';
   document.getElementById('app').innerHTML = notice + (!state.mode ? modeHTML() : tournamentHTML());
-  fitFooter();
 }
 
 function focusPanel(panel) {
@@ -630,7 +623,6 @@ function refreshFooter() {
     hint.textContent = errorMsg || f.hint || '';
     hint.classList.toggle('error', !!errorMsg);
   }
-  fitFooter();
 }
 
 // Update swap affordances in place (no re-render, so score inputs keep focus and layout holds).
@@ -891,7 +883,4 @@ doc?.addEventListener('input', e => {
 });
 
 if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
-if (doc) {
-  render();
-  window.addEventListener('resize', fitFooter);
-}
+if (doc) render();
