@@ -4,7 +4,7 @@ import {
   generateRound, computeStandings, canGenerate, isMatchDone,
   parseRules, validateRules, needsScores, swapLastRound,
 } from './algo.js';
-import { parseState, footerState, modeLabel, parseEntryLine, swapSlotEnabled, scoreFromInput } from './app.js';
+import { parseState, footerState, modeLabel, parseEntryLine, parseEntryLines, playersText, swapSlotEnabled, scoreFromInput } from './app.js';
 
 const ids = n => Array.from({ length: n }, (_, i) => 'p' + (i + 1));
 const players = (n, tags = []) => ids(n).map((id, i) => ({ id, name: id, tags: tags[i] || [] }));
@@ -25,6 +25,21 @@ test('entry lines: trailing tags, opaque labels, validation', () => {
   assert.ok(parseEntryLine('#f').error);
   assert.ok(parseEntryLine('Alice #bad!').error);
   assert.ok(parseEntryLine('Alice #f Bob').error);
+});
+
+test('multi-line entry paste', () => {
+  const { entries, errors } = parseEntryLines('Alice #f\n\nBob #m\r\nCarol #bad!');
+  assert.deepEqual(entries, [
+    { name: 'Alice', tags: ['f'] },
+    { name: 'Bob', tags: ['m'] },
+  ]);
+  assert.deepEqual(errors, ['Line 4: Invalid tag #bad!']);
+  assert.deepEqual(parseEntryLines('Alice\r\nBob'), {
+    entries: [{ name: 'Alice', tags: [] }, { name: 'Bob', tags: [] }],
+    errors: [],
+  });
+  const list = [{ name: 'Alice', tags: ['f'] }, { name: 'Smith / Jones', tags: [] }];
+  assert.deepEqual(parseEntryLines(playersText(list)).entries, list);
 });
 
 test('rule parser and validation', () => {

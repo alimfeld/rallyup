@@ -14,6 +14,7 @@ function emptyState() {
 const cleanName = s => String(s || '').trim().replace(/\s+/g, ' ');
 const normName = s => cleanName(s).toLowerCase();
 const entryText = p => [p.name, ...(p.tags || []).map(t => '#' + t)].join(' ');
+export const playersText = players => players.map(entryText).join('\n');
 
 export function parseEntryLine(line) {
   let s = cleanName(line);
@@ -32,6 +33,33 @@ export function parseEntryLine(line) {
     if (!tags.includes(tag)) tags.push(tag);
   }
   return { name, tags };
+}
+
+export function parseEntryLines(text) {
+  const entries = [];
+  const errors = [];
+  String(text).split(/\r?\n/).forEach((line, i) => {
+    if (!cleanName(line)) return;
+    const parsed = parseEntryLine(line);
+    if (parsed.error) errors.push(`Line ${i + 1}: ${parsed.error}`);
+    else entries.push(parsed);
+  });
+  return { entries, errors };
+}
+
+function appendPlayers(entries) {
+  const names = new Set(state.players.map(p => normName(p.name)));
+  for (const e of entries) {
+    const key = normName(e.name);
+    if (names.has(key)) return `A ${unit(state)} with that name already exists`;
+    names.add(key);
+  }
+  let n = state.players.length + 1;
+  for (const e of entries) {
+    while (state.players.some(p => p.id === 'p' + n)) n++;
+    state.players.push({ id: 'p' + n, name: e.name, tags: e.tags });
+  }
+  return '';
 }
 
 export function parseState(raw) {
@@ -157,6 +185,8 @@ let editingId = null;
 let selected = null; // { ri, slot } for a pending manual swap
 let addError = '';
 let errorMsg = '';
+let rosterStatus = '';
+let rosterStatusTimer;
 
 // --- mode screen ---
 function modeHTML() {
@@ -184,6 +214,7 @@ const CHIP_ICONS = {
   resume: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>',
   remove: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
 };
+const SHARE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>';
 function chipHTML(p) {
   const paused = state.paused.includes(p.id);
   const editing = editingId === p.id;
@@ -238,10 +269,15 @@ function setupHTML() {
   const placeholder = fixed ? 'e.g. Alice & Bob #club1' : 'e.g. Alice #f';
   const rulesPlaceholder = RULE_PLACEHOLDERS[fixed ? 'fixed' : 'rotating'].replace(/\n/g, '&#10;');
   const badge = rulesBadge();
+  const shareText = rosterStatus || shareLabel();
   return `
   ${started() ? '<p class="note">Changes apply to future rounds.</p>' : ''}
   <div class="roster">
-    ${state.players.length ? `<div class="chips">${state.players.map(chipHTML).join('')}</div>` : ''}
+    ${state.players.length ? `<div class="chips-row">
+      <div class="chips">${state.players.map(chipHTML).join('')}</div>
+      <button type="button" class="ghost share-btn" data-action="export-players" aria-label="${esc(shareText)} players">${SHARE_ICON}<span class="share-label">${esc(shareText)}</span></button>
+      <span class="sr-only" id="roster-status" role="status" aria-live="polite"></span>
+    </div>` : ''}
     <form class="add-row" id="add-player" autocomplete="off">
       <input id="player-input" value="${editing ? esc(entryText(editing)) : ''}" placeholder="${esc(placeholder)}" aria-label="${esc(editing ? 'Edit ' + unit(state) : label)}">
       <button type="submit">${editing ? 'Save' : 'Add'}</button>
@@ -517,6 +553,45 @@ function setAddError(msg) {
   if (el) el.textContent = msg;
 }
 
+const shareLabel = () => (navigator.share ? 'Share' : 'Export');
+
+function setRosterStatus(msg) {
+  rosterStatus = msg;
+  const btn = document.querySelector('[data-action="export-players"]');
+  if (btn) {
+    btn.querySelector('.share-label').textContent = msg || shareLabel();
+    btn.setAttribute('aria-label', `${msg || shareLabel()} players`);
+  }
+  const live = document.getElementById('roster-status');
+  if (live && msg) live.textContent = msg;
+  clearTimeout(rosterStatusTimer);
+  if (msg) rosterStatusTimer = setTimeout(() => setRosterStatus(''), 2000);
+}
+
+async function exportPlayers() {
+  const text = playersText(state.players);
+  if (!text) return;
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: 'RallyUp players', text });
+      setRosterStatus('Shared');
+      return;
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+    }
+  }
+  const filename = 'rallyup-players.txt';
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  doc.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+  setRosterStatus('Exported');
+}
+
 function refreshFooter() {
   const btn = document.getElementById('next');
   if (!btn) return;
@@ -595,6 +670,7 @@ doc?.addEventListener('click', e => {
   if (!t) return;
   const { action } = t.dataset;
   if (action === 'next') nextRound();
+  else if (action === 'export-players') exportPlayers();
   else if (action === 'swap') {
     const ri = Number(t.dataset.round);
     const key = t.dataset.slot;
@@ -683,28 +759,44 @@ doc?.addEventListener('click', e => {
   }
 });
 
+function finishAdd() {
+  addError = '';
+  errorMsg = '';
+  save(); render();
+  focusEntry();
+}
+
+doc?.addEventListener('paste', e => {
+  const t = e.target;
+  if (!t || t.id !== 'player-input' || editingId) return;
+  const text = e.clipboardData?.getData('text') || '';
+  if (!/[\r\n]/.test(text.trim())) return;
+  e.preventDefault();
+  const { entries, errors } = parseEntryLines(text);
+  if (errors.length) { setAddError(errors[0]); return; }
+  if (!entries.length) return;
+  const err = appendPlayers(entries);
+  if (err) { setAddError(err); return; }
+  finishAdd();
+});
+
 doc?.addEventListener('submit', e => {
   e.preventDefault();
   const form = e.target;
   if (form.id === 'add-player') {
     const parsed = parseEntryLine(form.querySelector('#player-input').value);
     if (parsed.error) { setAddError(parsed.error); return; }
-    const duplicate = state.players.some(p => p.id !== editingId && normName(p.name) === normName(parsed.name));
-    if (duplicate) { setAddError(`A ${unit(state)} with that name already exists`); return; }
     if (editingId) {
+      const duplicate = state.players.some(p => p.id !== editingId && normName(p.name) === normName(parsed.name));
+      if (duplicate) { setAddError(`A ${unit(state)} with that name already exists`); return; }
       const p = state.players.find(x => x.id === editingId);
       if (p) { p.name = parsed.name; p.tags = parsed.tags; }
       editingId = null;
     } else {
-      let n = state.players.length + 1;
-      let id = 'p' + n;
-      while (state.players.some(p => p.id === id)) id = 'p' + (++n);
-      state.players.push({ id, name: parsed.name, tags: parsed.tags });
+      const err = appendPlayers([parsed]);
+      if (err) { setAddError(err); return; }
     }
-    addError = '';
-    errorMsg = '';
-    save(); render();
-    focusEntry();
+    finishAdd();
   }
 });
 
