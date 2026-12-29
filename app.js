@@ -1,4 +1,4 @@
-import { generateRound, canGenerate, minActiveUnits, computeStandings, isMatchDone, hasScore, parseRules, validateRules, needsScores, swapLastRound } from './algo.js';
+import { generateRound, canGenerate, minActiveUnits, computeStandings, isMatchDone, hasScore, parseRules, validateRules, needsScores, swapLastRound, TAG_RE } from './algo.js';
 
 const doc = typeof document !== 'undefined' ? document : null;
 const KEY = 'rallyup-v5';
@@ -6,7 +6,6 @@ const MODES = {
   rotating: { name: 'Rotating partners', desc: 'Two players per side, new partners each round' },
   fixed: { name: 'Fixed sides', desc: 'One player or pair per side, same sides every round' },
 };
-const TAG_RE = /^[\p{L}\p{N}_-]+$/u;
 
 function emptyState() {
   return { mode: null, entered: false, courts: 2, players: [], paused: [], rules: '', rounds: [] };

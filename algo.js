@@ -40,7 +40,7 @@ export function computeStandings(players, rounds, order) {
   return sorted;
 }
 
-const TAG_RE = /^[\p{L}\p{N}_-]+$/u;
+export const TAG_RE = /^[\p{L}\p{N}_-]+$/u;
 
 function parseTagToken(token) {
   if (!token || token[0] !== '#') return null;
