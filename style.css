@@ -321,6 +321,5 @@ header .sub { font-size: .78rem; color: var(--muted); white-space: nowrap; }
   footer.bar .inner { max-width: 852px; }
   .mode-grid { grid-template-columns: 1fr 1fr; }
   .matches { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
-  footer.bar button { width: 100%; max-width: 320px; align-self: center; }
 }
 
