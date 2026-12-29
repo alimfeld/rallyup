@@ -298,8 +298,7 @@ function makeEvaluator(ctx) {
       }
       return strengths;
     };
-    const charge = id => charges.set(id, (charges.get(id) || 0) + 1);
-    const chargeTeam = team => { for (const id of team) charge(id); };
+    const chargeTeam = (team, n = 1) => { for (const id of team) charges.set(id, (charges.get(id) || 0) + n); };
 
     for (const r of rules) {
       if (r.type === 'balance-teams' || r.type === 'balance-matches') {
@@ -320,6 +319,7 @@ function makeEvaluator(ctx) {
 
       let count = 0;
       const unitCharges = [];
+      const addCharge = (team, n = 1) => unitCharges.push([team, n]);
       const teamOffends = team => {
         if (team.length < 2) return false;
         const [x, y] = team;
@@ -331,7 +331,7 @@ function makeEvaluator(ctx) {
 
       if (r.type === 'with') {
         for (const m of matches) for (const team of [m.a, m.b]) {
-          if (teamOffends(team)) { count++; unitCharges.push(team); }
+          if (teamOffends(team)) { count++; addCharge(team); }
         }
       } else if (r.type === 'against') {
         for (const m of matches) {
@@ -341,25 +341,24 @@ function makeEvaluator(ctx) {
             const offB = (teamHas(B, r.a) && !teamHas(A, r.b)) || (teamHas(B, r.b) && !teamHas(A, r.a));
             if (offA || offB) {
               count++;
-              if (offA) unitCharges.push(A);
-              if (offB) unitCharges.push(B);
+              if (offA) addCharge(A);
+              if (offB) addCharge(B);
             }
           } else {
             const bad = (teamHas(A, r.a) && teamHas(B, r.b)) || (teamHas(A, r.b) && teamHas(B, r.a));
-            if (bad) { count++; unitCharges.push(A, B); }
+            if (bad) { count++; addCharge(A); addCharge(B); }
           }
         }
       } else if (r.type === 'repeat-partner') {
         for (const m of matches) for (const team of [m.a, m.b]) {
-          if (team.length === 2 && history.partner(team[0], team[1]) > 0) {
-            count++; unitCharges.push(team);
-          }
+          const n = team.length === 2 ? history.partner(team[0], team[1]) : 0;
+          if (n) { count += n; addCharge(team, n); }
         }
       } else if (r.type === 'repeat-opponent') {
         for (const m of matches) {
-          let repeated = false;
-          for (const x of m.a) for (const y of m.b) if (history.opp(x, y) > 0) repeated = true;
-          if (repeated) { count++; unitCharges.push(m.a, m.b); }
+          let n = 0;
+          for (const x of m.a) for (const y of m.b) n += history.opp(x, y);
+          if (n) { count += n; addCharge(m.a, n); addCharge(m.b, n); }
         }
       }
 
@@ -369,7 +368,7 @@ function makeEvaluator(ctx) {
         outcomes.push({ rule: r.label, count, hard: true });
         continue;
       }
-      for (const team of unitCharges) chargeTeam(team);
+      for (const [team, n] of unitCharges) chargeTeam(team, n);
       if (r.default) {
         if (r.type === 'repeat-partner') defPartner += count;
         else defOpp += count;

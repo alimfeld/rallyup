@@ -87,6 +87,32 @@ test('implicit default rules never show as violations', () => {
   for (const r of state.rounds) assert.deepEqual(r.violations, []);
 });
 
+test('unavoidable repeats spread over pairings instead of sticking to one', () => {
+  const ps = ['A', 'B', 'C', 'D'].map((n, i) => ({ id: 'p' + (i + 1), name: n, tags: [] }));
+  const rot = { mode: 'rotating', courts: 1, players: ps, paused: [], rules: '', rounds: [] };
+  for (let i = 0; i < 6; i++) rot.rounds.push(generateRound(rot, seeded(i + 1)));
+  const partners = new Map();
+  const matchings = new Set();
+  for (const r of rot.rounds) {
+    const m = r.matches[0];
+    matchings.add([pairKey(...m.a), pairKey(...m.b)].sort().join(' / '));
+    for (const team of [m.a, m.b]) partners.set(pairKey(...team), (partners.get(pairKey(...team)) || 0) + 1);
+  }
+  assert.equal(matchings.size, 3);
+  assert.equal(partners.size, 6);
+  for (const n of partners.values()) assert.equal(n, 2);
+
+  const fix = { mode: 'fixed', courts: 2, players: ps, paused: [], rules: '', rounds: [] };
+  for (let i = 0; i < 6; i++) fix.rounds.push(generateRound(fix, seeded(i + 1)));
+  const opps = new Map();
+  for (const r of fix.rounds) for (const m of r.matches) {
+    const k = pairKey(m.a[0], m.b[0]);
+    opps.set(k, (opps.get(k) || 0) + 1);
+  }
+  assert.equal(opps.size, 6);
+  for (const n of opps.values()) assert.equal(n, 2);
+});
+
 test('zero-config fixed sides: one side per line, bench fairness, avoids repeat opponents', () => {
   const state = { mode: 'fixed', courts: 2, players: players(6), paused: [], rules: '', rounds: [] };
   for (let i = 0; i < 3; i++) state.rounds.push(generateRound(state, seeded(i + 2)));

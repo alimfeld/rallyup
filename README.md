@@ -44,7 +44,7 @@ soft 1: balance matches
 ## Scheduling behaviour
 
 - Built-in fairness: equal games, don't bench someone twice in a row unless hard rules force it, then longest-rested; no bench rules in the language.
-- Built-in history: avoid repeat partners (Rotating partners only) and repeat opponents at the lowest soft priority; not rules, cannot be written or overridden.
+- Built-in history: avoid repeat partners (Rotating partners only) and repeat opponents at the lowest soft priority, and spread repeats evenly across pairings when they are unavoidable; not rules, cannot be written or overridden.
 - Objective order: hard rules (never violated) → play/bench fairness → soft rules by priority → built-in history defaults → cumulative soft-violation burden fairness (spreads inevitable violations across players/units over rounds).
 - If hard rules cannot all be met, the round is not generated and the hard rules are named. When the candidate space is small the best arrangement is found exactly; larger fields use time-capped randomized search and show any soft-rule violations on the round.
 - Rules can be edited before Start and between rounds, applying only to future rounds. If hard rules force fewer legal matches than courts, the round simply has fewer matches.
