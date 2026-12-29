@@ -60,28 +60,41 @@ header { display: flex; align-items: center; justify-content: space-between; }
 .note { font-size: .8rem; color: var(--muted); margin: 0; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-.chip-wrap { display: inline-flex; align-items: center; gap: 2px; }
+.chip-wrap {
+  display: inline-flex;
+  align-items: stretch;
+  background: #e8edea;
+  border-radius: 999px;
+  overflow: hidden;
+}
 .chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  background: #e8edea;
+  background: transparent;
   border: 0;
-  border-radius: 999px;
+  border-radius: 0;
   padding: 3px 10px;
   font-size: .88rem;
 }
 .chip-tags { margin-left: 6px; font-size: .75rem; color: var(--muted); }
-.chip-edit {
+.chip-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: 0;
+  border-left: 1px solid rgba(20, 32, 26, .12);
+  border-radius: 0;
   background: transparent;
   color: var(--muted);
-  padding: 4px 6px;
-  font-size: .8rem;
+  width: 30px;
+  flex: none;
+  padding: 0;
+  font-size: .75rem;
 }
+.chip-action:active { background: rgba(20, 32, 26, .08); }
 .chip.paused { opacity: .5; }
 .chip.paused > span:first-child { text-decoration: line-through; }
-.chip-glyph { width: 1.4em; text-align: center; font-size: .75rem; color: var(--muted); }
 .add-row { display: flex; gap: 8px; }
 .add-row input { flex: 1; }
 .roster { display: flex; flex-direction: column; gap: 6px; }

@@ -180,8 +180,8 @@ function chipHTML(p) {
   const glyph = played ? (paused ? '▶' : '❚❚') : '✕';
   const tags = (p.tags || []).length ? `<span class="chip-tags">${p.tags.map(t => '#' + esc(t)).join(' ')}</span>` : '';
   return `<span class="chip-wrap">
-    <button class="chip ${paused ? 'paused' : ''}" data-action="${played ? 'toggle-pause' : 'remove-player'}" data-id="${esc(p.id)}" aria-label="${label}"><span><span>${esc(p.name)}</span>${tags}</span><span class="chip-glyph" aria-hidden="true">${glyph}</span></button>
-    <button class="chip-edit" data-action="edit-player" data-id="${esc(p.id)}" aria-label="Edit ${esc(p.name)}">✎</button>
+    <button class="chip ${paused ? 'paused' : ''}" data-action="edit-player" data-id="${esc(p.id)}" aria-label="Edit ${esc(p.name)}"><span><span>${esc(p.name)}</span>${tags}</span></button>
+    <button class="chip-action" data-action="${played ? 'toggle-pause' : 'remove-player'}" data-id="${esc(p.id)}" aria-label="${label}">${glyph}</button>
   </span>`;
 }
 
@@ -514,6 +514,8 @@ doc?.addEventListener('click', e => {
   } else if (action === 'toggle-pause') {
     const id = t.dataset.id;
     state.paused = state.paused.includes(id) ? state.paused.filter(x => x !== id) : [...state.paused, id];
+    editingId = null;
+    addError = '';
     save(); render();
   } else if (action === 'edit-player') {
     editingId = t.dataset.id;
