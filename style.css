@@ -80,6 +80,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 button.primary:disabled { opacity: .45; cursor: default; }
 button.ghost { border-color: transparent; background: transparent; color: var(--muted); padding: 6px 8px; }
 button.ghost.danger { color: var(--danger); }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 label { display: flex; flex-direction: column; gap: 5px; font-size: .82rem; color: var(--muted); }
 input, select {
   font: inherit;
@@ -98,22 +99,26 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .chip-wrap {
   display: inline-flex;
   align-items: stretch;
+  max-width: 100%;
   background: var(--chip-bg);
   border-radius: 999px;
   overflow: hidden;
 }
 .chip-wrap.paused { outline: 1px dashed var(--muted); outline-offset: -1px; }
+.chip-wrap.editing { box-shadow: inset 0 0 0 2px var(--accent); }
 .chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
   background: transparent;
   border: 0;
   border-radius: 0;
   padding: 3px 10px;
   font-size: .88rem;
+  overflow-wrap: anywhere;
 }
-.chip-tags { margin-left: 6px; font-size: .75rem; color: var(--muted); }
+.chip-tags { margin-left: 6px; font-size: .8rem; color: var(--muted); }
 .chip-action {
   display: inline-flex;
   align-items: center;
@@ -126,7 +131,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
   width: 30px;
   flex: none;
   padding: 0;
-  font-size: .75rem;
+  font-size: .8rem;
 }
 .chip-action:active { background: var(--hover); }
 .chip-action svg { width: 14px; height: 14px; }
@@ -151,14 +156,11 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 }
 .rules-msg { display: flex; flex-direction: column; gap: 2px; }
 .rules-msg:empty { display: none; }
-.rules-help { margin-top: 2px; }
-.rules-help summary { cursor: pointer; font-size: .8rem; color: var(--muted); font-weight: 600; }
-.rules-help .note { margin-top: 6px; }
 .error { font-size: .8rem; color: var(--danger); margin: 0; }
 .warn { font-size: .8rem; color: var(--warn); margin: 0; }
 .error:empty, .warn:empty { display: none; }
-.error.banner { padding: 8px 10px; border: 1px solid var(--danger); border-radius: 10px; background: var(--card); }
-.setup-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.setup-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.setup-actions .sep { width: 1px; align-self: stretch; background: var(--divider); }
 
 .matches { display: flex; flex-direction: column; gap: 10px; }
 .match {
@@ -170,11 +172,12 @@ header { display: flex; align-items: center; justify-content: space-between; gap
   flex-direction: column;
   gap: 4px;
 }
-.court { font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.court { font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .team { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 3px 0; }
-.team .names { font-weight: 600; }
+.team .names { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .team.winner .names, .team.winner .slot { color: var(--accent); }
-.team.winner .names::after { content: ' ✓'; }
+.win-mark { display: none; }
+.team.winner .win-mark { display: inline; }
 .team.winner input.score { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .team input.score {
   width: 64px;
@@ -204,16 +207,17 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .slot.selected { border: 1px solid var(--accent); background: var(--selected-bg); color: var(--accent); }
 .slot:disabled { color: var(--ink); opacity: 1; }
 .bench .slot { font-weight: 400; }
-.swap-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.swap-note { overflow-wrap: anywhere; }
 .round-actions { display: flex; justify-content: flex-end; }
 
 table { width: 100%; border-collapse: collapse; font-size: .95rem; }
 th, td { text-align: right; padding: 7px 4px; border-bottom: 1px solid var(--line); }
 th:first-child, td:first-child { text-align: left; }
-th { font-size: .72rem; color: var(--muted); font-weight: 600; text-transform: uppercase; }
+th { font-size: .8rem; color: var(--muted); font-weight: 600; text-transform: uppercase; }
 th abbr { text-decoration: none; }
+th:first-child, td:first-child { overflow-wrap: anywhere; }
 td.pct { font-weight: 700; }
-.paused-tag { margin-left: 6px; font-size: .68rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
+.paused-tag { margin-left: 6px; font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
 
 footer.bar {
   position: fixed;
@@ -280,6 +284,14 @@ header .sub { font-size: .78rem; color: var(--muted); white-space: nowrap; }
 .acc-sum { flex: 1; min-width: 0; text-align: right; font-size: .8rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .acc-body { padding: 0 14px 14px; display: flex; flex-direction: column; gap: 10px; }
 .acc-head:active { background: var(--bg); }
+
+/* hover feedback on desktop */
+@media (hover: hover) {
+  button:hover, .acc-head:hover, .slot.editable:hover { background: var(--hover); }
+  button.primary:hover { background: var(--accent); filter: brightness(1.05); }
+  button.ghost:hover:not(.danger) { color: var(--ink); }
+  .mode-card:hover { border-color: var(--accent); }
+}
 
 /* touch targets: 44px minimum on touch devices */
 @media (pointer: coarse) {
