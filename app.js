@@ -347,7 +347,6 @@ function slotHTML(ri, slot, id, sel, can, button) {
 function matchHTML(m, mi, ri) {
   const sel = selected && selected.ri === ri ? selected.slot : null;
   const last = ri === state.rounds.length - 1;
-  const showCourt = state.rounds[ri].matches.length > 1;
   const both = hasScore(m.sa) && hasScore(m.sb);
   const win = side => both && (side === 'a' ? m.sa > m.sb : m.sb > m.sa);
   const team = (ids, side) => {
@@ -362,7 +361,7 @@ function matchHTML(m, mi, ri) {
       <input class="score" type="number" inputmode="numeric" min="0" step="1" data-r="${ri}" data-m="${mi}" data-side="${side}" value="${m['s' + side] ?? ''}" aria-label="Court ${mi + 1}, side ${side === 'a' ? 1 : 2}, score for ${names}">
     </div>`;
   };
-  return `<div class="match" data-round="${ri}" data-match="${mi}">${showCourt ? `<div class="court">Court ${mi + 1}</div>` : ''}${team(m.a, 'a')}${team(m.b, 'b')}</div>`;
+  return `<div class="match" data-round="${ri}" data-match="${mi}"><div class="court">Court ${mi + 1}</div>${team(m.a, 'a')}${team(m.b, 'b')}</div>`;
 }
 
 function roundSummary(ri) {
