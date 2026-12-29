@@ -1,4 +1,4 @@
-import { generateRound, canGenerate, minActiveUnits, computeStandings, isMatchDone, hasScore, parseRules, validateRules, needsScores, swapLastRound, TAG_RE } from './algo.js';
+import { generateRound, canGenerate, minActiveUnits, computeStandings, isMatchDone, hasScore, parseRules, validateRules, needsScores, swapLastRound, recheckRounds, TAG_RE } from './algo.js';
 
 const doc = typeof document !== 'undefined' ? document : null;
 const KEY = 'rallyup-v5';
@@ -708,6 +708,7 @@ doc?.addEventListener('click', e => {
     const later = ri < state.rounds.length - 1;
     if (!confirm(`Delete round ${ri + 1}${scored ? ' and its scores' : ''}?${later ? ' Later rounds and standings will be affected.' : ''}`)) return;
     state.rounds.splice(ri, 1);
+    recheckRounds(state, ri);
     selected = null;
     errorMsg = '';
     openPanel = started() ? 'round:' + Math.min(ri, state.rounds.length - 1) : 'setup';

@@ -566,19 +566,29 @@ export function generateRound(state, rng = Math.random) {
   return null;
 }
 
-// Recompute the last round's violations/charges after a manual swap, using the rules
-// and history that round was generated with.
-export function recheckRound(state) {
+// Recompute a round's violations/charges against its rules snapshot and the rounds
+// before it, so manual swaps and deleted earlier rounds stay consistent.
+function roundCheck(state, ri) {
   const rounds = state.rounds || [];
-  const round = rounds[rounds.length - 1];
+  const round = rounds[ri];
   if (!round || typeof round.rules !== 'string') return null;
-  const ctx = buildContext(state, rounds.slice(0, -1), round.rules);
+  const ctx = buildContext(state, rounds.slice(0, ri), round.rules);
   if (!ctx) return null;
   const res = ctx.evaluate(round.matches, true);
   const inRound = new Set([...round.bench, ...round.matches.flatMap(m => [...m.a, ...m.b])]);
   const charges = {};
   for (const [id, n] of res.charges) if (n > 0 && inRound.has(id)) charges[id] = n;
   return { violations: res.outcomes || [], charges };
+}
+
+export function recheckRounds(state, from = 0) {
+  const rounds = state.rounds || [];
+  for (let ri = from; ri < rounds.length; ri++) {
+    const check = roundCheck(state, ri);
+    if (!check) continue;
+    rounds[ri].violations = check.violations;
+    rounds[ri].charges = check.charges;
+  }
 }
 
 // Manually swap two player slots in the last round. Only bench and unscored-match slots
@@ -600,12 +610,12 @@ export function swapLastRound(state, a, b) {
   const ra = slot(a), rb = slot(b);
   if (!ra || !rb || ra.arr === rb.arr) return false;
   [ra.arr[ra.idx], rb.arr[rb.idx]] = [rb.arr[rb.idx], ra.arr[ra.idx]];
-  const check = recheckRound(state);
-  // shortcut: if the round's rules can't be evaluated (invalid edited rules, no snapshot),
-  // violations/charges keep their previous values until the next successful re-check.
-  if (check) {
-    round.violations = check.violations;
-    round.charges = check.charges;
+  const check = roundCheck(state, rounds.length - 1);
+  if (!check) {
+    [ra.arr[ra.idx], rb.arr[rb.idx]] = [rb.arr[rb.idx], ra.arr[ra.idx]];
+    return false;
   }
+  round.violations = check.violations;
+  round.charges = check.charges;
   return true;
 }
