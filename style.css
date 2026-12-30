@@ -165,6 +165,7 @@ button.share-btn { margin-left: auto; flex: none; display: inline-flex; align-it
 .error { font-size: .8rem; color: var(--danger); margin: 0; }
 .warn { font-size: .8rem; color: var(--ink); margin: 0; }
 .error:empty, .warn:empty { display: none; }
+#banner:empty { display: none; }
 
 .matches { display: flex; flex-direction: column; gap: 10px; }
 .match {

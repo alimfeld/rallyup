@@ -2,6 +2,7 @@ import { generateRound, canGenerate, minActiveUnits, computeStandings, isMatchDo
 
 const doc = typeof document !== 'undefined' ? document : null;
 const KEY = 'rallyup-v5';
+const BACKUP_KEY = 'rallyup-v5-damaged';
 const MODES = {
   rotating: { name: 'Rotating partners', desc: 'Two players per side, new partners each round' },
   fixed: { name: 'Fixed sides', desc: 'One player or pair per side, same sides every round' },
@@ -172,10 +173,23 @@ export function parseState(raw) {
   return s;
 }
 function load() {
-  try { return parseState(localStorage.getItem(KEY)); } catch { return emptyState(); }
+  try {
+    const raw = localStorage.getItem(KEY);
+    const parsed = parseState(raw);
+    if (parsed.damaged && raw) {
+      try { localStorage.setItem(BACKUP_KEY, raw); } catch {}
+    }
+    return parsed;
+  } catch { return emptyState(); }
 }
+let saveFailed = false;
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify({ ...state, damaged: undefined })); } catch {}
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ ...state, damaged: undefined }));
+    saveFailed = false;
+  } catch {
+    saveFailed = true;
+  }
 }
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 function esc(s) {
@@ -608,10 +622,16 @@ function screenHTML() {
   return playHTML();
 }
 
+function bannerHTML() {
+  return [
+    state.damaged ? '<p class="warn">Some saved data was damaged and skipped.</p>' : '',
+    saveFailed ? '<p class="warn" role="alert">Could not save to this device; changes may be lost.</p>' : '',
+  ].join('');
+}
+
 function render() {
   nameMap = new Map(state.players.map(p => [p.id, p.name]));
-  const notice = state.damaged ? '<p class="warn">Some saved data was damaged and skipped.</p>' : '';
-  document.getElementById('app').innerHTML = notice + screenHTML();
+  document.getElementById('app').innerHTML = `<div id="banner">${bannerHTML()}</div>` + screenHTML();
 }
 
 function focusRound(ri) {
@@ -709,6 +729,8 @@ async function exportPlayers() {
 // Patch all live DOM in place after score/rules/courts edits (no re-render, so
 // focused inputs keep focus and layout holds).
 function syncLive(ri) {
+  const banner = document.getElementById('banner');
+  if (banner) banner.innerHTML = bannerHTML();
   const rulesEl = document.getElementById('rules');
   if (rulesEl) {
     const msg = document.getElementById('rules-msg');
