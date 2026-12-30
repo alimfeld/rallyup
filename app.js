@@ -18,6 +18,7 @@ export const clampCourts = (v, fallback = 2) => {
 };
 const cleanName = s => String(s || '').trim().replace(/\s+/g, ' ');
 const normName = s => cleanName(s).toLowerCase();
+const cleanTag = t => (typeof t === 'string' && TAG_RE.test(t) ? t.toLowerCase() : null);
 const entryText = p => [p.name, ...(p.tags || []).map(t => '#' + t)].join(' ');
 export const playersText = players => players.map(entryText).join('\n');
 
@@ -32,9 +33,8 @@ export function parseEntryLine(line) {
   if (name.includes('#')) return { error: 'Tags must be trailing words starting with #' };
   const tags = [];
   for (const token of rawTags) {
-    const body = token.slice(1);
-    if (!TAG_RE.test(body)) return { error: `Invalid tag ${token}` };
-    const tag = body.toLowerCase();
+    const tag = cleanTag(token.slice(1));
+    if (!tag) return { error: `Invalid tag ${token}` };
     if (!tags.includes(tag)) tags.push(tag);
   }
   return { name, tags };
@@ -67,25 +67,11 @@ function appendPlayers(entries) {
   return '';
 }
 
-export function parseState(raw) {
-  const damagedState = () => ({ ...emptyState(), damaged: true });
-  if (raw == null || raw === '') return emptyState();
-  let saved;
-  try { saved = JSON.parse(raw); } catch { return damagedState(); }
-  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return damagedState();
-  const s = emptyState();
+function readPlayers(raw) {
   let damaged = false;
-  const validMode = Object.hasOwn(MODES, saved.mode);
-  if (validMode) s.mode = saved.mode;
-  else if (saved.mode != null) damaged = true;
-  s.courts = clampCourts(saved.courts);
-  if (saved.rules != null && typeof saved.rules !== 'string') damaged = true;
-  s.rules = typeof saved.rules === 'string' ? saved.rules : '';
-
-  const seen = new Set(), seenIds = new Set();
-  if (saved.players != null && !Array.isArray(saved.players)) damaged = true;
-  const rawPlayers = Array.isArray(saved.players) ? saved.players : [];
-  for (const p of rawPlayers) {
+  const players = [], seen = new Set(), seenIds = new Set();
+  if (raw != null && !Array.isArray(raw)) damaged = true;
+  for (const p of Array.isArray(raw) ? raw : []) {
     if (!p || typeof p.id !== 'string' || !/^[\w-]+$/.test(p.id) || typeof p.name !== 'string') { damaged = true; continue; }
     if (seenIds.has(p.id)) { damaged = true; continue; }
     const name = cleanName(p.name);
@@ -93,23 +79,30 @@ export function parseState(raw) {
     const tags = [];
     if (Array.isArray(p.tags)) {
       for (const t of p.tags) {
-        if (typeof t !== 'string' || !TAG_RE.test(t)) { damaged = true; continue; }
-        const tag = t.toLowerCase();
+        const tag = cleanTag(t);
+        if (!tag) { damaged = true; continue; }
         if (!tags.includes(tag)) tags.push(tag);
       }
     } else if (p.tags != null) damaged = true;
     seen.add(normName(name));
     seenIds.add(p.id);
-    s.players.push({ id: p.id, name, tags });
+    players.push({ id: p.id, name, tags });
   }
-  const ids = new Set(s.players.map(p => p.id));
-  if (saved.paused != null && !Array.isArray(saved.paused)) damaged = true;
-  const paused = Array.isArray(saved.paused) ? saved.paused : [];
-  const pausedIds = [...new Set(paused.filter(id => ids.has(id)))];
-  if (pausedIds.length !== paused.length) damaged = true;
-  s.paused = pausedIds;
+  return { players, damaged };
+}
 
-  const sideSize = s.mode === 'fixed' ? 1 : 2;
+function readPaused(raw, ids) {
+  let damaged = false;
+  if (raw != null && !Array.isArray(raw)) damaged = true;
+  const list = Array.isArray(raw) ? raw : [];
+  const paused = [...new Set(list.filter(id => ids.has(id)))];
+  if (paused.length !== list.length) damaged = true;
+  return { paused, damaged };
+}
+
+function readRounds(raw, ids, sideSize) {
+  let damaged = false;
+  if (raw != null && !Array.isArray(raw)) damaged = true;
   const validScore = v => v == null || v === '' || hasScore(v);
   const copyMatch = m => {
     const out = { a: [...m.a], b: [...m.b] };
@@ -126,9 +119,9 @@ export function parseState(raw) {
     const used = [...r.bench, ...r.matches.flatMap(m => [...m.a, ...m.b])];
     return new Set(used).size === used.length;
   };
-  if (saved.rounds != null && !Array.isArray(saved.rounds)) damaged = true;
-  const rawRounds = Array.isArray(saved.rounds) ? saved.rounds : [];
-  s.rounds = rawRounds.filter(validRound).map(r => {
+  const rounds = [];
+  for (const r of Array.isArray(raw) ? raw : []) {
+    if (!validRound(r)) { damaged = true; continue; }
     if (typeof r.rules !== 'string') damaged = true;
     const charges = {};
     if (r.charges && typeof r.charges === 'object') {
@@ -153,8 +146,8 @@ export function parseState(raw) {
           if (!ids.has(id)) continue; // removed player: stale snapshot entry
           const clean = [];
           for (const t of list) {
-            if (typeof t !== 'string' || !TAG_RE.test(t)) { damaged = true; continue; }
-            const tag = t.toLowerCase();
+            const tag = cleanTag(t);
+            if (!tag) { damaged = true; continue; }
             if (!clean.includes(tag)) clean.push(tag);
           }
           tags[id] = clean;
@@ -164,9 +157,36 @@ export function parseState(raw) {
     const out = { matches: r.matches.map(copyMatch), bench: [...r.bench], violations, charges };
     if (typeof r.rules === 'string') out.rules = r.rules;
     if (tags) out.tags = tags;
-    return out;
-  });
-  if (s.rounds.length !== rawRounds.length) damaged = true;
+    rounds.push(out);
+  }
+  return { rounds, damaged };
+}
+
+export function parseState(raw) {
+  const damagedState = () => ({ ...emptyState(), damaged: true });
+  if (raw == null || raw === '') return emptyState();
+  let saved;
+  try { saved = JSON.parse(raw); } catch { return damagedState(); }
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return damagedState();
+  const s = emptyState();
+  let damaged = false;
+  const validMode = Object.hasOwn(MODES, saved.mode);
+  if (validMode) s.mode = saved.mode;
+  else if (saved.mode != null) damaged = true;
+  s.courts = clampCourts(saved.courts);
+  if (saved.rules != null && typeof saved.rules !== 'string') damaged = true;
+  s.rules = typeof saved.rules === 'string' ? saved.rules : '';
+
+  const players = readPlayers(saved.players);
+  s.players = players.players;
+  damaged = damaged || players.damaged;
+  const ids = new Set(s.players.map(p => p.id));
+  const paused = readPaused(saved.paused, ids);
+  s.paused = paused.paused;
+  damaged = damaged || paused.damaged;
+  const rounds = readRounds(saved.rounds, ids, s.mode === 'fixed' ? 1 : 2);
+  s.rounds = rounds.rounds;
+  damaged = damaged || rounds.damaged;
   if (!validMode) {
     if (s.rounds.length) damaged = true;
     s.rounds = [];
