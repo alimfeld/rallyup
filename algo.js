@@ -236,15 +236,14 @@ function sampleCandidate(items, k, mode, counts, rng) {
   return randomPairs(teams, rng).map(([t1, t2]) => ({ a: t1, b: t2 }));
 }
 
-// shortcut: exact enumeration below EXACT_LIMIT; larger fields use randomized
-// sampling capped by SAMPLE_TRIALS/time, plus a backtracking feasibility search
-// for hard rules. Upgrade to a real local search if soft-rule optimization on
-// large fields matters.
-const EXACT_LIMIT = 20000;
+// shortcut: exact enumeration below EXACT_BUDGET; larger fields use randomized
+// sampling capped by SAMPLE_TRIALS, plus a backtracking feasibility search capped
+// by HARD_STEPS for hard rules. Budgets are deterministic (no wall clock), so
+// results depend only on the rng. Upgrade to a real local search if soft-rule
+// optimization on large fields matters.
+const EXACT_BUDGET = 20000;
 const SAMPLE_TRIALS = 4000;
-const MIN_TRIALS = 256;
-const SAMPLE_MS = 1200;
-const MIN_HARD_MS = 150;
+const HARD_STEPS = 200000;
 
 function tupleLess(a, b) {
   if (a.length !== b.length) throw new Error('cost vectors differ in length');
@@ -432,23 +431,24 @@ function makeHardFinder(activeIds, mode, hardRules, hasTag) {
     return offA || offB;
   });
 
-  return function find(k, rng, deadline) {
+  return function find(k, rng) {
     if (units.length < 2 * k) return null;
     const order = shuffle(units.slice(), rng);
     const used = new Set();
     const picked = [];
     let steps = 0;
     const overlaps = unit => unit.some(id => used.has(id));
+    const exhausted = () => steps > HARD_STEPS;
 
     function search(start) {
       if (picked.length === k) return true;
       for (let i = start; i < order.length; i++) {
-        if ((++steps & 1023) === 0 && Date.now() > deadline) return false;
+        if (++steps > HARD_STEPS) return false;
         const a = order[i];
         if (overlaps(a)) continue;
         for (const id of a) used.add(id);
         for (let j = i + 1; j < order.length; j++) {
-          if ((++steps & 1023) === 0 && Date.now() > deadline) {
+          if (++steps > HARD_STEPS) {
             for (const id of a) used.delete(id);
             return false;
           }
@@ -459,6 +459,10 @@ function makeHardFinder(activeIds, mode, hardRules, hasTag) {
           if (search(i + 1)) return true;
           picked.pop();
           for (const id of b) used.delete(id);
+          if (exhausted()) {
+            for (const id of a) used.delete(id);
+            return false;
+          }
         }
         for (const id of a) used.delete(id);
       }
@@ -508,17 +512,16 @@ function buildContext(state, rounds, rulesText = state.rules, tagSnapshot = null
   const evaluate = makeEvaluator({
     rules, mode, hasTag, history, ranks, activeIds, counts, preferPlay, lastBench, histBurden,
   });
-  return { mode, active, activeIds, activeSet, evaluate, counts, rulesText: text, hardRules, hasTag };
+  return { mode, active, activeIds, activeSet, evaluate, counts, rules, rulesText: text, hardRules, hasTag };
 }
 
 export function generateRound(state, rng = Math.random) {
   const rounds = state.rounds || [];
   const ctx = buildContext(state, rounds);
   if (!ctx) return null;
-  const { mode, active, activeIds, activeSet, evaluate, counts, rulesText, hardRules, hasTag } = ctx;
+  const { mode, active, activeIds, activeSet, evaluate, counts, rules, rulesText, hardRules, hasTag } = ctx;
   const maxK = Math.floor(Math.min(state.courts ?? 2, Math.floor(active.length / (mode === 'fixed' ? 2 : 4))));
   if (maxK < 1) return null;
-  const solveDeadline = Date.now() + SAMPLE_MS;
   let findHard = null;
 
   for (let k = maxK; k >= 1; k--) {
@@ -530,21 +533,15 @@ export function generateRound(state, rng = Math.random) {
       const res = evaluate(matches);
       if (res && (!best || tupleLess(res.cost, best.cost))) best = { matches, cost: res.cost };
     };
-    if (exactCount <= EXACT_LIMIT) {
+    if (exactCount * (1 + rules.length) <= EXACT_BUDGET) {
       const gen = mode === 'fixed' ? fixedCandidates(activeIds, k) : rotatingCandidates(activeIds, k);
       for (const matches of gen) consider(matches);
     } else {
-      for (let trial = 0; trial < SAMPLE_TRIALS; trial++) {
-        // A floor per court count stops an impossible large round from spending the whole budget.
-        if (trial >= MIN_TRIALS && (trial & 63) === 0 && Date.now() > solveDeadline) break;
-        consider(sampleCandidate(activeIds, k, mode, counts, rng));
-      }
+      for (let trial = 0; trial < SAMPLE_TRIALS; trial++) consider(sampleCandidate(activeIds, k, mode, counts, rng));
       if (!best && hardRules.length) {
         if (!findHard) findHard = makeHardFinder(activeIds, mode, hardRules, hasTag);
-        const hardDeadline = Math.max(solveDeadline, Date.now() + MIN_HARD_MS);
         for (let trial = 0; trial < SAMPLE_TRIALS; trial++) {
-          if (trial > 0 && (trial & 31) === 0 && Date.now() > hardDeadline) break;
-          const matches = findHard(k, rng, hardDeadline);
+          const matches = findHard(k, rng);
           if (!matches) break;
           consider(matches);
         }

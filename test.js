@@ -511,21 +511,13 @@ test('large constrained fields still fill every court when feasible', () => {
   }
 });
 
-test('expired search budget still tries smaller court counts', () => {
+test('infeasible max court count falls back to a smaller court count', () => {
   const ps = [
     { id: 'f0', name: 'f0', tags: ['f'] }, { id: 'f1', name: 'f1', tags: ['f'] },
     ...Array.from({ length: 22 }, (_, i) => ({ id: 'm' + i, name: 'm' + i, tags: ['m'] })),
   ];
   const state = { mode: 'rotating', courts: 2, players: ps, paused: [], rules: 'hard: #m with #f', rounds: [] };
-  const realNow = Date.now;
-  let t = realNow();
-  Date.now = () => (t += 2000);
-  let round;
-  try {
-    round = generateRound(state, () => 0.5);
-  } finally {
-    Date.now = realNow;
-  }
+  const round = generateRound(state, () => 0.5);
   assert.ok(round);
   assert.equal(round.matches.length, 1);
   for (const m of round.matches) for (const team of [m.a, m.b]) {
@@ -533,27 +525,20 @@ test('expired search budget still tries smaller court counts', () => {
   }
 });
 
-test('expired budget still runs the hard-rule finder at a smaller court count', () => {
+test('hard-rule finder runs when sampling misses at a smaller court count', () => {
   const ps = [
     ...Array.from({ length: 22 }, (_, i) => ({ id: 'm' + i, name: 'm' + i, tags: ['m'] })),
     { id: 'f0', name: 'f0', tags: ['f'] }, { id: 'f1', name: 'f1', tags: ['f'] },
   ];
   const state = { mode: 'rotating', courts: 2, players: ps, paused: [], rules: 'hard: #m with #f', rounds: [] };
-  const realNow = Date.now;
-  let t = realNow();
-  Date.now = () => (t += 2000);
-  let round;
-  try {
-    // 0.99 makes sampling always pick the first ids (all #m), so only the finder can succeed.
-    round = generateRound(state, () => 0.99);
-  } finally {
-    Date.now = realNow;
-  }
+  // 0.99 makes sampling always pick the first ids (all #m), so only the finder can succeed.
+  const round = generateRound(state, () => 0.99);
   assert.ok(round);
   assert.equal(round.matches.length, 1);
   for (const m of round.matches) for (const team of [m.a, m.b]) {
     assert.equal(team.map(id => ps.find(p => p.id === id).tags[0]).sort().join(''), 'fm');
   }
+  assert.deepEqual(generateRound(state, () => 0.99), round);
 });
 
 test('slot keys parse consistently', () => {
