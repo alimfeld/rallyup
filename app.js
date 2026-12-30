@@ -343,9 +343,12 @@ function setupHTML() {
     <div class="rules-msg" id="rules-msg">${rulesMsgHTML()}</div>
     <p class="note">One rule per line. Soft by default; <code>hard:</code> enforces, <code>soft N:</code> sets priority (higher first). Fairness and no-repeat are built in.</p>
   </div>
-  <div class="setup-actions">
-    ${started() ? `<button type="button" class="ghost" data-action="clear-rounds" title="Clear rounds, keep players and rules">${RESTART_ICON}Restart</button>` : ''}
-    <button type="button" class="ghost" data-action="change-format" title="Delete all setup and scores">${EXIT_ICON}Exit setup</button>
+  <div class="setup-section setup-reset">
+    <h3 class="section-title">Reset</h3>
+    <div class="setup-actions">
+      ${started() ? `<button type="button" class="ghost danger" data-action="clear-rounds">${RESTART_ICON}Clear rounds &amp; scores</button>` : ''}
+      <button type="button" class="ghost danger" data-action="change-format">${EXIT_ICON}Start over (delete all)</button>
+    </div>
   </div>`;
 }
 
@@ -587,7 +590,7 @@ function playHTML() {
   return `
   <header>
     <div class="title"><h1>RallyUp</h1><span class="sub">${esc(playSummary(state))}</span></div>
-    ${cogButton('open-setup')}
+    ${cogButton()}
   </header>
   <div class="tabs" role="tablist" aria-label="Tournament views">
     <button type="button" class="tab" ${tabAttrs('play')}>Play</button>
@@ -602,9 +605,8 @@ function playHTML() {
   ${activeTab === 'play' ? playFooterHTML() : ''}`;
 }
 
-function cogButton(action) {
-  const label = action === 'resume-play' ? 'Resume play' : 'Setup';
-  return `<button type="button" class="icon-btn" data-action="${action}" aria-label="${label}" title="${label}">${COG_ICON}</button>`;
+function cogButton() {
+  return `<button type="button" class="icon-btn" data-action="open-setup" aria-label="Setup" title="Setup">${COG_ICON}</button>`;
 }
 
 function setupScreenHTML() {
@@ -620,7 +622,6 @@ function setupScreenHTML() {
   return `
   <header>
     <div class="title">${title}<span class="sub" data-sum="setup">${esc(setupSummary())}</span></div>
-    ${started() ? `<div class="header-actions">${cogButton('resume-play')}</div>` : ''}
   </header>
   ${setupHTML()}
   ${setupFooterHTML()}`;
@@ -883,9 +884,9 @@ doc?.addEventListener('click', e => {
     save(); render();
     if (openRound !== null) focusRound(openRound);
   } else if (action === 'clear-rounds') {
-    if (confirm('Restart? Rounds, scores and pauses are cleared; players, rules and courts stay.')) resetToSetup(false);
+    if (confirm('Clear all rounds and scores? Players, rules and courts stay.')) resetToSetup(false);
   } else if (action === 'change-format') {
-    if (!dirtySetup() || confirm('Exit setup? All setup and scores will be deleted.')) resetToSetup(true);
+    if (!dirtySetup() || confirm('Start over? Format, players, rules and all scores will be deleted.')) resetToSetup(true);
   } else if (action === 'remove-player') {
     const id = t.dataset.id;
     const p = state.players.find(x => x.id === id);
