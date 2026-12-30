@@ -242,11 +242,10 @@ const minUnitsHint = s => {
 const RULE_ERROR_HINT = 'Fix rules to continue.';
 
 // The footer hint is an alert when rules block the next step or a round failed to generate.
-const hintIsError = (s = state) => !!errorMsg || rulesInfo(s).errors.length > 0;
+const hintIsError = info => !!errorMsg || info.errors.length > 0;
 
 // What blocks the next step (rules first, then scores if needed, then players).
-function blockReason(s) {
-  const info = rulesInfo(s);
+function blockReason(s, info) {
   if (info.errors.length) return RULE_ERROR_HINT;
   const last = s.rounds[s.rounds.length - 1];
   if (last && needsScores(s, info.parsed) && !last.matches.every(isMatchDone)) {
@@ -257,8 +256,8 @@ function blockReason(s) {
   return null;
 }
 
-export function footerState(s) {
-  const hint = blockReason(s);
+export function footerState(s, info = rulesInfo(s)) {
+  const hint = blockReason(s, info);
   return { label: s.rounds.length ? 'Generate next round' : 'Start tournament', disabled: !!hint, hint };
 }
 
@@ -589,13 +588,17 @@ function footerBarHTML(inner) {
   return `<footer class="bar"><div class="inner">${inner}</div></footer>`;
 }
 
+function footerHint() {
+  const info = rulesInfo();
+  const footer = footerState(state, info);
+  return { ...footer, text: errorMsg || footer.hint || '', err: hintIsError(info) };
+}
+
 function playFooterHTML() {
-  const footer = footerState(state);
-  const hint = errorMsg || footer.hint;
-  const err = hintIsError();
+  const { label, disabled, text, err } = footerHint();
   return footerBarHTML(`
-    <p class="hint${err ? ' error' : ''}" id="next-hint" role="status" aria-live="polite">${hint ? (err ? alertHTML('error', hint) : esc(hint)) : ''}</p>
-    <button class="primary" id="next" data-action="next" aria-describedby="next-hint" ${footer.disabled ? 'disabled' : ''}>${footer.label}</button>`);
+    <p class="hint${err ? ' error' : ''}" id="next-hint" role="status" aria-live="polite">${text ? (err ? alertHTML('error', text) : esc(text)) : ''}</p>
+    <button class="primary" id="next" data-action="next" aria-describedby="next-hint" ${disabled ? 'disabled' : ''}>${label}</button>`);
 }
 
 function setupFooterHTML() {
@@ -680,7 +683,7 @@ function nextRound() {
     errorMsg = hard.length
       ? `No round satisfies hard rules: ${hard.map(r => r.label).join('; ')}.`
       : minUnitsHint(state);
-    syncLive();
+    syncFooter();
     return;
   }
   state.rounds.push(round);
@@ -747,36 +750,40 @@ async function exportPlayers() {
   setRosterStatus('Exported');
 }
 
-// Patch all live DOM in place after score/rules/courts edits (no re-render, so
+// Patch live DOM in place after score/rules/courts edits (no re-render, so
 // focused inputs keep focus and layout holds).
-function syncLive(ri) {
+function syncBanner() {
   const banner = document.getElementById('banner');
   if (banner) banner.innerHTML = bannerHTML();
-  const rulesEl = document.getElementById('rules');
-  if (rulesEl) {
-    const msg = document.getElementById('rules-msg');
-    if (msg) msg.innerHTML = rulesMsgHTML();
-    const info = rulesInfo();
-    const count = document.getElementById('rules-count');
-    if (count) count.textContent = `(${info.parsed.rules.length})`;
-    const clr = document.getElementById('clear-rules');
-    if (clr) clr.hidden = !state.rules;
-    rulesEl.setAttribute('aria-invalid', String(info.errors.length > 0));
-  }
+}
+
+function syncRules() {
+  const el = document.getElementById('rules');
+  if (!el) return;
+  const info = rulesInfo();
+  const msg = document.getElementById('rules-msg');
+  if (msg) msg.innerHTML = rulesMsgHTML();
+  const count = document.getElementById('rules-count');
+  if (count) count.textContent = `(${info.parsed.rules.length})`;
+  const clr = document.getElementById('clear-rules');
+  if (clr) clr.hidden = !state.rules;
+  el.setAttribute('aria-invalid', String(info.errors.length > 0));
+}
+
+function syncFooter() {
   const btn = document.getElementById('next');
-  if (btn) {
-    const f = footerState(state);
-    btn.disabled = f.disabled;
-    btn.textContent = f.label;
-    const hint = document.getElementById('next-hint');
-    if (hint) {
-      const text = errorMsg || f.hint || '';
-      const err = hintIsError();
-      hint.innerHTML = text ? (err ? alertHTML('error', text) : esc(text)) : '';
-      hint.classList.toggle('error', err);
-    }
+  if (!btn) return;
+  const { label, disabled, text, err } = footerHint();
+  btn.disabled = disabled;
+  btn.textContent = label;
+  const hint = document.getElementById('next-hint');
+  if (hint) {
+    hint.innerHTML = text ? (err ? alertHTML('error', text) : esc(text)) : '';
+    hint.classList.toggle('error', err);
   }
-  if (ri === undefined) return;
+}
+
+function syncRound(ri) {
   const round = state.rounds[ri];
   if (!round) return;
   const rSum = document.querySelector(`[data-sum="round:${ri}"]`);
@@ -1006,7 +1013,8 @@ doc?.addEventListener('change', e => {
     t.value = state.courts;
     errorMsg = '';
     save();
-    syncLive();
+    syncBanner();
+    syncFooter();
   } else if (t.matches?.('input.score')) {
     const m = state.rounds[Number(t.dataset.r)]?.matches[Number(t.dataset.m)];
     if (m) t.value = m['s' + t.dataset.side] ?? '';
@@ -1027,7 +1035,9 @@ doc?.addEventListener('input', e => {
     state.rules = t.value;
     errorMsg = '';
     save();
-    syncLive();
+    syncBanner();
+    syncRules();
+    syncFooter();
     return;
   }
   if (!t.matches || !t.matches('input.score')) return;
@@ -1039,7 +1049,9 @@ doc?.addEventListener('input', e => {
   m['s' + t.dataset.side] = score;
   errorMsg = '';
   save();
-  syncLive(ri);
+  syncBanner();
+  syncRound(ri);
+  syncFooter();
 });
 
 doc?.defaultView?.addEventListener('hashchange', () => {
