@@ -463,7 +463,7 @@ const sideWins = (m, side) => {
   return side === 'a' ? sa > sb : sb > sa;
 };
 
-const WARN_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 22 20H2z"/><path d="M12 9.5V14"/><circle cx="12" cy="17" r="1" fill="currentColor" stroke="none"/></svg>';
+const WARN_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9.5V14"/><circle cx="12" cy="17.5" r="1" fill="currentColor" stroke="none"/></svg>';
 const alertHTML = (cls, text) => `${WARN_ICON}<span>${esc(text)}</span>`;
 
 function flagHTML(rules) {
@@ -499,7 +499,9 @@ function roundSummary(ri) {
   const hard = sum((r.violations || []).filter(v => v.hard));
   const soft = sum((r.violations || []).filter(v => !v.hard));
   const done = r.matches.filter(isMatchDone).length;
-  return `${done}/${r.matches.length} scored${hard ? ` · ${hard} hard violation${plural(hard)}` : ''}${soft ? ` · ${soft} soft violation${plural(soft)}` : ''}`;
+  const info = [hard ? `${hard} hard violation${plural(hard)}` : '', soft ? `${soft} soft violation${plural(soft)}` : ''].filter(Boolean).join(', ');
+  const flag = info ? `<span class="rule-flag${hard ? ' hard' : ''}" role="img" aria-label="${info}" title="${info}">${WARN_ICON}</span>` : '';
+  return `${flag ? flag + ' ' : ''}${done}/${r.matches.length} scored`;
 }
 function roundBodyHTML(ri) {
   const round = state.rounds[ri];
@@ -758,7 +760,7 @@ function syncLive(ri) {
   const round = state.rounds[ri];
   if (!round) return;
   const rSum = document.querySelector(`[data-sum="round:${ri}"]`);
-  if (rSum) rSum.textContent = roundSummary(ri);
+  if (rSum) rSum.innerHTML = roundSummary(ri);
   if (selected && selected.ri === ri && !canSwapSlot(ri, selected.slot)) selected = null;
   const sel = selected && selected.ri === ri ? selected.slot : null;
   for (const slotEl of document.querySelectorAll(`.slot[data-round="${ri}"]`)) {
