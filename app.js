@@ -215,10 +215,13 @@ function rulesInfo(s = state) {
 
 const minUnitsHint = s => {
   const need = minActiveUnits(s);
-  return `Need at least ${need} ${unit(s)}${plural(need)} (not paused)`;
+  return `Need at least ${need} ${unit(s)}${plural(need)} (not paused).`;
 };
 
-const ruleErrorHint = e => `Fix rules to continue — line ${e.line}: ${e.message}`;
+const ruleErrorHint = e => `Fix rules to continue — line ${e.line}: ${e.message}.`;
+
+// The footer hint is an alert when rules block the next step or a round failed to generate.
+const hintIsError = (s = state) => !!errorMsg || rulesInfo(s).errors.length > 0;
 
 // What blocks the next step (rules first, then scores if needed, then players).
 function blockReason(s) {
@@ -227,7 +230,7 @@ function blockReason(s) {
   const last = s.rounds[s.rounds.length - 1];
   if (last && needsScores(s, info.parsed) && !last.matches.every(isMatchDone)) {
     const done = last.matches.filter(isMatchDone).length;
-    return `Enter all scores (${done}/${last.matches.length}) to continue`;
+    return `Enter all scores (${done}/${last.matches.length}) to continue.`;
   }
   if (!canGenerate(s)) return minUnitsHint(s);
   return null;
@@ -285,8 +288,8 @@ function chipHTML(p) {
 function rulesMsgHTML() {
   const info = rulesInfo();
   return [
-    ...info.errors.map(e => `<p class="error">Line ${e.line}: ${esc(e.message)}</p>`),
-    ...info.warnings.map(w => `<p class="warn">Line ${w.line}: ${esc(w.message)}</p>`),
+    ...info.errors.map(e => `<p class="hint error">${alertHTML('error', `Line ${e.line}: ${e.message}`)}</p>`),
+    ...info.warnings.map(w => `<p class="hint warn">${alertHTML('warn', `Line ${w.line}: ${w.message}`)}</p>`),
   ].join('');
 }
 
@@ -314,7 +317,7 @@ function setupHTML() {
   const badge = rulesBadge();
   const shareLabelText = shareText();
   return `
-  ${started() ? '<p class="note">Changes apply to future rounds.</p>' : ''}
+  ${started() ? '<p class="hint">Changes apply to future rounds.</p>' : ''}
   <div class="setup-section">
     <h3 class="section-title">Courts</h3>
     <input id="courts" type="number" min="1" max="10" inputmode="numeric" value="${state.courts}" aria-label="Courts">
@@ -331,8 +334,8 @@ function setupHTML() {
       <button type="submit">${editing ? 'Save' : 'Add'}</button>
       ${editing ? '<button type="button" class="ghost" data-action="cancel-edit">Cancel</button>' : ''}
     </form>
-    <p class="error" id="add-error" role="alert">${esc(addError)}</p>
-    ${state.players.length ? `<p class="note">Select a name to edit; its icon pauses, resumes or removes.</p>` : ''}
+    <p class="hint error" id="add-error" role="alert">${addError ? alertHTML('error', addError) : ''}</p>
+    <p class="hint">Add #tags after a name to group ${state.mode === 'fixed' ? 'sides' : 'players'} and use them in rules.${state.players.length ? ' Select a name to edit; its icon pauses, resumes or removes.' : ''}</p>
   </div>
   <div class="setup-section">
     <div class="section-head">
@@ -341,7 +344,7 @@ function setupHTML() {
     </div>
     <textarea class="rules-textarea" id="rules" spellcheck="false" aria-label="Rules" aria-describedby="rules-msg"${badge.hasErrors ? ' aria-invalid="true"' : ''} placeholder="${rulesPlaceholder}">${esc(state.rules)}</textarea>
     <div class="rules-msg" id="rules-msg">${rulesMsgHTML()}</div>
-    <p class="note">One rule per line. Soft by default; <code>hard:</code> enforces, <code>soft N:</code> sets priority (higher first). Fairness and no-repeat are built in.</p>
+    <p class="hint">One rule per line. Soft by default; <code>hard:</code> enforces, <code>soft N:</code> sets priority (higher first). Fairness and no-repeat are built in.</p>
   </div>
   <div class="setup-section setup-reset">
     <h3 class="section-title">Reset</h3>
@@ -453,6 +456,7 @@ const sideWins = (m, side) => {
 
 const WARN_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5V13"/><circle cx="12" cy="16.5" r="1.1" fill="currentColor" stroke="none"/></svg>';
 const HARD_WARN_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.4 3h11.2L21 6.4v11.2L17.6 21H6.4L3 17.6V6.4z"/><path d="M12 7.6V13"/><circle cx="12" cy="16.5" r="1.1" fill="currentColor" stroke="none"/></svg>';
+const alertHTML = (cls, text) => `${cls === 'error' ? HARD_WARN_ICON : WARN_ICON}<span>${esc(text)}</span>`;
 
 function flagHTML(rules) {
   if (!rules.length) return '';
@@ -499,7 +503,7 @@ function roundBodyHTML(ri) {
   });
   const marks = roundViolationMarks(round, state);
   const swapText = last ? swapInstruction(ri) : '';
-  const swapNote = last ? `<p class="note swap-note" id="swap-note-${ri}"${swapText ? '' : ' hidden'}>${esc(swapText)}</p>` : '';
+  const swapNote = last ? `<p class="hint swap-note" id="swap-note-${ri}"${swapText ? '' : ' hidden'}>${esc(swapText)}</p>` : '';
   return `
   <div class="matches">${round.matches.map((m, mi) => matchHTML(m, mi, ri, marks[mi])).join('')}</div>
   ${bench.length ? `<div class="bench"><span>Bench:</span>${bench.join('')}</div>` : ''}
@@ -530,9 +534,11 @@ function standingsBodyHTML() {
     })
     .join('');
   return `
-  ${anyScored ? '' : '<p class="note">No scores yet. Enter scores on the Play tab.</p>'}
-  <ul class="leaderboard">${rows}</ul>
-  <p class="note">Ranked by win %, then point diff.</p>`;
+  <div class="standings-hints">
+    ${anyScored ? '' : '<p class="hint">No scores yet. Enter scores on the Play tab.</p>'}
+    <p class="hint">Ranked by win %, then point diff.</p>
+  </div>
+  <ul class="leaderboard">${rows}</ul>`;
 }
 
 const ICONS = {
@@ -562,8 +568,9 @@ function footerBarHTML(inner) {
 function playFooterHTML() {
   const footer = footerState(state);
   const hint = errorMsg || footer.hint;
+  const err = hintIsError();
   return footerBarHTML(`
-    <p class="hint${errorMsg ? ' error' : ''}" id="next-hint" role="status" aria-live="polite">${hint ? esc(hint) : ''}</p>
+    <p class="hint${err ? ' error' : ''}" id="next-hint" role="status" aria-live="polite">${hint ? (err ? alertHTML('error', hint) : esc(hint)) : ''}</p>
     <button class="primary" id="next" data-action="next" aria-describedby="next-hint" ${footer.disabled ? 'disabled' : ''}>${footer.label}</button>`);
 }
 
@@ -579,7 +586,7 @@ function setupFooterHTML() {
 function resumeFooterHTML() {
   const err = rulesInfo().errors[0];
   return footerBarHTML(`
-    <p class="hint" id="resume-hint" role="status" aria-live="polite">${err ? esc(ruleErrorHint(err)) : ''}</p>
+    <p class="hint${err ? ' error' : ''}" id="resume-hint" role="status" aria-live="polite">${err ? alertHTML('error', ruleErrorHint(err)) : ''}</p>
     <button class="primary" id="resume" data-action="resume-play" ${err ? 'disabled' : ''}>Resume play</button>`);
 }
 
@@ -634,8 +641,8 @@ function screenHTML() {
 
 function bannerHTML() {
   return [
-    state.damaged ? '<p class="warn">Some saved data was damaged and skipped.</p>' : '',
-    saveFailed ? '<p class="warn" role="alert">Could not save to this device; changes may be lost.</p>' : '',
+    state.damaged ? `<p class="hint warn">${alertHTML('warn', 'Some saved data was damaged and skipped.')}</p>` : '',
+    saveFailed ? `<p class="hint warn" role="alert">${alertHTML('warn', 'Could not save to this device; changes may be lost.')}</p>` : '',
   ].join('');
 }
 
@@ -666,7 +673,7 @@ function nextRound() {
     const info = rulesInfo();
     const hard = info.parsed.rules.filter(r => r.hard);
     errorMsg = hard.length
-      ? `No round satisfies hard rules: ${hard.map(r => r.label).join('; ')}`
+      ? `No round satisfies hard rules: ${hard.map(r => r.label).join('; ')}.`
       : minUnitsHint(state);
     syncLive();
     return;
@@ -693,7 +700,7 @@ function focusEntry() {
 function setAddError(msg) {
   addError = msg;
   const el = document.getElementById('add-error');
-  if (el) el.textContent = msg;
+  if (el) el.innerHTML = msg ? alertHTML('error', msg) : '';
 }
 
 const shareText = () => rosterStatus || (navigator.share ? 'Share' : 'Export');
@@ -761,8 +768,10 @@ function syncLive(ri) {
     btn.textContent = f.label;
     const hint = document.getElementById('next-hint');
     if (hint) {
-      hint.textContent = errorMsg || f.hint || '';
-      hint.classList.toggle('error', !!errorMsg);
+      const text = errorMsg || f.hint || '';
+      const err = hintIsError();
+      hint.innerHTML = text ? (err ? alertHTML('error', text) : esc(text)) : '';
+      hint.classList.toggle('error', err);
     }
   }
   const resume = document.getElementById('resume');
@@ -770,7 +779,10 @@ function syncLive(ri) {
     const err = rulesInfo().errors[0];
     resume.disabled = !!err;
     const hint = document.getElementById('resume-hint');
-    if (hint) hint.textContent = err ? ruleErrorHint(err) : '';
+    if (hint) {
+      hint.innerHTML = err ? alertHTML('error', ruleErrorHint(err)) : '';
+      hint.classList.toggle('error', !!err);
+    }
   }
   if (ri === undefined) return;
   const round = state.rounds[ri];

@@ -96,7 +96,6 @@ input {
 }
 #courts { max-width: 90px; }
 header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; }
-.note { font-size: .8rem; color: var(--muted); margin: 0; }
 
 .setup-section { display: flex; flex-direction: column; gap: 8px; }
 .setup-section + .setup-section { margin-top: 6px; }
@@ -148,6 +147,7 @@ button.share-btn { margin-left: auto; flex: none; display: inline-flex; align-it
 .chip.paused .chip-name { text-decoration: line-through; }
 .add-row { display: flex; gap: 8px; }
 .add-row input { flex: 1; }
+.rules-badge { font-size: .8rem; }
 .rules-badge.error { color: var(--danger); }
 .rules-badge.warn { color: var(--ink); }
 .rules-textarea {
@@ -165,9 +165,6 @@ button.share-btn { margin-left: auto; flex: none; display: inline-flex; align-it
 }
 .rules-msg { display: flex; flex-direction: column; gap: 2px; }
 .rules-msg:empty { display: none; }
-.error { font-size: .8rem; color: var(--danger); margin: 0; }
-.warn { font-size: .8rem; color: var(--ink); margin: 0; }
-.error:empty, .warn:empty { display: none; }
 #banner:empty { display: none; }
 
 .matches { display: flex; flex-direction: column; gap: 10px; }
@@ -222,6 +219,7 @@ button.share-btn { margin-left: auto; flex: none; display: inline-flex; align-it
 .round-actions button { margin-left: auto; flex: none; }
 
 /* standings leaderboard */
+.standings-hints { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
 .leaderboard { list-style: none; margin: 0; padding: 0; }
 .lb-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; row-gap: 2px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .lb-name { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
@@ -243,9 +241,15 @@ footer.bar {
   justify-content: center;
 }
 footer.bar .inner { width: 100%; display: flex; flex-direction: column; gap: 6px; }
-.hint { margin: 0; text-align: center; font-size: .8rem; color: var(--muted); }
+.hint { margin: 0; font-size: .8rem; color: var(--muted); }
+.hint.error, .hint.warn { display: flex; align-items: flex-start; gap: 4px; }
 .hint.error { color: var(--danger); }
+.hint.warn { color: var(--ink); }
+.hint.error svg, .hint.warn svg { width: 1em; height: 1em; flex: none; margin-top: .12em; }
+.hint code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .95em; background: var(--chip-bg); border-radius: 4px; padding: 1px 4px; }
 .hint:empty { display: none; }
+footer.bar .hint:not(.error):not(.warn) { text-align: center; }
+footer.bar .hint.error, footer.bar .hint.warn { justify-content: center; }
 footer.bar button { flex: 1; padding: 14px; }
 
 

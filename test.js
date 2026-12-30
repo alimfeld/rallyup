@@ -482,21 +482,21 @@ test('footerState: rule errors, score gating only with objectives, player minimu
   const ps = players(4);
   const base = { mode: 'rotating', courts: 1, players: ps, paused: [], rules: '', rounds: [] };
   assert.deepEqual(footerState(base), { label: 'Start tournament', disabled: false, hint: null });
-  assert.deepEqual(footerState({ ...base, rules: 'hard: balance matches' }), { label: 'Start tournament', disabled: true, hint: 'Fix rules to continue — line 1: Objectives cannot be hard' });
-  assert.deepEqual(footerState({ ...base, rules: 'wat' }), { label: 'Start tournament', disabled: true, hint: 'Fix rules to continue — line 1: Unknown rule' });
-  assert.deepEqual(footerState({ ...base, players: ps.slice(0, 2) }), { label: 'Start tournament', disabled: true, hint: 'Need at least 4 players (not paused)' });
+  assert.deepEqual(footerState({ ...base, rules: 'hard: balance matches' }), { label: 'Start tournament', disabled: true, hint: 'Fix rules to continue — line 1: Objectives cannot be hard.' });
+  assert.deepEqual(footerState({ ...base, rules: 'wat' }), { label: 'Start tournament', disabled: true, hint: 'Fix rules to continue — line 1: Unknown rule.' });
+  assert.deepEqual(footerState({ ...base, players: ps.slice(0, 2) }), { label: 'Start tournament', disabled: true, hint: 'Need at least 4 players (not paused).' });
 
   const round = { matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'] }], bench: [], charges: {}, violations: [] };
   const noObj = { ...base, rules: 'hard: #m with #f', rounds: [round] };
   assert.equal(validateRules({ ...base, players: [] }, parseRules('hard: #m with #f')).errors.length, 0);
   assert.deepEqual(footerState(noObj), { label: 'Generate next round', disabled: false, hint: null });
   const withObj = { ...base, rules: 'hard: #m with #f\nbalance matches', rounds: [round] };
-  assert.deepEqual(footerState(withObj), { label: 'Generate next round', disabled: true, hint: 'Enter all scores (0/1) to continue' });
+  assert.deepEqual(footerState(withObj), { label: 'Generate next round', disabled: true, hint: 'Enter all scores (0/1) to continue.' });
   const done = { matches: [{ ...round.matches[0], sa: 11, sb: 5 }], bench: [], charges: {}, violations: [] };
   assert.deepEqual(footerState({ ...withObj, rounds: [done] }), { label: 'Generate next round', disabled: false, hint: null });
   assert.deepEqual(footerState({ ...base, rounds: [round] }), { label: 'Generate next round', disabled: false, hint: null });
-  assert.equal(footerState({ mode: 'fixed', courts: 1, players: ps.slice(0, 1), paused: [], rules: '', rounds: [] }).hint, 'Need at least 2 sides (not paused)');
-  assert.equal(footerState({ ...base, players: ps.slice(0, 2), rounds: [round] }).hint, 'Need at least 4 players (not paused)');
+  assert.equal(footerState({ mode: 'fixed', courts: 1, players: ps.slice(0, 1), paused: [], rules: '', rounds: [] }).hint, 'Need at least 2 sides (not paused).');
+  assert.equal(footerState({ ...base, players: ps.slice(0, 2), rounds: [round] }).hint, 'Need at least 4 players (not paused).');
 });
 
 test('screen sublines and dirty marker for Change format', () => {
