@@ -1,4 +1,4 @@
-import { generateRound, canGenerate, minActiveUnits, computeStandings, isMatchDone, hasScore, parseRules, validateRules, needsScores, swapLastRound, recheckRounds, TAG_RE } from './algo.js';
+import { generateRound, canGenerate, minActiveUnits, computeStandings, isMatchDone, hasScore, parseRules, validateRules, needsScores, swapLastRound, recheckRounds, roundViolationMarks, TAG_RE } from './algo.js';
 
 const doc = typeof document !== 'undefined' ? document : null;
 const KEY = 'rallyup-v5';
@@ -444,7 +444,17 @@ const sideWins = (m, side) => {
   return side === 'a' ? sa > sb : sb > sa;
 };
 
-function matchHTML(m, mi, ri) {
+const WARN_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5V13"/><circle cx="12" cy="16.5" r="1.1" fill="currentColor" stroke="none"/></svg>';
+const HARD_WARN_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.4 3h11.2L21 6.4v11.2L17.6 21H6.4L3 17.6V6.4z"/><path d="M12 7.6V13"/><circle cx="12" cy="16.5" r="1.1" fill="currentColor" stroke="none"/></svg>';
+
+function flagHTML(rules) {
+  if (!rules.length) return '';
+  const hard = rules.some(r => r.hard);
+  const text = rules.map(r => `${r.hard ? 'Hard' : 'Soft'}: ${r.label}`).join(' · ');
+  return `<span class="rule-flag${hard ? ' hard' : ''}" role="img" aria-label="Rule violated: ${esc(text)}" title="${esc(text)}">${hard ? HARD_WARN_ICON : WARN_ICON}</span>`;
+}
+
+function matchHTML(m, mi, ri, marks = { match: [], a: [], b: [] }) {
   const sel = selected && selected.ri === ri ? selected.slot : null;
   const last = ri === state.rounds.length - 1;
   const team = (ids, side) => {
@@ -456,17 +466,19 @@ function matchHTML(m, mi, ri) {
     return `
     <div class="team${sideWins(m, side) ? ' winner' : ''}" data-side="${side}">
       <span class="names">${shown}<span class="winner-sr sr-only">${sideWins(m, side) ? ' winner' : ''}</span></span>
+      ${flagHTML(marks[side])}
       <span class="win-mark" aria-hidden="true">✓</span>
       <input class="score" type="number" inputmode="numeric" min="0" step="1" data-r="${ri}" data-m="${mi}" data-side="${side}" value="${m['s' + side] ?? ''}" aria-label="Court ${mi + 1}, side ${side === 'a' ? 1 : 2}, score for ${names}">
     </div>`;
   };
-  return `<div class="match" data-round="${ri}" data-match="${mi}"><div class="court">Court ${mi + 1}</div>${team(m.a, 'a')}${team(m.b, 'b')}</div>`;
+  return `<div class="match" data-round="${ri}" data-match="${mi}"><div class="court">Court ${mi + 1}${flagHTML(marks.match)}</div>${team(m.a, 'a')}${team(m.b, 'b')}</div>`;
 }
 
 function roundSummary(ri) {
   const r = state.rounds[ri];
-  const hard = (r.violations || []).filter(v => v.hard).length;
-  const soft = (r.violations || []).length - hard;
+  const sum = list => list.reduce((n, v) => n + v.count, 0);
+  const hard = sum((r.violations || []).filter(v => v.hard));
+  const soft = sum((r.violations || []).filter(v => !v.hard));
   const done = r.matches.filter(isMatchDone).length;
   return `${done}/${r.matches.length} scored${hard ? ` · ${hard} hard violation${plural(hard)}` : ''}${soft ? ` · ${soft} soft violation${plural(soft)}` : ''}`;
 }
@@ -478,18 +490,11 @@ function roundBodyHTML(ri) {
     const slot = `b-${idx}`;
     return slotHTML(ri, slot, id, sel, canSwapSlot(ri, slot), last);
   });
-  const hard = (round.violations || []).filter(v => v.hard);
-  const soft = (round.violations || []).filter(v => !v.hard);
-  const fmt = list => list.map(v => `${esc(v.rule)} (${v.count} violation${plural(v.count)})`).join(', ');
-  const violations = [
-    hard.length ? `<p class="error">Hard rules violated: ${fmt(hard)}</p>` : '',
-    soft.length ? `<p class="warn">Soft rules violated: ${fmt(soft)}</p>` : '',
-  ].join('');
+  const marks = roundViolationMarks(round, state);
   const swapText = last ? swapInstruction(ri) : '';
   const swapNote = last ? `<p class="note swap-note" id="swap-note-${ri}"${swapText ? '' : ' hidden'}>${esc(swapText)}</p>` : '';
   return `
-  <div class="matches">${round.matches.map((m, mi) => matchHTML(m, mi, ri)).join('')}</div>
-  ${violations}
+  <div class="matches">${round.matches.map((m, mi) => matchHTML(m, mi, ri, marks[mi])).join('')}</div>
   ${bench.length ? `<div class="bench"><span>Bench:</span>${bench.join('')}</div>` : ''}
   <div class="round-actions">${swapNote}<button class="icon-btn danger" data-action="delete-round" data-round="${ri}" aria-label="Delete round ${ri + 1}" title="Delete round">${TRASH_ICON}</button></div>`;
 }

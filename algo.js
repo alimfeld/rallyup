@@ -326,6 +326,29 @@ function countRuleViolations(rule, matches, hasTag, history) {
   return { count, unitCharges };
 }
 
+// Attribute each rule break to a match (against rules) or a side (with rules),
+// using the round's rules/tags snapshot. Mirrors countRuleViolations.
+export function roundViolationMarks(round, state) {
+  const snapshot = round?.tags && typeof round.tags === 'object' && !Array.isArray(round.tags) ? round.tags : null;
+  const tagSets = snapshot
+    ? new Map(Object.entries(snapshot).map(([id, tags]) => [id, new Set(tags || [])]))
+    : new Map((state?.players || []).map(p => [p.id, new Set(p.tags || [])]));
+  const hasTag = (id, tag) => !!tagSets.get(id)?.has(tag);
+  const rules = parseRules(round?.rules || '').rules;
+  return (round?.matches || []).map(m => {
+    const out = { match: [], a: [], b: [] };
+    for (const r of rules) {
+      if (r.type === 'with') {
+        for (const side of ['a', 'b']) if (withOffends(r, m[side], hasTag)) out[side].push(r);
+      } else if (r.type === 'against') {
+        const { offA, offB } = againstOffence(r, m.a, m.b, hasTag);
+        if (r.neg ? offA : offA || offB) out.match.push(r);
+      }
+    }
+    return out;
+  });
+}
+
 function balanceValue(rule, strengths) {
   if (rule.type === 'balance-matches') {
     let value = 0;

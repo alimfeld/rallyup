@@ -177,9 +177,12 @@ button.share-btn { margin-left: auto; flex: none; display: inline-flex; align-it
   flex-direction: column;
   gap: 4px;
 }
-.court { font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.court { display: flex; align-items: center; gap: 6px; font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .team { display: flex; align-items: center; gap: 10px; padding: 3px 0; }
 .team .names { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+/* rem keeps the flag the same rendered size in the smaller .court text row. */
+.rule-flag { flex: none; display: inline-flex; width: 1.2rem; height: 1.2rem; color: var(--muted); }
+.rule-flag svg { width: 100%; height: 100%; }
 .win-mark { flex: none; width: 1.2em; text-align: center; visibility: hidden; }
 .team.winner .win-mark { visibility: visible; }
 .team.winner input.score { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
@@ -292,7 +295,7 @@ header .sub { font-size: .78rem; color: var(--muted); }
 .tab:last-child { border-radius: 0 10px 10px 0; }
 .tab + .tab { margin-left: -1px; }
 .tab[aria-selected="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
-.icon-btn.danger:hover:not(:disabled), .icon-btn.danger:focus-visible, button.ghost.danger:not(:disabled):hover { color: var(--danger); }
+.icon-btn.danger:focus-visible, button.ghost.danger:focus-visible { color: var(--danger); }
 
 /* round accordions */
 .accordions { display: flex; flex-direction: column; gap: 10px; }

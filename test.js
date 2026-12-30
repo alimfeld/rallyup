@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert';
 import {
   generateRound, computeStandings, canGenerate, isMatchDone, hasScore,
-  parseRules, validateRules, needsScores, swapLastRound, recheckRounds,
+  parseRules, validateRules, needsScores, swapLastRound, recheckRounds, roundViolationMarks,
 } from './algo.js';
 import { parseState, footerState, modeLabel, parseEntryLine, parseEntryLines, playersText, swapSlotEnabled, scoreFromInput, clampCourts, parseSlot, playSummary, setupSummary, dirtySetup, sortPlayers } from './app.js';
 
@@ -167,6 +167,26 @@ test('hard #m with #f makes mixed teams; impossible hard rule returns null', () 
 
   const impossible = { ...state, courts: 1, players: ps.slice(0, 3).concat(ps[4]), rules: 'hard: #m with #f' };
   assert.equal(generateRound(impossible, seeded(4)), null);
+});
+
+test('roundViolationMarks puts against breaks on the match and with breaks on the side', () => {
+  const round = {
+    rules: '#club1 against #club2\n#m with #f\nhard: #a not against #b',
+    tags: { c1: ['club1'], c2: ['club2'], n1: [], n2: [], n3: [], n4: [], m: ['m'], f: ['f'], a1: ['a'], b1: ['b'] },
+    matches: [
+      { a: ['c1', 'n1'], b: ['n2', 'm'] },
+      { a: ['f', 'm'], b: ['c1', 'c2'] },
+      { a: ['a1', 'n3'], b: ['b1', 'n4'] },
+    ],
+  };
+  const marks = roundViolationMarks(round, { players: [], mode: 'rotating' });
+  assert.deepEqual(marks[0].match.map(r => r.label), ['#club1 against #club2']);
+  assert.deepEqual(marks[0].a, []);
+  assert.deepEqual(marks[0].b.map(r => r.label), ['#m with #f']);
+  assert.deepEqual(marks[1].match.map(r => [r.label, !!r.hard]), [['#club1 against #club2', false]]);
+  assert.deepEqual(marks[1].a, []);
+  assert.deepEqual(marks[1].b, []);
+  assert.deepEqual(marks[2].match.map(r => [r.label, r.hard]), [['#a not against #b', true]]);
 });
 
 test('soft violations are reported and charged; hard rules never break', () => {
