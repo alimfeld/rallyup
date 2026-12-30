@@ -291,6 +291,18 @@ function againstOffence(rule, A, B, hasTag) {
   return { offA: both, offB: both };
 }
 
+// Round tag snapshots are plain { id: [tag] } objects; anything else falls back to live players.
+function roundSnapshot(round) {
+  return round?.tags && typeof round.tags === 'object' && !Array.isArray(round.tags) ? round.tags : null;
+}
+
+function tagHasher(snapshot, state) {
+  const tagSets = snapshot
+    ? new Map(Object.entries(snapshot).map(([id, tags]) => [id, new Set(tags || [])]))
+    : new Map((state?.players || []).map(p => [p.id, new Set(p.tags || [])]));
+  return (id, tag) => !!tagSets.get(id)?.has(tag);
+}
+
 function countRuleViolations(rule, matches, hasTag, history) {
   let count = 0;
   const unitCharges = [];
@@ -329,11 +341,7 @@ function countRuleViolations(rule, matches, hasTag, history) {
 // Attribute each rule break to a match (against rules) or a side (with rules),
 // using the round's rules/tags snapshot. Mirrors countRuleViolations.
 export function roundViolationMarks(round, state) {
-  const snapshot = round?.tags && typeof round.tags === 'object' && !Array.isArray(round.tags) ? round.tags : null;
-  const tagSets = snapshot
-    ? new Map(Object.entries(snapshot).map(([id, tags]) => [id, new Set(tags || [])]))
-    : new Map((state?.players || []).map(p => [p.id, new Set(p.tags || [])]));
-  const hasTag = (id, tag) => !!tagSets.get(id)?.has(tag);
+  const hasTag = tagHasher(roundSnapshot(round), state);
   const rules = parseRules(round?.rules || '').rules;
   return (round?.matches || []).map(m => {
     const out = { match: [], a: [], b: [] };
@@ -526,10 +534,7 @@ function buildContext(state, rounds, rulesText = state.rules, tagSnapshot = null
   });
   const preferPlay = new Set(rounds.length ? (rounds[rounds.length - 1].bench || []) : []);
   const history = pairHistory(rounds);
-  const tagSets = tagSnapshot
-    ? new Map(Object.entries(tagSnapshot).map(([id, tags]) => [id, new Set(tags || [])]))
-    : new Map((state.players || []).map(p => [p.id, new Set(p.tags || [])]));
-  const hasTag = (id, tag) => !!tagSets.get(id)?.has(tag);
+  const hasTag = tagHasher(tagSnapshot, state);
   const standings = computeStandings(active, rounds);
   const ranks = new Map(standings.map(row => [row.id, row.rank]));
   const evaluate = makeEvaluator({
@@ -598,8 +603,7 @@ function roundCheck(state, ri) {
   const rounds = state.rounds || [];
   const round = rounds[ri];
   if (!round || typeof round.rules !== 'string') return null;
-  const snapshot = round.tags && typeof round.tags === 'object' && !Array.isArray(round.tags) ? round.tags : null;
-  const ctx = buildContext(state, rounds.slice(0, ri), round.rules, snapshot);
+  const ctx = buildContext(state, rounds.slice(0, ri), round.rules, roundSnapshot(round));
   if (!ctx) return null;
   const res = ctx.evaluate(round.matches, true);
   const inRound = new Set([...round.bench, ...round.matches.flatMap(m => [...m.a, ...m.b])]);
