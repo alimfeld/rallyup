@@ -2,10 +2,10 @@
 
 Minimal single-screen PWA to run a small tournament (pickleball, etc.).
 
-1. Pick **Format** on the Setup screen: **Rotating partners** (two players per side, new partners each round) or **Fixed sides** (one player or pair per side — `Alice` or `Alice & Bob`), then press **Choose format**.
-2. Set courts, add players, optionally add rules, then press **Start tournament**.
-3. Enter scores; standings update live. Press **Generate next round** after entering scores when a rules objective needs standings. Rounds show up as you play.
-4. After Start, the Play header has a cog that opens **Setup** (edits apply live); the cog returns to Play from Setup (the same as **Resume play**) and is disabled before Start. Setup header also holds **Restart** (rotate icon: clears rounds, scores and pauses; keeps format, players and rules) and **Exit** (exit icon: deletes everything and returns to format selection). Two tabs switch between **Play** (each round is an accordion, newest first) and **Standings** (leaderboard). Rounds are shown newest-first with the latest round open.
+1. On the Setup screen pick **Format**: **Rotating partners** (two players per side, new partners each round) or **Fixed sides** (one player or pair per side — `Alice` or `Alice & Bob`), set courts, add players and optionally add rules, then press **Start tournament**.
+2. Enter scores on the Play tab; standings update live. The footer action **Generate next round** stays available on both Play and Standings (when scores are required by a rules objective, they must be entered first).
+3. After Start, the Play header has a cog that opens **Setup** (edits apply live); Setup has a Play icon in the same header spot to return. Reset actions live at the bottom of Setup only after Start: **Clear rounds & scores** (keeps format, players and rules; clears pauses) and **Start over (delete all)** (returns to an empty Setup).
+4. Two tabs switch between **Play** (each round is an accordion, newest first, latest open) and **Standings** (leaderboard). Scores stay editable in any round.
 
 ## Players and tags
 
@@ -23,7 +23,7 @@ Alice & Bob #club1
 
 ## Rules (optional)
 
-One rule per line, keywords case-insensitive, blank lines ignored. Unmarked rules are **soft priority 1**; write `hard:` to enforce, or `soft N:` for higher priority (higher N first). Rules with the same priority are compared in the order written. Objectives are always soft; `hard:` on an objective is an error.
+Rule syntax and examples are in the **Syntax** dialog next to the Rules heading. One rule per line, keywords case-insensitive, blank lines ignored. Unmarked rules are **soft priority 1**; write `hard:` to enforce, or `soft N:` for higher priority (higher N first). Rules with the same priority are compared in the order written. Objectives are always soft; `hard:` on an objective is an error.
 
 ```
 hard: #m with #f
@@ -48,7 +48,7 @@ soft 1: balance matches
 - Objective order: hard rules (never violated) → play/bench fairness → soft rules by priority → built-in history defaults → cumulative soft-violation burden fairness (spreads inevitable violations across players/units over rounds).
 - If hard rules cannot all be met, the round is not generated and the hard rules are named. When the candidate space is small the best arrangement is found exactly; larger fields use time-capped randomized search plus a hard-rule feasibility search, and show any soft-rule violations on the round.
 - Rules can be edited before Start and between rounds, applying only to future rounds. If hard rules force fewer legal matches than courts, the round simply has fewer matches.
-- In the last round, players on a side with no score yet and on the bench can be hand-edited: select two of them to swap. Violations (hard rules shown in red) and charges are recalculated with the rules and player tags that round was generated under; swapping locks for a side as soon as its score is entered, and swapping is only available in the last round; scores remain editable in any round.
+- Scores remain editable in any round. Hard rule violations are flagged in red; soft ones in muted ink. To change an arrangement, delete the round and generate again.
 - State is saved in localStorage (`rallyup-v5`). No legacy compatibility.
 
 ## Run

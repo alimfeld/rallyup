@@ -2,9 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert';
 import {
   generateRound, computeStandings, canGenerate, isMatchDone, hasScore,
-  parseRules, validateRules, needsScores, swapLastRound, recheckRounds, roundViolationMarks,
+  parseRules, validateRules, needsScores, recheckRounds, roundViolationMarks,
 } from './algo.js';
-import { parseState, footerState, modeLabel, parseEntryLine, parseEntryLines, playersText, swapSlotEnabled, scoreFromInput, clampCourts, parseSlot, playSummary, setupSummary, dirtySetup, sortPlayers } from './app.js';
+import { parseState, footerState, modeLabel, parseEntryLine, parseEntryLines, playersText, scoreFromInput, clampCourts, playSummary, sortPlayers } from './app.js';
 
 const ids = n => Array.from({ length: n }, (_, i) => 'p' + (i + 1));
 const players = (n, tags = []) => ids(n).map((id, i) => ({ id, name: id, tags: tags[i] || [] }));
@@ -392,13 +392,12 @@ test('parseState validates the new schema only', () => {
   assert.deepEqual(s.rounds[0].violations, [{ rule: '#m with #f', count: 1 }]);
   assert.equal(s.rounds[0].matches[0].sa, 0);
   assert.equal(s.damaged, true);
-  assert.equal(parseState('{bad').mode, null);
+  assert.equal(parseState('{bad').mode, 'rotating');
   assert.equal(parseState('{bad').damaged, true);
   assert.equal(parseState(null).damaged, undefined);
   assert.equal(parseState(JSON.stringify({ mode: 'rotating', players: [{ id: 'p1', name: 'A', tags: [] }] })).damaged, undefined);
   const bogus = parseState(JSON.stringify({ mode: 'bogus', entered: true, courts: 99, rounds: [{ matches: [], bench: [] }] }));
-  assert.equal(bogus.mode, null);
-  assert.equal(bogus.mode, null);
+  assert.equal(bogus.mode, 'rotating');
   assert.equal(bogus.rounds.length, 0);
   assert.equal(bogus.courts, 10);
   assert.equal(parseState(JSON.stringify({ mode: 'fixed', players: [], rounds: [{ matches: [{ a: ['x', 'y'], b: ['z', 'w'] }], bench: [] }] })).rounds.length, 0);
@@ -499,15 +498,10 @@ test('footerState: rule errors, score gating only with objectives, player minimu
   assert.equal(footerState({ ...base, players: ps.slice(0, 2), rounds: [round] }).hint, 'Need at least 4 players (not paused).');
 });
 
-test('screen sublines and dirty marker for Change format', () => {
+test('screen sublines', () => {
   const base = { mode: 'rotating', courts: 2, players: players(4), paused: [], rules: '', rounds: [] };
   assert.equal(playSummary(base), 'Rotating partners · 2 courts · 4 players');
   assert.equal(playSummary({ ...base, mode: 'fixed', courts: 1, players: players(2), paused: ['p1'] }), 'Fixed sides · 1 court · 2 sides · 1 paused');
-  assert.equal(setupSummary(base), 'Rotating partners');
-  assert.equal(setupSummary({ ...base, rules: 'wat' }), 'Rotating partners · 1 rule error');
-  assert.equal(dirtySetup({ ...base, players: [] }), false);
-  assert.equal(dirtySetup({ ...base, players: [], courts: 1 }), true);
-  assert.equal(dirtySetup({ ...base, players: [] , rounds: [{}] }), true);
 });
 
 test('player pills sort case-insensitively with numeric names', () => {
@@ -578,123 +572,6 @@ test('hard-rule finder runs when sampling misses at a smaller court count', () =
     assert.equal(team.map(id => ps.find(p => p.id === id).tags[0]).sort().join(''), 'fm');
   }
   assert.deepEqual(generateRound(state, () => 0.99), round);
-});
-
-test('slot keys parse consistently', () => {
-  assert.deepEqual(parseSlot('0-a-1'), { mi: 0, side: 'a', idx: 1 });
-  assert.deepEqual(parseSlot('b-2'), { bench: 2 });
-});
-
-test('swap targets: only other unscored teams or the bench', () => {
-  const round = {
-    matches: [
-      { a: ['p1', 'p2'], b: ['p3', 'p4'] },
-      { a: ['p5', 'p6'], b: ['p7', 'p8'], sa: 11, sb: 5 },
-    ],
-    bench: ['p9', 'p10'],
-  };
-  assert.equal(swapSlotEnabled(round, null, '1-a-0'), false);
-  assert.equal(swapSlotEnabled(round, null, '0-a-0'), true);
-  assert.equal(swapSlotEnabled(round, null, 'b-1'), true);
-  assert.equal(swapSlotEnabled(round, '0-a-0', '0-a-0'), true);
-  assert.equal(swapSlotEnabled(round, '0-a-0', '0-a-1'), false);
-  assert.equal(swapSlotEnabled(round, '0-a-0', '0-b-0'), true);
-  assert.equal(swapSlotEnabled(round, '0-a-0', 'b-0'), true);
-  assert.equal(swapSlotEnabled(round, 'b-0', 'b-1'), false);
-  assert.equal(swapSlotEnabled(round, 'b-0', '0-a-0'), true);
-  const solo = { matches: [{ a: ['p1'], b: ['p2'], sa: 3, sb: 1 }, { a: ['p3'], b: ['p4'], sb: 5 }], bench: [] };
-  assert.equal(swapSlotEnabled(solo, null, '1-a-0'), false);
-  const soloBench = { ...solo, bench: ['p5'] };
-  assert.equal(swapSlotEnabled(soloBench, null, '1-a-0'), true);
-  assert.equal(swapSlotEnabled(soloBench, null, 'b-0'), true);
-  assert.equal(swapSlotEnabled(soloBench, '1-a-0', 'b-0'), true);
-});
-
-test('manual swap: last round only, unscored slots, same-team ignored, recomputes violations', () => {
-  const state = {
-    mode: 'rotating', courts: 1, paused: [], rules: '#a not with #a',
-    players: [
-      { id: 'a1', name: 'a1', tags: ['a'] }, { id: 'a2', name: 'a2', tags: ['a'] },
-      { id: 'b1', name: 'b1', tags: [] }, { id: 'b2', name: 'b2', tags: [] },
-      { id: 'b3', name: 'b3', tags: [] }, { id: 'b4', name: 'b4', tags: [] },
-    ],
-    rounds: [{
-      matches: [{ a: ['a1', 'b1'], b: ['a2', 'b2'] }],
-      bench: ['b3', 'b4'],
-      violations: [], charges: {}, rules: '#a not with #a',
-    }],
-  };
-  const round = state.rounds[0];
-  // same team and bench-bench are no-ops
-  assert.equal(swapLastRound(state, { mi: 0, side: 'a', idx: 0 }, { mi: 0, side: 'a', idx: 1 }), false);
-  assert.equal(swapLastRound(state, { bench: 0 }, { bench: 1 }), false);
-
-  // match <-> match: puts a1 with a2, breaks the soft rule and charges both
-  assert.equal(swapLastRound(state, { mi: 0, side: 'a', idx: 1 }, { mi: 0, side: 'b', idx: 0 }), true);
-  assert.deepEqual(round.matches[0], { a: ['a1', 'a2'], b: ['b1', 'b2'] });
-  assert.deepEqual(round.violations, [{ rule: '#a not with #a', count: 1 }]);
-  assert.deepEqual(round.charges, { a1: 1, a2: 1 });
-
-  // bench <-> match: fixes it again and clears the charge
-  assert.equal(swapLastRound(state, { mi: 0, side: 'a', idx: 1 }, { bench: 0 }), true);
-  assert.deepEqual(round.matches[0], { a: ['a1', 'b3'], b: ['b1', 'b2'] });
-  assert.deepEqual(round.bench, ['a2', 'b4']);
-  assert.deepEqual(round.violations, []);
-  assert.deepEqual(round.charges, {});
-
-  // an entered score locks only that side; the other side and bench stay swappable
-  round.matches[0].sa = 11;
-  const before = JSON.stringify(round);
-  assert.equal(swapLastRound(state, { mi: 0, side: 'a', idx: 0 }, { bench: 0 }), false);
-  assert.equal(JSON.stringify(round), before);
-  assert.equal(swapLastRound(state, { mi: 0, side: 'b', idx: 0 }, { bench: 0 }), true);
-  round.matches[0].sa = null;
-  assert.equal(swapLastRound(state, { mi: 0, side: 'a', idx: 0 }, { bench: 0 }), true);
-});
-
-test('manual swap: hard violations are flagged, snapshot rules are used', () => {
-  const state = {
-    mode: 'rotating', courts: 1, paused: [], rules: 'hard: #a with #b',
-    players: [
-      { id: 'a1', name: 'a1', tags: ['a'] }, { id: 'a2', name: 'a2', tags: ['a'] },
-      { id: 'b1', name: 'b1', tags: ['b'] }, { id: 'b2', name: 'b2', tags: ['b'] },
-    ],
-    rounds: [{
-      matches: [{ a: ['a1', 'b1'], b: ['a2', 'b2'] }],
-      bench: [],
-      violations: [], charges: {}, rules: 'hard: #a with #b',
-    }],
-  };
-  // rules edited after generation must not change what this round is judged against
-  state.rules = 'hard: #a not with #b';
-  const round = state.rounds[0];
-  assert.equal(swapLastRound(state, { mi: 0, side: 'a', idx: 0 }, { mi: 0, side: 'b', idx: 1 }), true);
-  assert.deepEqual(round.matches[0], { a: ['b2', 'b1'], b: ['a2', 'a1'] });
-  assert.deepEqual(round.violations, [{ rule: '#a with #b', count: 2, hard: true }]);
-  assert.deepEqual(round.charges, {});
-  // swapping back clears violations
-  assert.equal(swapLastRound(state, { mi: 0, side: 'a', idx: 0 }, { mi: 0, side: 'b', idx: 1 }), true);
-  assert.deepEqual(round.violations, []);
-});
-
-test('manual swap: refused when the round has no rules snapshot', () => {
-  const state = {
-    mode: 'rotating', courts: 1, paused: [], rules: '',
-    players: [
-      { id: 'a1', name: 'a1', tags: [] }, { id: 'a2', name: 'a2', tags: [] },
-      { id: 'b1', name: 'b1', tags: [] }, { id: 'b2', name: 'b2', tags: [] },
-    ],
-    rounds: [{
-      matches: [{ a: ['a1', 'a2'], b: ['b1', 'b2'] }],
-      bench: [],
-      violations: [{ rule: 'old rule', count: 1 }],
-      charges: { a1: 1 },
-    }],
-  };
-  const round = state.rounds[0];
-  const before = JSON.stringify(round);
-  assert.equal(swapLastRound(state, { mi: 0, side: 'a', idx: 1 }, { mi: 0, side: 'b', idx: 0 }), false);
-  assert.equal(JSON.stringify(round), before);
 });
 
 test('recheckRounds uses the round tag snapshot, not later tag edits', () => {

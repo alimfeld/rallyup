@@ -593,7 +593,7 @@ export function generateRound(state, rng = Math.random) {
 }
 
 // Recompute a round's violations/charges against its rules snapshot and the rounds
-// before it, so manual swaps and deleted earlier rounds stay consistent.
+// before it, so deleted earlier rounds stay consistent.
 function roundCheck(state, ri) {
   const rounds = state.rounds || [];
   const round = rounds[ri];
@@ -616,33 +616,4 @@ export function recheckRounds(state, from = 0) {
     rounds[ri].violations = check.violations;
     rounds[ri].charges = check.charges;
   }
-}
-
-// Manually swap two player slots in the last round. Only bench and unscored-match slots
-// are swappable; same-team pairs are ignored.
-export function swapLastRound(state, a, b) {
-  const rounds = state.rounds || [];
-  const round = rounds[rounds.length - 1];
-  if (!round) return false;
-  const slot = s => {
-    if (!s) return null;
-    if (s.bench !== undefined) {
-      return s.bench >= 0 && s.bench < round.bench.length ? { arr: round.bench, idx: s.bench } : null;
-    }
-    const m = round.matches[s.mi];
-    if (!m || (s.side !== 'a' && s.side !== 'b') || hasScore(m['s' + s.side])) return null;
-    const arr = m[s.side];
-    return s.idx >= 0 && s.idx < arr.length ? { arr, idx: s.idx } : null;
-  };
-  const ra = slot(a), rb = slot(b);
-  if (!ra || !rb || ra.arr === rb.arr) return false;
-  [ra.arr[ra.idx], rb.arr[rb.idx]] = [rb.arr[rb.idx], ra.arr[ra.idx]];
-  const check = roundCheck(state, rounds.length - 1);
-  if (!check) {
-    [ra.arr[ra.idx], rb.arr[rb.idx]] = [rb.arr[rb.idx], ra.arr[ra.idx]];
-    return false;
-  }
-  round.violations = check.violations;
-  round.charges = check.charges;
-  return true;
 }

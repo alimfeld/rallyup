@@ -9,6 +9,7 @@
   --accent-ink: #fff;
   --chip-bg: #e8edea;
   --danger: #b42318;
+  --warn: #b45309;
   --hover: rgba(20, 32, 26, .08);
   --divider: rgba(20, 32, 26, .12);
 }
@@ -23,6 +24,7 @@
     --accent-ink: #052e16;
     --chip-bg: #222d27;
     --danger: #f87171;
+    --warn: #fbbf24;
     --hover: rgba(232, 239, 233, .08);
     --divider: rgba(232, 239, 233, .16);
   }
@@ -59,9 +61,7 @@ html { scroll-padding-top: 64px; }
   gap: 14px;
 }
 h1 { font-size: 1.5rem; margin: 0; }
-h2 { font-size: 1.25rem; margin: 0; }
 legend { font-size: 1rem; font-weight: 600; padding: 0; margin: 0 0 8px; }
-.modes { display: flex; flex-direction: column; gap: 14px; }
 fieldset.block { border: 0; padding: 0; margin: 0; min-width: 0; }
 button {
   font: inherit;
@@ -83,7 +83,7 @@ button.ghost { border-color: transparent; background: transparent; color: var(--
 .setup-actions svg { width: 18px; height: 18px; flex: none; }
 button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .chip-wrap :focus-visible, .acc-head:focus-visible { outline-offset: -2px; }
-label { display: flex; flex-direction: column; gap: 5px; font-size: .82rem; color: var(--muted); }
+label { display: flex; flex-direction: column; gap: 5px; font-size: .8rem; color: var(--muted); }
 input {
   font: inherit;
   font-size: 16px; /* < 16px makes iOS zoom on focus */
@@ -100,10 +100,10 @@ header { display: flex; flex-wrap: wrap; align-items: center; justify-content: s
 .setup-section { display: flex; flex-direction: column; gap: 8px; }
 .setup-section + .setup-section { margin-top: 6px; }
 .section-head { display: flex; align-items: center; gap: 8px; }
-.section-title { margin: 0; font-size: .95rem; font-weight: 600; color: var(--ink); }
-.section-count { margin-left: 2px; font-size: .82rem; font-weight: 400; color: var(--muted); }
-button.share-btn { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 4px; border: 0; padding: 3px 8px; font-size: .88rem; white-space: nowrap; }
-.share-btn svg { width: 14px; height: 14px; flex: none; }
+.section-title { margin: 0; font-size: 1rem; font-weight: 600; color: var(--ink); }
+.section-count { margin-left: 2px; font-size: .8rem; font-weight: 400; color: var(--muted); }
+button.section-btn { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 4px; border: 0; padding: 3px 8px; font-size: .88rem; white-space: nowrap; }
+.section-btn svg { width: 14px; height: 14px; flex: none; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip-wrap {
   display: inline-flex;
@@ -147,15 +147,12 @@ button.share-btn { margin-left: auto; flex: none; display: inline-flex; align-it
 .chip.paused .chip-name { text-decoration: line-through; }
 .add-row { display: flex; gap: 8px; }
 .add-row input { flex: 1; }
-.rules-badge { font-size: .8rem; }
-.rules-badge.error { color: var(--danger); }
-.rules-badge.warn { color: var(--ink); }
 .rules-textarea {
   width: 100%;
   display: block;
   field-sizing: content;
-  min-height: 10em; /* 6 placeholder lines + padding/border; 9em clips the last line */
-  overflow-x: hidden; /* Safari adds a phantom horizontal scrollbar for the placeholder */
+  min-height: 4.5em;
+  overflow-x: hidden;
   font: 16px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
   color: var(--ink);
   background: var(--bg);
@@ -165,6 +162,29 @@ button.share-btn { margin-left: auto; flex: none; display: inline-flex; align-it
 }
 .rules-msg { display: flex; flex-direction: column; gap: 2px; }
 .rules-msg:empty { display: none; }
+.help-dialog {
+  width: min(100% - 28px, 480px);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--ink);
+  padding: 16px;
+}
+.help-dialog[open] { display: flex; flex-direction: column; gap: 10px; }
+.help-dialog::backdrop { background: rgba(0, 0, 0, .4); }
+.dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dialog-title { font-size: 1.1rem; margin: 0; }
+.dialog-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.rules-examples {
+  margin: 0;
+  padding: 8px 10px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font: 14px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 #banner:empty { display: none; }
 
 .matches { display: flex; flex-direction: column; gap: 10px; }
@@ -182,6 +202,7 @@ button.share-btn { margin-left: auto; flex: none; display: inline-flex; align-it
 .team .names { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 /* rem keeps the flag the same rendered size in the smaller .court text row. */
 .rule-flag { flex: none; display: inline-flex; width: 1.2rem; height: 1.2rem; color: var(--muted); }
+.rule-flag.hard { color: var(--danger); }
 .rule-flag svg { width: 100%; height: 100%; }
 .win-mark { flex: none; width: 1.2em; text-align: center; visibility: hidden; }
 .team.winner .win-mark { visibility: visible; }
@@ -197,24 +218,8 @@ button.share-btn { margin-left: auto; flex: none; display: inline-flex; align-it
 }
 .team input.score::-webkit-inner-spin-button,
 .team input.score::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-.bench { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: .85rem; color: var(--muted); margin-top: 10px; }
-.slot {
-  display: inline-flex;
-  align-items: center;
-  font: inherit;
-  color: var(--ink);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  padding: 1px 6px;
-  font-weight: 600;
-  cursor: default;
-}
-.slot.editable { border-style: dashed; border-color: var(--line); cursor: pointer; min-width: 24px; }
-.slot.selected { border: 1px solid var(--accent); color: var(--accent); }
-.slot:disabled { color: var(--ink); opacity: 1; }
-.bench .slot { font-weight: 400; }
-.swap-note { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bench { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: .88rem; color: var(--muted); margin-top: 10px; }
+.bench-name { color: var(--ink); }
 .round-actions { display: flex; align-items: center; gap: 8px; }
 .round-actions button { margin-left: auto; flex: none; }
 
@@ -244,7 +249,7 @@ footer.bar .inner { width: 100%; display: flex; flex-direction: column; gap: 6px
 .hint { margin: 0; font-size: .8rem; color: var(--muted); }
 .hint.error, .hint.warn { display: flex; align-items: flex-start; gap: 4px; }
 .hint.error { color: var(--danger); }
-.hint.warn { color: var(--ink); }
+.hint.warn { color: var(--warn); }
 .hint.error svg, .hint.warn svg { width: 1em; height: 1em; flex: none; margin-top: .12em; }
 .hint code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .95em; background: var(--chip-bg); border-radius: 4px; padding: 1px 4px; }
 .hint:empty { display: none; }
@@ -267,7 +272,7 @@ footer.bar button { flex: 1; padding: 14px; }
 }
 .mode-card input { position: absolute; opacity: 0; pointer-events: none; }
 .mode-card strong { font-size: 1.1rem; }
-.mode-card span { font-size: .85rem; color: var(--muted); }
+.mode-card span { font-size: .88rem; color: var(--muted); }
 .mode-card:active { border-color: var(--accent); }
 .mode-card:has(input:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .mode-card:has(input:checked)::after { content: '✓'; position: absolute; top: 11px; right: 13px; color: var(--accent); font-weight: 700; }
@@ -276,7 +281,7 @@ footer.bar button { flex: 1; padding: 14px; }
 /* tournament header */
 header .title { display: flex; flex-direction: column; min-width: 0; }
 #setup-heading:focus { outline: none; }
-header .sub { font-size: .78rem; color: var(--muted); }
+header .sub { font-size: .8rem; color: var(--muted); }
 .icon-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; border: 0; background: transparent; color: var(--muted); padding: 8px; }
 .icon-btn svg { width: 22px; height: 22px; }
 .icon-btn:disabled { opacity: .35; cursor: default; }
@@ -337,7 +342,7 @@ header .sub { font-size: .78rem; color: var(--muted); }
 /* touch targets: 44px minimum on touch devices */
 @media (pointer: coarse) {
   button, input { min-height: 44px; }
-  .chip, .chip-action, button.slot { min-width: 44px; }
+  .chip, .chip-action { min-width: 44px; }
 }
 
 /* wide screens: tablet landscape and up */
