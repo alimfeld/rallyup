@@ -580,7 +580,7 @@ function playHTML() {
   <section role="tabpanel" id="panel-standings" aria-labelledby="tab-standings"${activeTab === 'standings' ? '' : ' hidden'}>
     ${standingsBodyHTML()}
   </section>
-  ${activeTab === 'play' ? playFooterHTML() : ''}`;
+  ${playFooterHTML()}`;
 }
 
 function cogButton(action) {
