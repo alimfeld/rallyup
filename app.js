@@ -236,7 +236,6 @@ let activeTab = started() && savedTab === 'standings' ? 'standings' : 'play';
 let setupOpen = !started() || initialRulesError;
 let openRound = started() ? state.rounds.length - 1 : null;
 const saveTab = () => { try { if (doc) localStorage.setItem(TAB_KEY, activeTab); } catch {} };
-let rulesOpen = initialRulesError || !!state.rules.trim();
 let editingId = null;
 let pendingMode = 'rotating';
 let selected = null; // { ri, slot } for a pending manual swap
@@ -278,12 +277,12 @@ function rulesMsgHTML() {
 }
 
 function rulesBadge(s = state) {
-  const { errors, warnings } = rulesInfo(s);
+  const { parsed, errors, warnings } = rulesInfo(s);
   const text = [
     errors.length ? `${errors.length} rule error${plural(errors.length)}` : '',
     warnings.length ? `${warnings.length} rule warning${plural(warnings.length)}` : '',
   ].filter(Boolean).join(', ');
-  return { text, cls: errors.length ? 'error' : warnings.length ? 'warn' : '', hasErrors: errors.length > 0 };
+  return { count: parsed.rules.length, text, cls: errors.length ? 'error' : warnings.length ? 'warn' : '', hasErrors: errors.length > 0 };
 }
 const badgeClass = badge => 'rules-badge ' + badge.cls;
 
@@ -322,12 +321,13 @@ function setupHTML() {
     ${state.players.length ? `<p class="note">Select a name to edit; its icon pauses, resumes or removes.</p>` : ''}
   </div>
   <div class="setup-section">
-    <details class="rules-box" ${rulesOpen ? 'open' : ''}>
-      <summary>Rules (optional)<span class="${badgeClass(badge)}" id="rules-sum">${badge.text}</span></summary>
-      <textarea id="rules" spellcheck="false" aria-label="Rules" aria-describedby="rules-msg"${badge.hasErrors ? ' aria-invalid="true"' : ''} placeholder="${rulesPlaceholder}">${esc(state.rules)}</textarea>
-      <div class="rules-msg" id="rules-msg">${rulesMsgHTML()}</div>
-      <p class="note">One rule per line. Soft by default; <code>hard:</code> enforces, <code>soft N:</code> sets priority (higher first). Fairness and no-repeat are built in.</p>
-    </details>
+    <div class="section-head">
+      <h3 class="section-title">Rules <span class="section-count" id="rules-count">(${badge.count})</span></h3>
+      <span class="${badgeClass(badge)}" id="rules-sum">${badge.text}</span>
+    </div>
+    <textarea class="rules-textarea" id="rules" spellcheck="false" aria-label="Rules" aria-describedby="rules-msg"${badge.hasErrors ? ' aria-invalid="true"' : ''} placeholder="${rulesPlaceholder}">${esc(state.rules)}</textarea>
+    <div class="rules-msg" id="rules-msg">${rulesMsgHTML()}</div>
+    <p class="note">One rule per line. Soft by default; <code>hard:</code> enforces, <code>soft N:</code> sets priority (higher first). Fairness and no-repeat are built in.</p>
   </div>`;
 }
 
@@ -853,7 +853,6 @@ doc?.addEventListener('click', e => {
       activeTab = 'play';
       saveTab();
       openRound = null;
-      rulesOpen = false;
       editingId = null;
       addError = '';
       errorMsg = '';
@@ -947,10 +946,6 @@ doc?.addEventListener('submit', e => {
 doc?.addEventListener('toggle', e => {
   const d = e.target;
   if (!d.isConnected || !d.matches) return;
-  if (d.matches('.rules-box')) {
-    rulesOpen = d.open;
-    return;
-  }
   if (!d.matches('details.acc')) return;
   const ri = Number(d.dataset.round);
   if (d.open) openRound = ri;
@@ -1003,6 +998,8 @@ doc?.addEventListener('input', e => {
     const badge = rulesBadge();
     const sum = document.getElementById('rules-sum');
     if (sum) { sum.textContent = badge.text; sum.className = badgeClass(badge); }
+    const count = document.getElementById('rules-count');
+    if (count) count.textContent = `(${badge.count})`;
     t.setAttribute('aria-invalid', String(badge.hasErrors));
     errorMsg = '';
     refreshDerived();

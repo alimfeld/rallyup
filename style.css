@@ -144,26 +144,10 @@ button.share-btn { margin-left: auto; flex: none; display: inline-flex; align-it
 .chip.paused .chip-name { text-decoration: line-through; }
 .add-row { display: flex; gap: 8px; }
 .add-row input { flex: 1; }
-.rules-box { padding: 0; }
-.rules-box summary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  cursor: pointer;
-  font-size: .95rem;
-  font-weight: 600;
-  color: var(--ink);
-  list-style: none;
-}
-.rules-box summary::-webkit-details-marker { display: none; }
-.rules-box summary::after { content: '▸'; margin-left: auto; color: var(--muted); font-size: .8rem; }
-.rules-box[open] summary::after { content: '▾'; }
 .rules-badge.error { color: var(--danger); }
 .rules-badge.warn { color: var(--ink); }
-.rules-box textarea {
+.rules-textarea {
   width: 100%;
-  margin: 8px 0;
   display: block;
   field-sizing: content;
   min-height: 10em; /* 6 placeholder lines + padding/border; 9em clips the last line */
