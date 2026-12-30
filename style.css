@@ -299,11 +299,13 @@ header .sub { font-size: .78rem; color: var(--muted); }
   top: env(safe-area-inset-top, 0px);
   z-index: 2;
   display: flex;
-  gap: 6px;
   padding: 6px 0;
   background: var(--bg);
 }
-.tab { flex: 1; font-weight: 600; color: var(--muted); }
+.tab { flex: 1; font-weight: 600; color: var(--muted); border-radius: 0; }
+.tab:first-child { border-radius: 10px 0 0 10px; }
+.tab:last-child { border-radius: 0 10px 10px 0; }
+.tab + .tab { margin-left: -1px; }
 .tab[aria-selected="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
 .icon-btn.danger:hover:not(:disabled), .icon-btn.danger:focus-visible, button.ghost.danger:not(:disabled):hover { color: var(--danger); }
 
