@@ -489,17 +489,23 @@ function standingsBodyHTML() {
     .map(r => {
       const scored = r.wins + r.losses + r.draws > 0;
       const tag = paused.has(r.id) ? ' <span class="paused-tag">paused</span>' : '';
-      const sub = scored ? `${r.wins}-${r.losses}-${r.draws} · ${fmtDiff(r.diff)} · ${r.played} GP` : `not scored · ${r.played} GP`;
+      const doneCount = r.wins + r.losses + r.draws;
+      const progress = !r.played ? 'no matches'
+        : doneCount === r.played ? `${r.played} match${plural(r.played)}`
+        : `${doneCount}/${r.played} scored`;
+      const record = doneCount ? `${r.wins}W-${r.losses}L-${r.draws}D · ${progress}` : progress;
       return `<li class="lb-row">
-        <div class="lb-main"><span class="lb-name"><span class="lb-rank">${r.rank}.</span> ${esc(r.name)}${tag}</span><span class="lb-pct">${scored ? fmtPct(r.pct) : '–'}</span></div>
-        <div class="lb-sub">${sub}</div>
+        <span class="lb-name"><span class="lb-rank">${r.rank}.</span> ${esc(r.name)}${tag}</span>
+        <span class="lb-pct">${scored ? fmtPct(r.pct) : '–'}</span>
+        <span class="lb-sub">${record}</span>
+        <span class="lb-diff">${scored ? fmtDiff(r.diff) : ''}</span>
       </li>`;
     })
     .join('');
   return `
   ${anyScored ? '' : '<p class="note">No scores yet. Enter scores on the Play tab.</p>'}
   <ul class="leaderboard">${rows}</ul>
-  <p class="note">GP = games scheduled · W-L-D and Win% count scored games only · ranked by Win%, then +/−.</p>`;
+  <p class="note">Ranked by win %, then point diff.</p>`;
 }
 
 const ICONS = {
