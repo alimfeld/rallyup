@@ -99,6 +99,13 @@ test('zero-config rotating doubles: fair bench, no repeated partners', () => {
   assert.equal(new Set(partners).size, partners.length, 'no repeated partners: ' + partners);
 });
 
+test('exact-budget fields are searched exactly (rng-independent)', () => {
+  const rot = { mode: 'rotating', courts: 2, players: players(10), paused: [], rules: '', rounds: [] };
+  assert.deepEqual(generateRound(rot, seeded(1)), generateRound(rot, seeded(2)));
+  const fix = { mode: 'fixed', courts: 4, players: players(12), paused: [], rules: '', rounds: [] };
+  assert.deepEqual(generateRound(fix, seeded(1)), generateRound(fix, seeded(2)));
+});
+
 test('implicit default rules never show as violations', () => {
   const state = { mode: 'rotating', courts: 1, players: players(4), paused: [], rules: '', rounds: [] };
   for (let i = 0; i < 4; i++) state.rounds.push(generateRound(state, seeded(i + 1)));

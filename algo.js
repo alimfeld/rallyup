@@ -236,12 +236,12 @@ function sampleCandidate(items, k, mode, counts, rng) {
   return randomPairs(teams, rng).map(([t1, t2]) => ({ a: t1, b: t2 }));
 }
 
-// shortcut: exact enumeration below EXACT_BUDGET; larger fields use randomized
-// sampling capped by SAMPLE_TRIALS, plus a backtracking feasibility search capped
-// by HARD_STEPS for hard rules. Budgets are deterministic (no wall clock), so
-// results depend only on the rng. Upgrade to a real local search if soft-rule
-// optimization on large fields matters.
-const EXACT_BUDGET = 20000;
+// shortcut: exact enumeration below EXACT_BUDGET candidates; larger fields use
+// randomized sampling capped by SAMPLE_TRIALS, plus a backtracking feasibility
+// search capped by HARD_STEPS for hard rules. Budgets are deterministic (no wall
+// clock), so results depend only on the rng. Upgrade to a real local search if
+// soft-rule optimization on large fields matters.
+const EXACT_BUDGET = 60000;
 const SAMPLE_TRIALS = 4000;
 const HARD_STEPS = 200000;
 
@@ -519,7 +519,7 @@ export function generateRound(state, rng = Math.random) {
   const rounds = state.rounds || [];
   const ctx = buildContext(state, rounds);
   if (!ctx) return null;
-  const { mode, active, activeIds, activeSet, evaluate, counts, rules, rulesText, hardRules, hasTag } = ctx;
+  const { mode, active, activeIds, activeSet, evaluate, counts, rulesText, hardRules, hasTag } = ctx;
   const maxK = Math.floor(Math.min(state.courts ?? 2, Math.floor(active.length / (mode === 'fixed' ? 2 : 4))));
   if (maxK < 1) return null;
   let findHard = null;
@@ -533,7 +533,7 @@ export function generateRound(state, rng = Math.random) {
       const res = evaluate(matches);
       if (res && (!best || tupleLess(res.cost, best.cost))) best = { matches, cost: res.cost };
     };
-    if (exactCount * (1 + rules.length) <= EXACT_BUDGET) {
+    if (exactCount <= EXACT_BUDGET) {
       const gen = mode === 'fixed' ? fixedCandidates(activeIds, k) : rotatingCandidates(activeIds, k);
       for (const matches of gen) consider(matches);
     } else {
