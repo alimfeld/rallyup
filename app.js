@@ -469,7 +469,6 @@ const ICONS = {
 const COG_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
 const RESTART_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>';
 const TRASH_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>';
-const PLAY_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
 
 function roundAccHTML(ri) {
   return `
@@ -507,7 +506,7 @@ function playHTML() {
   return `
   <header>
     <div class="title"><h1>RallyUp</h1><span class="sub">${esc(playSummary(state))}</span></div>
-    ${cogButton()}
+    ${cogButton(false)}
   </header>
   <div class="tabs" role="tablist" aria-label="Tournament views">
     <button type="button" class="tab" ${tabAttrs('play')}>Play</button>
@@ -522,15 +521,15 @@ function playHTML() {
   ${playFooterHTML()}`;
 }
 
-function cogButton() {
-  return `<button type="button" class="icon-btn" data-action="open-setup" aria-label="Setup" title="Setup">${COG_ICON}</button>`;
+function cogButton(active) {
+  return `<button type="button" class="icon-btn" data-action="${active ? 'resume-play' : 'open-setup'}" aria-label="Setup" title="Setup" aria-pressed="${active}">${COG_ICON}</button>`;
 }
 
 function setupScreenHTML() {
   return `
   <header>
     <div class="title"><h1 id="setup-heading" tabindex="-1">RallyUp</h1>${started() ? `<span class="sub">${esc(modeLabel(state))}</span>` : ''}</div>
-    ${started() ? `<button type="button" class="icon-btn" data-action="resume-play" aria-label="Play" title="Play">${PLAY_ICON}</button>` : ''}
+    ${started() ? cogButton(true) : ''}
   </header>
   ${setupHTML()}
   ${setupFooterHTML()}`;

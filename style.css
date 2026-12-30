@@ -285,6 +285,7 @@ header .title { display: flex; flex-direction: column; min-width: 0; }
 #setup-heading:focus { outline: none; }
 header .sub { font-size: .8rem; color: var(--muted); }
 .icon-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; border: 0; background: transparent; color: var(--muted); padding: 8px; }
+.icon-btn[aria-pressed="true"] { color: var(--accent); background: var(--chip-bg); }
 .icon-btn svg { width: 22px; height: 22px; }
 .icon-btn:disabled { opacity: .35; cursor: default; }
 .icon-btn:disabled:active { transform: none; }
