@@ -257,7 +257,7 @@ const SHARE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
 function chipHTML(p) {
   const paused = state.paused.includes(p.id);
   const editing = editingId === p.id;
-  const canPause = participated(p.id) || paused;
+  const canPause = participated(p.id);
   const label = canPause ? `${paused ? 'Resume' : 'Pause'} ${esc(p.name)}` : `Remove ${esc(p.name)}`;
   const tagsText = (p.tags || []).map(t => '#' + t).join(' ');
   const icon = canPause ? (paused ? CHIP_ICONS.resume : CHIP_ICONS.pause) : CHIP_ICONS.remove;
@@ -545,13 +545,7 @@ function setupFooterHTML() {
   if (!state.mode) {
     return footerBarHTML('<button class="primary" type="submit" form="modes">Choose format</button>');
   }
-  if (!started()) {
-    const footer = footerState(state);
-    const hint = errorMsg || footer.hint;
-    return footerBarHTML(`
-    <p class="hint${errorMsg ? ' error' : ''}" id="next-hint" role="status" aria-live="polite">${hint ? esc(hint) : ''}</p>
-    <button class="primary" id="next" data-action="next" aria-describedby="next-hint" ${footer.disabled ? 'disabled' : ''}>${footer.label}</button>`);
-  }
+  if (!started()) return playFooterHTML();
   return footerBarHTML('<button class="primary" data-action="resume-play">Resume play</button>');
 }
 
@@ -644,7 +638,7 @@ function nextRound() {
     errorMsg = hard.length
       ? `No round satisfies hard rules: ${hard.map(r => r.label).join('; ')}`
       : minUnitsHint(state);
-    refreshFooter();
+    syncLive();
     return;
   }
   state.rounds.push(round);
@@ -712,7 +706,22 @@ async function exportPlayers() {
   setRosterStatus('Exported');
 }
 
-function refreshFooter() {
+// Patch all live DOM in place after score/rules/courts edits (no re-render, so
+// focused inputs keep focus and layout holds).
+function syncLive(ri) {
+  const rulesEl = document.getElementById('rules');
+  if (rulesEl) {
+    const msg = document.getElementById('rules-msg');
+    if (msg) msg.innerHTML = rulesMsgHTML();
+    const badge = rulesBadge();
+    const sum = document.getElementById('rules-sum');
+    if (sum) { sum.textContent = badge.text; sum.className = badgeClass(badge); }
+    const count = document.getElementById('rules-count');
+    if (count) count.textContent = `(${badge.count})`;
+    rulesEl.setAttribute('aria-invalid', String(badge.hasErrors));
+  }
+  const pSum = document.querySelector('[data-sum="setup"]');
+  if (pSum) pSum.textContent = setupSummary();
   const btn = document.getElementById('next');
   if (btn) {
     const f = footerState(state);
@@ -726,35 +735,29 @@ function refreshFooter() {
   }
   const fmt = document.querySelector('[data-action="change-format"]');
   if (fmt) fmt.classList.toggle('danger', started() || dirtySetup());
-}
-
-// Update swap affordances in place (no re-render, so score inputs keep focus and layout holds).
-function refreshSlots(ri) {
+  if (ri === undefined) return;
   const round = state.rounds[ri];
   if (!round) return;
+  const rSum = document.querySelector(`[data-sum="round:${ri}"]`);
+  if (rSum) rSum.textContent = roundSummary(ri);
   if (selected && selected.ri === ri && !canSwapSlot(ri, selected.slot)) selected = null;
   const sel = selected && selected.ri === ri ? selected.slot : null;
-  for (const btn of document.querySelectorAll(`.slot[data-round="${ri}"]`)) {
-    const s = btn.dataset.slot;
+  for (const slotEl of document.querySelectorAll(`.slot[data-round="${ri}"]`)) {
+    const s = slotEl.dataset.slot;
     const c = canSwapSlot(ri, s);
     const on = c && sel === s;
-    const name = btn.textContent;
-    btn.disabled = !c;
-    btn.classList.toggle('editable', c);
-    btn.classList.toggle('selected', on);
-    btn.setAttribute('aria-pressed', String(on));
-    btn.setAttribute('aria-label', slotActionLabel(c, on, name));
+    const name = slotEl.textContent;
+    slotEl.disabled = !c;
+    slotEl.classList.toggle('editable', c);
+    slotEl.classList.toggle('selected', on);
+    slotEl.setAttribute('aria-pressed', String(on));
+    slotEl.setAttribute('aria-label', slotActionLabel(c, on, name));
   }
   const note = document.getElementById(`swap-note-${ri}`);
   if (note) {
     note.textContent = swapInstruction(ri);
     note.hidden = !note.textContent;
   }
-}
-
-function refreshWinners(ri) {
-  const round = state.rounds[ri];
-  if (!round) return;
   for (const el of document.querySelectorAll(`.match[data-round="${ri}"]`)) {
     const m = round.matches[Number(el.dataset.match)];
     if (!m) continue;
@@ -768,15 +771,34 @@ function refreshWinners(ri) {
   }
 }
 
-// Refresh the pieces that change while typing scores or rules.
-function refreshDerived(ri) {
-  const pSum = document.querySelector('[data-sum="setup"]');
-  if (pSum) pSum.textContent = setupSummary();
-  if (ri !== undefined) {
-    const rSum = document.querySelector(`[data-sum="round:${ri}"]`);
-    if (rSum) rSum.textContent = roundSummary(ri);
+function setTab(tab) {
+  activeTab = tab === 'standings' ? 'standings' : 'play';
+  saveTab();
+  render();
+  scrollToTop();
+  document.getElementById('tab-' + activeTab)?.focus();
+}
+
+function resetToSetup(clearAll) {
+  if (clearAll) {
+    state = emptyState();
+    pendingMode = 'rotating';
+  } else {
+    state.rounds = [];
+    state.paused = [];
   }
-  refreshFooter();
+  selected = null;
+  setupOpen = true;
+  activeTab = 'play';
+  saveTab();
+  openRound = null;
+  editingId = null;
+  addError = '';
+  errorMsg = '';
+  save();
+  render();
+  scrollToTop();
+  focusSetupTop();
 }
 
 doc?.addEventListener('click', e => {
@@ -784,13 +806,8 @@ doc?.addEventListener('click', e => {
   if (!t) return;
   const { action } = t.dataset;
   if (action === 'next') nextRound();
-  else if (action === 'tab') {
-    activeTab = t.dataset.tab === 'standings' ? 'standings' : 'play';
-    saveTab();
-    render();
-    scrollToTop();
-    document.getElementById('tab-' + activeTab)?.focus();
-  } else if (action === 'open-setup') {
+  else if (action === 'tab') setTab(t.dataset.tab);
+  else if (action === 'open-setup') {
     setupOpen = true;
     errorMsg = '';
     render();
@@ -830,36 +847,9 @@ doc?.addEventListener('click', e => {
     save(); render();
     if (openRound !== null) focusRound(openRound);
   } else if (action === 'clear-rounds') {
-    if (confirm('Restart? Rounds, scores and pauses are cleared; players, rules and courts stay.')) {
-      state.rounds = [];
-      state.paused = [];
-      selected = null;
-      setupOpen = true;
-      activeTab = 'play';
-      saveTab();
-      openRound = null;
-      editingId = null;
-      errorMsg = '';
-      save(); render();
-      scrollToTop();
-      focusSetupTop();
-    }
+    if (confirm('Restart? Rounds, scores and pauses are cleared; players, rules and courts stay.')) resetToSetup(false);
   } else if (action === 'change-format') {
-    if (!dirtySetup() || confirm('Exit setup? All setup and scores will be deleted.')) {
-      state = emptyState();
-      pendingMode = 'rotating';
-      selected = null;
-      setupOpen = true;
-      activeTab = 'play';
-      saveTab();
-      openRound = null;
-      editingId = null;
-      addError = '';
-      errorMsg = '';
-      save(); render();
-      scrollToTop();
-      focusSetupTop();
-    }
+    if (!dirtySetup() || confirm('Exit setup? All setup and scores will be deleted.')) resetToSetup(true);
   } else if (action === 'remove-player') {
     const id = t.dataset.id;
     const p = state.players.find(x => x.id === id);
@@ -957,11 +947,7 @@ doc?.addEventListener('keydown', e => {
   const t = e.target;
   if (!t?.getAttribute || t.getAttribute('role') !== 'tab') return;
   e.preventDefault();
-  activeTab = activeTab === 'play' ? 'standings' : 'play';
-  saveTab();
-  render();
-  scrollToTop();
-  document.getElementById('tab-' + activeTab)?.focus();
+  setTab(activeTab === 'play' ? 'standings' : 'play');
 });
 
 doc?.addEventListener('change', e => {
@@ -973,7 +959,7 @@ doc?.addEventListener('change', e => {
     t.value = state.courts;
     errorMsg = '';
     save();
-    refreshDerived();
+    syncLive();
   } else if (t.matches?.('input.score')) {
     const m = state.rounds[Number(t.dataset.r)]?.matches[Number(t.dataset.m)];
     if (m) t.value = m['s' + t.dataset.side] ?? '';
@@ -992,17 +978,9 @@ doc?.addEventListener('input', e => {
   }
   if (t.id === 'rules') {
     state.rules = t.value;
-    save();
-    const msg = document.getElementById('rules-msg');
-    if (msg) msg.innerHTML = rulesMsgHTML();
-    const badge = rulesBadge();
-    const sum = document.getElementById('rules-sum');
-    if (sum) { sum.textContent = badge.text; sum.className = badgeClass(badge); }
-    const count = document.getElementById('rules-count');
-    if (count) count.textContent = `(${badge.count})`;
-    t.setAttribute('aria-invalid', String(badge.hasErrors));
     errorMsg = '';
-    refreshDerived();
+    save();
+    syncLive();
     return;
   }
   if (!t.matches || !t.matches('input.score')) return;
@@ -1013,9 +991,7 @@ doc?.addEventListener('input', e => {
   m['s' + t.dataset.side] = score;
   errorMsg = '';
   save();
-  refreshWinners(ri);
-  refreshSlots(ri);
-  refreshDerived(ri);
+  syncLive(ri);
 });
 
 if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
