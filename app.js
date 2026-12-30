@@ -357,7 +357,7 @@ function setupHTML() {
     </dialog>
   </div>
   ${started() ? `<div class="setup-reset">
-    <button type="button" class="danger" data-action="clear-rounds">${RESTART_ICON}Clear all rounds &amp; scores</button>
+    <button type="button" class="ghost danger" data-action="clear-rounds">${TRASH_ICON}Clear all rounds &amp; scores</button>
   </div>` : ''}`;
 }
 
@@ -389,15 +389,14 @@ const sideWins = (m, side) => {
   return side === 'a' ? sa > sb : sb > sa;
 };
 
-const WARN_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5V13"/><circle cx="12" cy="16.5" r="1.1" fill="currentColor" stroke="none"/></svg>';
-const HARD_WARN_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.4 3h11.2L21 6.4v11.2L17.6 21H6.4L3 17.6V6.4z"/><path d="M12 7.6V13"/><circle cx="12" cy="16.5" r="1.1" fill="currentColor" stroke="none"/></svg>';
-const alertHTML = (cls, text) => `${cls === 'error' ? HARD_WARN_ICON : WARN_ICON}<span>${esc(text)}</span>`;
+const WARN_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 22 20H2z"/><path d="M12 9.5V14"/><circle cx="12" cy="17" r="1" fill="currentColor" stroke="none"/></svg>';
+const alertHTML = (cls, text) => `${WARN_ICON}<span>${esc(text)}</span>`;
 
 function flagHTML(rules) {
   if (!rules.length) return '';
   const hard = rules.some(r => r.hard);
   const text = rules.map(r => `${r.hard ? 'Hard' : 'Soft'}: ${r.label}`).join(' · ');
-  return `<span class="rule-flag${hard ? ' hard' : ''}" role="img" aria-label="Rule violated: ${esc(text)}" title="${esc(text)}">${hard ? HARD_WARN_ICON : WARN_ICON}</span>`;
+  return `<span class="rule-flag${hard ? ' hard' : ''}" role="img" aria-label="Rule violated: ${esc(text)}" title="${esc(text)}">${WARN_ICON}</span>`;
 }
 
 function matchHTML(m, mi, ri, marks = { match: [], a: [], b: [] }) {
@@ -429,7 +428,7 @@ function roundBodyHTML(ri) {
   return `
   <div class="matches">${round.matches.map((m, mi) => matchHTML(m, mi, ri, marks[mi])).join('')}</div>
   ${bench ? `<div class="bench"><span>Bench:</span>${bench}</div>` : ''}
-  <div class="round-actions"><button class="icon-btn danger" data-action="delete-round" data-round="${ri}" aria-label="Delete round ${ri + 1}" title="Delete round">${TRASH_ICON}</button></div>`;
+  <div class="round-actions"><button type="button" class="icon-btn danger" data-action="delete-round" data-round="${ri}" aria-label="Delete round ${ri + 1}" title="Delete round">${TRASH_ICON}</button></div>`;
 }
 
 const fmtPct = p => Math.round(p * 1000) / 10 + '%';
@@ -463,9 +462,8 @@ function standingsBodyHTML() {
   <ul class="leaderboard">${rows}</ul>`;
 }
 
+const TRASH_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18"/><path d="M8 5V3h8v2"/><path d="M19 5l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 5"/><path d="M10 10v6M14 10v6"/></svg>';
 const COG_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
-const RESTART_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>';
-const TRASH_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>';
 
 function roundAccHTML(ri) {
   return `
