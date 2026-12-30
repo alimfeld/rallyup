@@ -245,7 +245,7 @@ const RULE_ERROR_HINT = 'Fix rules to continue.';
 const hintIsError = info => !!errorMsg || info.errors.length > 0;
 
 // What blocks the next step (rules first, then scores if needed, then players).
-function blockReason(s, info) {
+function blockReason(s, info = rulesInfo(s)) {
   if (info.errors.length) return RULE_ERROR_HINT;
   const last = s.rounds[s.rounds.length - 1];
   if (last && needsScores(s, info.parsed) && !last.matches.every(isMatchDone)) {
