@@ -4,7 +4,7 @@ import {
   generateRound, computeStandings, canGenerate, isMatchDone, hasScore,
   parseRules, validateRules, needsScores, swapLastRound, recheckRounds, roundViolationMarks,
 } from './algo.js';
-import { parseState, footerState, modeLabel, parseEntryLine, parseEntryLines, playersText, swapSlotEnabled, scoreFromInput, clampCourts, parseSlot, playSummary, sortPlayers } from './app.js';
+import { parseState, footerState, modeLabel, parseEntryLine, parseEntryLines, playersText, swapSlotEnabled, scoreFromInput, clampCourts, parseSlot, playSummary, sortPlayers, parseRoute } from './app.js';
 
 const ids = n => Array.from({ length: n }, (_, i) => 'p' + (i + 1));
 const players = (n, tags = []) => ids(n).map((id, i) => ({ id, name: id, tags: tags[i] || [] }));
@@ -726,6 +726,15 @@ test('recheckRounds recomputes later rounds after an earlier round is deleted', 
   recheckRounds(state, 0);
   assert.deepEqual(state.rounds[0].violations, [{ rule: '#a not with #a', count: 1 }]);
   assert.deepEqual(state.rounds[0].charges, { a1: 1, a2: 1 });
+});
+
+test('routes parse from hash and fall back to setup when not playable', () => {
+  assert.equal(parseRoute('#play'), 'play');
+  assert.equal(parseRoute('#standings'), 'standings');
+  assert.equal(parseRoute('#setup'), 'setup');
+  assert.equal(parseRoute('#standings', false), 'setup');
+  assert.equal(parseRoute('', true), 'play');
+  assert.equal(parseRoute('#bogus', true), 'play');
 });
 
 test('parseState keeps hard violation flags and rules snapshot', () => {

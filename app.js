@@ -248,12 +248,22 @@ export function modeLabel(s) {
 
 let state = doc ? load() : emptyState();
 const initialRulesError = rulesInfo().errors.length > 0;
-const TAB_KEY = 'rallyup-v5-tab';
-const savedTab = (() => { try { return doc ? localStorage.getItem(TAB_KEY) : null; } catch { return null; } })();
-let activeTab = started() && savedTab === 'standings' ? 'standings' : 'play';
-let setupOpen = !started() || initialRulesError;
+const readHash = () => { try { return location.hash; } catch { return ''; } };
+export function parseRoute(hash, canPlay = true) {
+  if (!canPlay) return 'setup';
+  const r = String(hash || '').replace(/^#/, '').toLowerCase();
+  return r === 'standings' || r === 'setup' ? r : 'play';
+}
+const initialRoute = parseRoute(readHash(), started() && !initialRulesError);
+let activeTab = initialRoute === 'standings' ? 'standings' : 'play';
+let setupOpen = initialRoute === 'setup';
 let openRound = started() ? state.rounds.length - 1 : null;
-const saveTab = () => { try { if (doc) localStorage.setItem(TAB_KEY, activeTab); } catch {} };
+// Route is stored in the URL hash so reload stays on the same screen.
+const currentRoute = () => (!started() || setupOpen ? 'setup' : activeTab);
+function setHash(route) {
+  if (!doc || readHash() === '#' + route) return;
+  try { history.replaceState(null, '', '#' + route); } catch { location.hash = route; }
+}
 let editingId = null;
 let selected = null; // { ri, slot } for a pending manual swap
 let addError = '';
@@ -621,6 +631,7 @@ function bannerHTML() {
 function render() {
   nameMap = new Map(state.players.map(p => [p.id, p.name]));
   document.getElementById('app').innerHTML = `<div id="banner">${bannerHTML()}</div>` + screenHTML();
+  setHash(currentRoute());
 }
 
 function focusRound(ri) {
@@ -653,7 +664,6 @@ function nextRound() {
   state.rounds.push(round);
   selected = null;
   activeTab = 'play';
-  saveTab();
   setupOpen = false;
   openRound = state.rounds.length - 1;
   save();
@@ -782,7 +792,6 @@ function syncLive(ri) {
 
 function setTab(tab) {
   activeTab = tab === 'standings' ? 'standings' : 'play';
-  saveTab();
   render();
   scrollToTop();
   document.getElementById('tab-' + activeTab)?.focus();
@@ -794,7 +803,6 @@ function resetToSetup() {
   selected = null;
   setupOpen = true;
   activeTab = 'play';
-  saveTab();
   openRound = null;
   editingId = null;
   addError = '';
@@ -1010,6 +1018,15 @@ doc?.addEventListener('input', e => {
   errorMsg = '';
   save();
   syncLive(ri);
+});
+
+doc?.defaultView?.addEventListener('hashchange', () => {
+  const route = parseRoute(readHash(), started());
+  activeTab = route === 'standings' ? 'standings' : 'play';
+  setupOpen = route === 'setup';
+  errorMsg = '';
+  render();
+  scrollToTop();
 });
 
 if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
