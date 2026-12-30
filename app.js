@@ -230,7 +230,12 @@ export function modeLabel(s) {
 
 let state = doc ? load() : emptyState();
 const initialRulesError = rulesInfo().errors.length > 0;
-let openPanel = initialRulesError ? 'setup' : started() ? 'round:' + (state.rounds.length - 1) : 'setup';
+const TAB_KEY = 'rallyup-v5-tab';
+const savedTab = (() => { try { return doc ? localStorage.getItem(TAB_KEY) : null; } catch { return null; } })();
+let activeTab = started() && savedTab === 'standings' ? 'standings' : 'play';
+let setupOpen = !started() || initialRulesError;
+let openRound = started() ? state.rounds.length - 1 : null;
+const saveTab = () => { try { if (doc) localStorage.setItem(TAB_KEY, activeTab); } catch {} };
 let rulesOpen = initialRulesError || !!state.rules.trim();
 let editingId = null;
 let pendingMode = 'rotating';
@@ -347,13 +352,6 @@ function setupHTML() {
 }
 
 const dirtyState = () => !!(state.rounds.length || state.players.length || state.rules.trim() || state.courts !== 2);
-
-function headerActionsHTML() {
-  const actions = [];
-  if (state.rounds.length) actions.push('<button type="button" class="ghost danger" data-action="clear-rounds" aria-label="Clear rounds" title="Clear rounds (players and rules stay)">Clear</button>');
-  actions.push('<button type="button" class="ghost danger" data-action="new-tournament" aria-label="New tournament" title="New tournament (deletes everything)">New</button>');
-  return `<div class="header-actions">${actions.join('')}</div>`;
-}
 
 function setupSummary() {
   const n = state.players.length;
@@ -483,96 +481,135 @@ function roundBodyHTML(ri) {
 const fmtPct = p => Math.round(p * 1000) / 10 + '%';
 const fmtDiff = d => d > 0 ? '+' + d : String(d);
 
-function standingsTableHTML(list) {
+function standingsBodyHTML() {
   const paused = new Set(state.paused);
-  const rows = computeStandings(list, state.rounds)
+  const anyScored = state.rounds.some(r => r.matches.some(isMatchDone));
+  const rows = computeStandings(state.players, state.rounds)
     .map(r => {
       const scored = r.wins + r.losses + r.draws > 0;
       const tag = paused.has(r.id) ? ' <span class="paused-tag">paused</span>' : '';
-      return `<tr><td>${r.rank}. ${esc(r.name)}${tag}</td><td>${r.played}</td><td>${scored ? `${r.wins}-${r.losses}-${r.draws}` : '–'}</td><td>${scored ? fmtDiff(r.diff) : '–'}</td><td class="pct">${scored ? fmtPct(r.pct) : '–'}</td></tr>`;
+      const sub = scored ? `${r.wins}-${r.losses}-${r.draws} · ${fmtDiff(r.diff)} · ${r.played} GP` : `not scored · ${r.played} GP`;
+      return `<li class="lb-row">
+        <div class="lb-main"><span class="lb-name"><span class="lb-rank">${r.rank}.</span> ${esc(r.name)}${tag}</span><span class="lb-pct">${scored ? fmtPct(r.pct) : '–'}</span></div>
+        <div class="lb-sub">${sub}</div>
+      </li>`;
     })
     .join('');
   return `
-  <table>
-    <thead><tr><th>${state.mode === 'fixed' ? 'Side' : 'Player'}</th><th><abbr title="Games played">GP</abbr></th><th><abbr title="Wins-Losses-Draws">W-L-D</abbr></th><th><abbr title="Point difference">+/−</abbr></th><th class="pct">Win%</th></tr></thead>
-    <tbody>${rows}</tbody>
-  </table>`;
-}
-
-function standingsBodyHTML() {
-  return standingsTableHTML(state.players) + '<p class="note">GP = games scheduled · W-L-D and Win% count scored games only · ranked by Win%, then +/−.</p>';
-}
-
-function topSummary(list) {
-  const groups = [];
-  for (const r of computeStandings(list, state.rounds)) {
-    if (r.rank > 3) break;
-    const last = groups[groups.length - 1];
-    if (last && last.rank === r.rank) last.names.push(r.name);
-    else groups.push({ rank: r.rank, names: [r.name] });
-  }
-  return groups.length ? 'Top: ' + groups.map(g => `${g.rank}. ${g.names.join(' / ')}`).join(' · ') : '';
-}
-function standingsSummary() {
-  return state.rounds.some(r => r.matches.some(isMatchDone)) ? topSummary(state.players) : 'No scores yet';
+  ${anyScored ? '' : '<p class="note">No scores yet. Enter scores on the Play tab.</p>'}
+  <ul class="leaderboard">${rows}</ul>
+  <p class="note">GP = games scheduled · W-L-D and Win% count scored games only · ranked by Win%, then +/−.</p>`;
 }
 
 const ICONS = {
-  setup: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
-  standings: '<path d="M3 21h18M6 21v-7M12 21V6M18 21v-11"/>',
   round: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
 };
 
-function accHTML(panel, title, summary, body) {
-  const open = openPanel === panel;
-  const icon = panel.startsWith('round:') ? ICONS.round : ICONS[panel];
+function roundAccHTML(ri) {
   return `
-  <details class="acc" data-acc="${panel}" name="panels" ${open ? 'open' : ''}>
+  <details class="acc" data-round="${ri}" name="panels" ${openRound === ri ? 'open' : ''}>
     <summary class="acc-head">
-      <span class="acc-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icon}</svg></span>
-      <span class="acc-title" role="heading" aria-level="2">${title}</span>
-      <span class="acc-sum" data-sum="${panel}">${summary}</span>
+      <span class="acc-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS.round}</svg></span>
+      <span class="acc-title" role="heading" aria-level="2">Round ${ri + 1}</span>
+      <span class="acc-sum" data-sum="round:${ri}">${roundSummary(ri)}</span>
     </summary>
-    <div class="acc-body">${body}</div>
+    <div class="acc-body">${roundBodyHTML(ri)}</div>
   </details>`;
 }
 
-function tournamentHTML() {
+function tournamentFooterHTML() {
   const footer = footerState(state);
   const hint = errorMsg || footer.hint;
-  const panels = [accHTML('setup', 'Setup', esc(setupSummary()), setupHTML())];
-  if (started()) {
-    panels.push(accHTML('standings', 'Standings', esc(standingsSummary()), standingsBodyHTML()));
-    for (let ri = state.rounds.length - 1; ri >= 0; ri--) {
-      panels.push(accHTML('round:' + ri, `Round ${ri + 1}`, roundSummary(ri), roundBodyHTML(ri)));
-    }
-  }
-  return `
-  <header>
-    <div class="title"><h1>RallyUp</h1><span class="sub">${esc(modeLabel(state))}</span></div>
-    ${headerActionsHTML()}
-  </header>
-  <div class="accordions">${panels.join('')}</div>
-  <footer class="bar"><div class="inner">
+  return `<footer class="bar"><div class="inner">
     <p class="hint${errorMsg ? ' error' : ''}" id="next-hint" role="status" aria-live="polite">${hint ? esc(hint) : ''}</p>
     <button class="primary" id="next" data-action="next" aria-describedby="next-hint" ${footer.disabled ? 'disabled' : ''}>${footer.label}</button>
   </div></footer>`;
 }
 
+function tournamentHTML() {
+  const rounds = [];
+  for (let ri = state.rounds.length - 1; ri >= 0; ri--) rounds.push(roundAccHTML(ri));
+  const tabAttrs = tab => `role="tab" id="tab-${tab}" aria-controls="panel-${tab}" aria-selected="${activeTab === tab}" tabindex="${activeTab === tab ? 0 : -1}" data-action="tab" data-tab="${tab}"`;
+  return `
+  <header>
+    <div class="title"><h1>RallyUp</h1><span class="sub">${esc(modeLabel(state))}</span></div>
+    <button type="button" data-action="open-setup">Setup</button>
+  </header>
+  <div class="tabs" role="tablist" aria-label="Tournament views">
+    <button type="button" class="tab" ${tabAttrs('play')}>Play</button>
+    <button type="button" class="tab" ${tabAttrs('standings')}>Standings</button>
+  </div>
+  <section role="tabpanel" id="panel-play" aria-labelledby="tab-play"${activeTab === 'play' ? '' : ' hidden'}>
+    <div class="accordions">${rounds.join('')}</div>
+  </section>
+  <section role="tabpanel" id="panel-standings" aria-labelledby="tab-standings"${activeTab === 'standings' ? '' : ' hidden'}>
+    ${standingsBodyHTML()}
+  </section>
+  ${activeTab === 'play' ? tournamentFooterHTML() : ''}`;
+}
+
+// Before Start, Setup is the whole screen.
+function setupStartHTML() {
+  return `
+  <header>
+    <div class="title"><h1 id="setup-heading" tabindex="-1">RallyUp</h1><span class="sub">${esc(modeLabel(state))}</span></div>
+  </header>
+  ${setupHTML()}
+  <div class="setup-section">
+    <h3 class="section-title">Tournament</h3>
+    <div class="tournament-actions">
+      <button type="button" class="ghost danger" data-action="new-tournament">New tournament</button>
+    </div>
+  </div>
+  ${tournamentFooterHTML()}`;
+}
+
+// After Start, Setup is a full-screen editor behind the header Setup button.
+function setupSheetHTML() {
+  return `
+  <header>
+    <div class="title">
+      <h2 id="setup-heading" tabindex="-1">Setup</h2>
+      <span class="sub" data-sum="setup">${esc(setupSummary())}</span>
+    </div>
+    <button type="button" data-action="close-setup">Done</button>
+  </header>
+  ${setupHTML()}
+  <div class="setup-section">
+    <h3 class="section-title">Tournament</h3>
+    <div class="tournament-actions">
+      <button type="button" class="ghost danger" data-action="clear-rounds">Clear rounds</button>
+      <button type="button" class="ghost danger" data-action="new-tournament">New tournament</button>
+    </div>
+  </div>`;
+}
+
+function screenHTML() {
+  if (!state.mode) return modeHTML();
+  if (!started()) return setupStartHTML();
+  return setupOpen ? setupSheetHTML() : tournamentHTML();
+}
+
 function render() {
   nameMap = new Map(state.players.map(p => [p.id, p.name]));
   const notice = state.damaged ? '<p class="warn">Some saved data was damaged and skipped.</p>' : '';
-  document.getElementById('app').innerHTML = notice + (!state.mode ? modeHTML() : tournamentHTML());
+  document.getElementById('app').innerHTML = notice + screenHTML();
 }
 
-function focusPanel(panel) {
-  document.querySelector(`.acc[data-acc="${panel}"] > summary`)?.focus();
+function focusRound(ri) {
+  document.querySelector(`details.acc[data-round="${ri}"] > summary`)?.focus();
+}
+function focusSetupTop() {
+  document.getElementById('setup-heading')?.focus();
 }
 function focusMode() {
   document.querySelector('.mode-card input')?.focus();
 }
 function focusSlot(ri, slot) {
   document.querySelector(`.slot[data-round="${ri}"][data-slot="${slot}"]`)?.focus();
+}
+function scrollToTop() {
+  doc?.defaultView?.scrollTo(0, 0);
 }
 
 // --- actions ---
@@ -591,10 +628,13 @@ function nextRound() {
   }
   state.rounds.push(round);
   selected = null;
-  openPanel = 'round:' + (state.rounds.length - 1);
+  activeTab = 'play';
+  saveTab();
+  setupOpen = false;
+  openRound = state.rounds.length - 1;
   save();
   render();
-  focusPanel(openPanel);
+  focusRound(openRound);
 }
 
 function focusEntry() {
@@ -707,12 +747,6 @@ function refreshWinners(ri) {
 function refreshDerived(ri) {
   const pSum = document.querySelector('[data-sum="setup"]');
   if (pSum) pSum.textContent = setupSummary();
-  const sAcc = document.querySelector('[data-acc="standings"]');
-  if (sAcc) {
-    const sSum = sAcc.querySelector('.acc-sum');
-    if (sSum) sSum.textContent = standingsSummary();
-    if (sAcc.open) sAcc.querySelector('.acc-body').innerHTML = standingsBodyHTML();
-  }
   if (ri !== undefined) {
     const rSum = document.querySelector(`[data-sum="round:${ri}"]`);
     if (rSum) rSum.textContent = roundSummary(ri);
@@ -725,7 +759,23 @@ doc?.addEventListener('click', e => {
   if (!t) return;
   const { action } = t.dataset;
   if (action === 'next') nextRound();
-  else if (action === 'export-players') exportPlayers();
+  else if (action === 'tab') {
+    activeTab = t.dataset.tab === 'standings' ? 'standings' : 'play';
+    saveTab();
+    render();
+    scrollToTop();
+    document.getElementById('tab-' + activeTab)?.focus();
+  } else if (action === 'open-setup') {
+    setupOpen = true;
+    render();
+    scrollToTop();
+    focusSetupTop();
+  } else if (action === 'close-setup') {
+    setupOpen = false;
+    render();
+    scrollToTop();
+    document.getElementById('tab-' + activeTab)?.focus();
+  } else if (action === 'export-players') exportPlayers();
   else if (action === 'swap') {
     const ri = Number(t.dataset.round);
     const key = t.dataset.slot;
@@ -749,31 +799,39 @@ doc?.addEventListener('click', e => {
     recheckRounds(state, ri);
     selected = null;
     errorMsg = '';
-    openPanel = started() ? 'round:' + Math.min(ri, state.rounds.length - 1) : 'setup';
+    openRound = started() ? Math.min(ri, state.rounds.length - 1) : null;
     save(); render();
-    focusPanel(openPanel);
+    if (openRound !== null) focusRound(openRound);
   } else if (action === 'clear-rounds') {
     if (confirm('Clear rounds? Players and rules stay; rounds, scores and pauses are cleared.')) {
       state.rounds = [];
       state.paused = [];
       selected = null;
-      openPanel = 'setup';
+      setupOpen = false;
+      activeTab = 'play';
+      saveTab();
+      openRound = null;
       editingId = null;
       errorMsg = '';
       save(); render();
-      focusPanel('setup');
+      scrollToTop();
+      focusSetupTop();
     }
   } else if (action === 'new-tournament') {
     if (!dirtyState() || confirm('Start a new tournament? Players, rules, courts and scores will be deleted.')) {
       state = emptyState();
       pendingMode = 'rotating';
       selected = null;
-      openPanel = 'setup';
+      setupOpen = false;
+      activeTab = 'play';
+      saveTab();
+      openRound = null;
       rulesOpen = false;
       editingId = null;
       addError = '';
       errorMsg = '';
       save(); render();
+      scrollToTop();
       focusMode();
     }
   } else if (action === 'remove-player') {
@@ -787,7 +845,7 @@ doc?.addEventListener('click', e => {
     addError = '';
     errorMsg = '';
     save(); render();
-    focusPanel('setup');
+    focusSetupTop();
   } else if (action === 'toggle-pause') {
     const id = t.dataset.id;
     state.paused = state.paused.includes(id) ? state.paused.filter(x => x !== id) : [...state.paused, id];
@@ -800,7 +858,7 @@ doc?.addEventListener('click', e => {
     editingId = t.dataset.id;
     addError = '';
     errorMsg = '';
-    openPanel = 'setup';
+    setupOpen = true;
     render();
     focusEntry();
   } else if (action === 'cancel-edit') {
@@ -837,10 +895,10 @@ doc?.addEventListener('submit', e => {
   const form = e.target;
   if (form.id === 'modes') {
     state.mode = pendingMode;
-    openPanel = 'setup';
+    setupOpen = true;
     errorMsg = '';
     save(); render();
-    focusPanel('setup');
+    focusSetupTop();
   } else if (form.id === 'add-player') {
     const parsed = parseEntryLine(form.querySelector('#player-input').value);
     if (parsed.error) { setAddError(parsed.error); return; }
@@ -866,11 +924,22 @@ doc?.addEventListener('toggle', e => {
     return;
   }
   if (!d.matches('details.acc')) return;
-  if (d.open) {
-    openPanel = d.dataset.acc;
-    if (openPanel === 'standings') refreshDerived();
-  } else if (openPanel === d.dataset.acc) openPanel = null;
+  const ri = Number(d.dataset.round);
+  if (d.open) openRound = ri;
+  else if (openRound === ri) openRound = null;
 }, true);
+
+doc?.addEventListener('keydown', e => {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  const t = e.target;
+  if (!t?.getAttribute || t.getAttribute('role') !== 'tab') return;
+  e.preventDefault();
+  activeTab = activeTab === 'play' ? 'standings' : 'play';
+  saveTab();
+  render();
+  scrollToTop();
+  document.getElementById('tab-' + activeTab)?.focus();
+});
 
 doc?.addEventListener('change', e => {
   const t = e.target;
