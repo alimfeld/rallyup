@@ -303,26 +303,35 @@ function tagHasher(snapshot, state) {
   return (id, tag) => !!tagSets.get(id)?.has(tag);
 }
 
-function countRuleViolations(rule, matches, hasTag, history) {
+// marks, when given, collects per-match/per-side offending rules for roundViolationMarks.
+function countRuleViolations(rule, matches, hasTag, history, marks = null) {
   let count = 0;
   const unitCharges = [];
   const addCharge = (team, n = 1) => unitCharges.push([team, n]);
 
   if (rule.type === 'with') {
-    for (const m of matches) for (const team of [m.a, m.b]) {
-      if (withOffends(rule, team, hasTag)) { count++; addCharge(team); }
-    }
-  } else if (rule.type === 'against') {
-    for (const m of matches) {
-      const { offA, offB } = againstOffence(rule, m.a, m.b, hasTag);
-      if (rule.neg) {
-        if (offA) { count++; addCharge(m.a); addCharge(m.b); }
-      } else if (offA || offB) {
-        count++;
-        if (offA) addCharge(m.a);
-        if (offB) addCharge(m.b);
+    matches.forEach((m, mi) => {
+      for (const side of ['a', 'b']) {
+        if (withOffends(rule, m[side], hasTag)) {
+          count++;
+          addCharge(m[side]);
+          if (marks) marks[mi][side].push(rule);
+        }
       }
-    }
+    });
+  } else if (rule.type === 'against') {
+    matches.forEach((m, mi) => {
+      const { offA, offB } = againstOffence(rule, m.a, m.b, hasTag);
+      if (offA || offB) {
+        if (marks) marks[mi].match.push(rule);
+        if (rule.neg) { count++; addCharge(m.a); addCharge(m.b); }
+        else {
+          count++;
+          if (offA) addCharge(m.a);
+          if (offB) addCharge(m.b);
+        }
+      }
+    });
   } else if (rule.type === 'repeat-partner') {
     for (const m of matches) for (const team of [m.a, m.b]) {
       const n = team.length === 2 ? history.partner(team[0], team[1]) : 0;
@@ -339,22 +348,13 @@ function countRuleViolations(rule, matches, hasTag, history) {
 }
 
 // Attribute each rule break to a match (against rules) or a side (with rules),
-// using the round's rules/tags snapshot. Mirrors countRuleViolations.
+// using the round's rules/tags snapshot.
 export function roundViolationMarks(round, state) {
+  const matches = round?.matches || [];
   const hasTag = tagHasher(roundSnapshot(round), state);
-  const rules = parseRules(round?.rules || '').rules;
-  return (round?.matches || []).map(m => {
-    const out = { match: [], a: [], b: [] };
-    for (const r of rules) {
-      if (r.type === 'with') {
-        for (const side of ['a', 'b']) if (withOffends(r, m[side], hasTag)) out[side].push(r);
-      } else if (r.type === 'against') {
-        const { offA, offB } = againstOffence(r, m.a, m.b, hasTag);
-        if (r.neg ? offA : offA || offB) out.match.push(r);
-      }
-    }
-    return out;
-  });
+  const marks = matches.map(() => ({ match: [], a: [], b: [] }));
+  for (const r of parseRules(round?.rules || '').rules) countRuleViolations(r, matches, hasTag, null, marks);
+  return marks;
 }
 
 function balanceValue(rule, strengths) {
@@ -437,7 +437,7 @@ function makeEvaluator(ctx) {
     const burdens = activeIds.map(id => (histBurden.get(id) || 0) + (charges.get(id) || 0));
     burdens.sort((a, b) => b - a);
     cost.push(...burdens);
-    return { cost, charges, outcomes };
+    return { cost, charges, outcomes, selected };
   };
 }
 
@@ -578,16 +578,11 @@ export function generateRound(state, rng = Math.random) {
     if (!best) continue;
 
     const res = evaluate(best.matches, true);
-    const selected = new Set();
-    for (const m of best.matches) {
-      for (const id of m.a) selected.add(id);
-      for (const id of m.b) selected.add(id);
-    }
     const charges = {};
     for (const [id, n] of res.charges) if (n > 0 && activeSet.has(id)) charges[id] = n;
     return {
       matches: best.matches.map(m => ({ a: m.a.slice(), b: m.b.slice() })),
-      bench: activeIds.filter(id => !selected.has(id)),
+      bench: activeIds.filter(id => !res.selected.has(id)),
       violations: res.outcomes || [],
       charges,
       rules: rulesText,
