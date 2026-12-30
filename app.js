@@ -327,7 +327,6 @@ function setupHTML() {
       ${editing ? '<button type="button" class="ghost" data-action="cancel-edit">Cancel</button>' : ''}
     </form>
     <p class="hint error" id="add-error" role="alert">${addError ? alertHTML('error', addError) : ''}</p>
-    <p class="hint">Add #tags after a name to group ${state.mode === 'fixed' ? 'sides' : 'players'} and use them in rules.${state.players.length ? ' Select a name to edit; its icon pauses, resumes or removes.' : ''}</p>
   </div>
   <div class="setup-section">
     <div class="section-head">
