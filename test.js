@@ -4,7 +4,7 @@ import {
   generateRound, computeStandings, canGenerate, isMatchDone, hasScore,
   parseRules, validateRules, needsScores, swapLastRound, recheckRounds,
 } from './algo.js';
-import { parseState, footerState, modeLabel, parseEntryLine, parseEntryLines, playersText, swapSlotEnabled, scoreFromInput, clampCourts, parseSlot } from './app.js';
+import { parseState, footerState, modeLabel, parseEntryLine, parseEntryLines, playersText, swapSlotEnabled, scoreFromInput, clampCourts, parseSlot, playSummary, setupSummary, dirtySetup, sortPlayers } from './app.js';
 
 const ids = n => Array.from({ length: n }, (_, i) => 'p' + (i + 1));
 const players = (n, tags = []) => ids(n).map((id, i) => ({ id, name: id, tags: tags[i] || [] }));
@@ -458,6 +458,22 @@ test('footerState: rule errors, score gating only with objectives, player minimu
   assert.equal(footerState({ ...base, rounds: [{ ...round, matches: [round.matches[0], round.matches[0]] }] }).hint, 'Round 1 has 2 unscored matches');
   assert.equal(footerState({ mode: 'fixed', courts: 1, players: ps.slice(0, 1), paused: [], rules: '', rounds: [] }).hint, 'Need at least 2 sides (not paused)');
   assert.equal(footerState({ ...base, players: ps.slice(0, 2), rounds: [round] }).hint, 'Need at least 4 players (not paused)');
+});
+
+test('screen sublines and dirty marker for Change format', () => {
+  const base = { mode: 'rotating', courts: 2, players: players(4), paused: [], rules: '', rounds: [] };
+  assert.equal(playSummary(base), 'Rotating partners · 2 courts · 4 players');
+  assert.equal(playSummary({ ...base, mode: 'fixed', courts: 1, players: players(2), paused: ['p1'] }), 'Fixed sides · 1 court · 2 sides · 1 paused');
+  assert.equal(setupSummary(base), 'Rotating partners');
+  assert.equal(setupSummary({ ...base, rules: 'wat' }), 'Rotating partners · 1 rule error');
+  assert.equal(dirtySetup({ ...base, players: [] }), false);
+  assert.equal(dirtySetup({ ...base, players: [], courts: 1 }), true);
+  assert.equal(dirtySetup({ ...base, players: [] , rounds: [{}] }), true);
+});
+
+test('player pills sort case-insensitively with numeric names', () => {
+  const names = ['bob', 'Alice', 'p10', 'P2'];
+  assert.deepEqual(sortPlayers(names.map((name, i) => ({ id: 'p' + i, name }))).map(p => p.name), ['Alice', 'bob', 'P2', 'p10']);
 });
 
 test('large fields fall back to bounded randomized search and still satisfy hard rules', () => {

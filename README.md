@@ -2,10 +2,10 @@
 
 Minimal single-screen PWA to run a small tournament (pickleball, etc.).
 
-1. Pick **Format**: **Rotating partners** (two players per side, new partners each round) or **Fixed sides** (one player or pair per side — `Alice` or `Alice & Bob`). Changing format requires starting a new tournament.
-2. Press Continue, set courts, add players, optionally add rules, then press Start tournament.
-3. Enter scores; standings update live. Press Generate next round after entering scores when a rules objective needs standings. Rounds show up as you play.
-4. After Start, the header has a **Setup** button (full-screen editor, edits apply live; it also holds **Clear rounds** — clears rounds, scores and pauses but keeps players and rules — and **New tournament** — deletes everything). Two tabs switch between **Play** (each round is an accordion, newest first) and **Standings** (leaderboard). Rounds are shown newest-first with the latest round open.
+1. Pick **Format** on the Setup screen: **Rotating partners** (two players per side, new partners each round) or **Fixed sides** (one player or pair per side — `Alice` or `Alice & Bob`), then press **Choose format**.
+2. Set courts, add players, optionally add rules, then press **Start tournament**.
+3. Enter scores; standings update live. Press **Generate next round** after entering scores when a rules objective needs standings. Rounds show up as you play.
+4. After Start, the Play header has a cog that opens **Setup** (edits apply live); the cog returns to Play from Setup (the same as **Resume play**) and is disabled before Start. Setup header also holds **Restart** (rotate icon: clears rounds, scores and pauses; keeps format, players and rules) and **Exit** (exit icon: deletes everything and returns to format selection). Two tabs switch between **Play** (each round is an accordion, newest first) and **Standings** (leaderboard). Rounds are shown newest-first with the latest round open.
 
 ## Players and tags
 

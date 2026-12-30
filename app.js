@@ -245,26 +245,6 @@ let errorMsg = '';
 let rosterStatus = '';
 let rosterStatusTimer;
 
-// --- mode screen ---
-function modeHTML() {
-  const cards = Object.entries(MODES).map(([id, o]) => `
-    <label class="mode-card">
-      <input type="radio" name="mode" value="${id}"${pendingMode === id ? ' checked' : ''}>
-      <strong>${o.name}</strong><span>${o.desc}</span>
-    </label>`).join('');
-  return `
-  <header><h1>RallyUp</h1></header>
-  <form id="modes" class="modes">
-    <fieldset class="block">
-      <legend>Format</legend>
-      <div class="mode-grid">${cards}</div>
-    </fieldset>
-  </form>
-  <footer class="bar"><div class="inner">
-    <button class="primary" type="submit" form="modes">Continue</button>
-  </div></footer>`;
-}
-
 // --- tournament screen ---
 function participated(id) {
   return state.rounds.some(r => r.bench.includes(id) || r.matches.some(m => m.a.includes(id) || m.b.includes(id)));
@@ -297,8 +277,8 @@ function rulesMsgHTML() {
   ].join('');
 }
 
-function rulesBadge() {
-  const { errors, warnings } = rulesInfo();
+function rulesBadge(s = state) {
+  const { errors, warnings } = rulesInfo(s);
   const text = [
     errors.length ? `${errors.length} rule error${plural(errors.length)}` : '',
     warnings.length ? `${warnings.length} rule warning${plural(warnings.length)}` : '',
@@ -332,7 +312,7 @@ function setupHTML() {
       ${state.players.length ? `<button type="button" class="ghost share-btn" data-action="export-players" aria-label="${esc(shareLabelText)} players">${SHARE_ICON}<span class="share-label">${esc(shareLabelText)}</span></button>` : ''}
       <span class="sr-only" id="roster-status" role="status" aria-live="polite"></span>
     </div>
-    ${state.players.length ? `<div class="chips">${state.players.map(chipHTML).join('')}</div>` : ''}
+    ${state.players.length ? `<div class="chips">${sortPlayers(state.players).map(chipHTML).join('')}</div>` : ''}
     <form class="add-row" id="add-player" autocomplete="off">
       <input id="player-input" value="${editing ? esc(entryText(editing)) : ''}" placeholder="${esc(placeholder)}" aria-label="${esc(editing ? 'Edit ' + unit(state) : label)}">
       <button type="submit">${editing ? 'Save' : 'Add'}</button>
@@ -351,13 +331,34 @@ function setupHTML() {
   </div>`;
 }
 
-const dirtyState = () => !!(state.rounds.length || state.players.length || state.rules.trim() || state.courts !== 2);
+export const dirtySetup = (s = state) => !!(s.players.length || s.rules.trim() || s.courts !== 2 || s.rounds.length);
 
-function setupSummary() {
-  const n = state.players.length;
-  const paused = state.paused.length;
-  const rules = rulesBadge().text;
-  return `${state.courts} court${plural(state.courts)} · ${n} ${unit(state)}${plural(n)}${paused ? ` · ${paused} paused` : ''}${rules ? ` · ${rules}` : ''}`;
+export const sortPlayers = list => [...list].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
+
+export function setupSummary(s = state) {
+  const badge = rulesBadge(s).text;
+  return [modeLabel(s), badge].filter(Boolean).join(' · ');
+}
+
+export function playSummary(s) {
+  const n = s.players.length;
+  const paused = s.paused.length;
+  return `${modeLabel(s)} · ${s.courts} court${plural(s.courts)} · ${n} ${unit(s)}${plural(n)}${paused ? ` · ${paused} paused` : ''}`;
+}
+
+function formatFormHTML() {
+  const cards = Object.entries(MODES).map(([id, o]) => `
+    <label class="mode-card">
+      <input type="radio" name="mode" value="${id}"${pendingMode === id ? ' checked' : ''}>
+      <strong>${o.name}</strong><span>${o.desc}</span>
+    </label>`).join('');
+  return `
+  <form id="modes" class="modes">
+    <fieldset class="block">
+      <legend>Format</legend>
+      <div class="mode-grid">${cards}</div>
+    </fieldset>
+  </form>`;
 }
 
 function editableRound(ri) {
@@ -475,7 +476,7 @@ function roundBodyHTML(ri) {
   <div class="matches">${round.matches.map((m, mi) => matchHTML(m, mi, ri)).join('')}</div>
   ${violations}
   ${bench.length ? `<div class="bench"><span>Bench:</span>${bench.join('')}</div>` : ''}
-  <div class="round-actions">${swapNote}<button class="ghost danger" data-action="delete-round" data-round="${ri}" aria-label="Delete round ${ri + 1}">Delete</button></div>`;
+  <div class="round-actions">${swapNote}<button class="icon-btn danger" data-action="delete-round" data-round="${ri}" aria-label="Delete round ${ri + 1}" title="Delete round">${TRASH_ICON}</button></div>`;
 }
 
 const fmtPct = p => Math.round(p * 1000) / 10 + '%';
@@ -504,6 +505,10 @@ function standingsBodyHTML() {
 const ICONS = {
   round: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
 };
+const COG_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
+const RESTART_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>';
+const TRASH_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>';
+const EXIT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>';
 
 function roundAccHTML(ri) {
   return `
@@ -517,23 +522,46 @@ function roundAccHTML(ri) {
   </details>`;
 }
 
-function tournamentFooterHTML() {
-  const footer = footerState(state);
-  const hint = errorMsg || footer.hint;
-  return `<footer class="bar"><div class="inner">
-    <p class="hint${errorMsg ? ' error' : ''}" id="next-hint" role="status" aria-live="polite">${hint ? esc(hint) : ''}</p>
-    <button class="primary" id="next" data-action="next" aria-describedby="next-hint" ${footer.disabled ? 'disabled' : ''}>${footer.label}</button>
-  </div></footer>`;
+function footerBarHTML(inner) {
+  return `<footer class="bar"><div class="inner">${inner}</div></footer>`;
 }
 
-function tournamentHTML() {
+function playFooterHTML() {
+  const footer = footerState(state);
+  const hint = errorMsg || footer.hint;
+  return footerBarHTML(`
+    <p class="hint${errorMsg ? ' error' : ''}" id="next-hint" role="status" aria-live="polite">${hint ? esc(hint) : ''}</p>
+    <button class="primary" id="next" data-action="next" aria-describedby="next-hint" ${footer.disabled ? 'disabled' : ''}>${footer.label}</button>`);
+}
+
+function setupFooterHTML() {
+  if (!state.mode) {
+    return footerBarHTML('<button class="primary" type="submit" form="modes">Choose format</button>');
+  }
+  if (!started()) {
+    const footer = footerState(state);
+    const hint = errorMsg || footer.hint;
+    return footerBarHTML(`
+    <p class="hint${errorMsg ? ' error' : ''}" id="next-hint" role="status" aria-live="polite">${hint ? esc(hint) : ''}</p>
+    <button class="primary" id="next" data-action="next" aria-describedby="next-hint" ${footer.disabled ? 'disabled' : ''}>${footer.label}</button>`);
+  }
+  return footerBarHTML('<button class="primary" data-action="resume-play">Resume play</button>');
+}
+
+function setupHeaderActions() {
+  const exit = `<button type="button" class="icon-btn${started() || dirtySetup() ? ' danger' : ''}" data-action="change-format" aria-label="Exit setup and delete everything" title="Exit — delete all setup and scores">${EXIT_ICON}</button>`;
+  if (!started()) return exit;
+  return `<button type="button" class="icon-btn danger" data-action="clear-rounds" aria-label="Restart (clear rounds)" title="Restart — clear rounds, keep players and rules">${RESTART_ICON}</button>${exit}`;
+}
+
+function playHTML() {
   const rounds = [];
   for (let ri = state.rounds.length - 1; ri >= 0; ri--) rounds.push(roundAccHTML(ri));
   const tabAttrs = tab => `role="tab" id="tab-${tab}" aria-controls="panel-${tab}" aria-selected="${activeTab === tab}" tabindex="${activeTab === tab ? 0 : -1}" data-action="tab" data-tab="${tab}"`;
   return `
   <header>
-    <div class="title"><h1>RallyUp</h1><span class="sub">${esc(modeLabel(state))}</span></div>
-    <button type="button" data-action="open-setup">Setup</button>
+    <div class="title"><h1>RallyUp</h1><span class="sub">${esc(playSummary(state))}</span></div>
+    ${cogButton('open-setup')}
   </header>
   <div class="tabs" role="tablist" aria-label="Tournament views">
     <button type="button" class="tab" ${tabAttrs('play')}>Play</button>
@@ -545,49 +573,38 @@ function tournamentHTML() {
   <section role="tabpanel" id="panel-standings" aria-labelledby="tab-standings"${activeTab === 'standings' ? '' : ' hidden'}>
     ${standingsBodyHTML()}
   </section>
-  ${activeTab === 'play' ? tournamentFooterHTML() : ''}`;
+  ${activeTab === 'play' ? playFooterHTML() : ''}`;
 }
 
-// Before Start, Setup is the whole screen.
-function setupStartHTML() {
-  return `
-  <header>
-    <div class="title"><h1 id="setup-heading" tabindex="-1">RallyUp</h1><span class="sub">${esc(modeLabel(state))}</span></div>
-  </header>
-  ${setupHTML()}
-  <div class="setup-section">
-    <h3 class="section-title">Tournament</h3>
-    <div class="tournament-actions">
-      <button type="button" class="ghost danger" data-action="new-tournament">New tournament</button>
-    </div>
-  </div>
-  ${tournamentFooterHTML()}`;
+function cogButton(action) {
+  const label = action === 'resume-play' ? 'Resume play' : 'Setup';
+  const attrs = action ? `data-action="${action}" aria-label="${label}" title="${label}"` : 'aria-label="Setup" title="Setup" disabled';
+  return `<button type="button" class="icon-btn" ${attrs}>${COG_ICON}</button>`;
 }
 
-// After Start, Setup is a full-screen editor behind the header Setup button.
-function setupSheetHTML() {
+function setupScreenHTML() {
+  const title = `<h1 id="setup-heading" tabindex="-1">RallyUp</h1>`;
+  if (!state.mode) {
+    return `
+    <header>
+      <div class="title">${title}</div>
+      <div class="header-actions">${cogButton()}</div>
+    </header>
+    ${formatFormHTML()}
+    ${setupFooterHTML()}`;
+  }
   return `
   <header>
-    <div class="title">
-      <h2 id="setup-heading" tabindex="-1">Setup</h2>
-      <span class="sub" data-sum="setup">${esc(setupSummary())}</span>
-    </div>
-    <button type="button" data-action="close-setup">Done</button>
+    <div class="title">${title}<span class="sub" data-sum="setup">${esc(setupSummary())}</span></div>
+    <div class="header-actions">${setupHeaderActions()}${cogButton(started() ? 'resume-play' : null)}</div>
   </header>
   ${setupHTML()}
-  <div class="setup-section">
-    <h3 class="section-title">Tournament</h3>
-    <div class="tournament-actions">
-      <button type="button" class="ghost danger" data-action="clear-rounds">Clear rounds</button>
-      <button type="button" class="ghost danger" data-action="new-tournament">New tournament</button>
-    </div>
-  </div>`;
+  ${setupFooterHTML()}`;
 }
 
 function screenHTML() {
-  if (!state.mode) return modeHTML();
-  if (!started()) return setupStartHTML();
-  return setupOpen ? setupSheetHTML() : tournamentHTML();
+  if (!state.mode || !started() || setupOpen) return setupScreenHTML();
+  return playHTML();
 }
 
 function render() {
@@ -601,9 +618,6 @@ function focusRound(ri) {
 }
 function focusSetupTop() {
   document.getElementById('setup-heading')?.focus();
-}
-function focusMode() {
-  document.querySelector('.mode-card input')?.focus();
 }
 function focusSlot(ri, slot) {
   document.querySelector(`.slot[data-round="${ri}"][data-slot="${slot}"]`)?.focus();
@@ -634,6 +648,7 @@ function nextRound() {
   openRound = state.rounds.length - 1;
   save();
   render();
+  scrollToTop();
   focusRound(openRound);
 }
 
@@ -692,15 +707,18 @@ async function exportPlayers() {
 
 function refreshFooter() {
   const btn = document.getElementById('next');
-  if (!btn) return;
-  const f = footerState(state);
-  btn.disabled = f.disabled;
-  btn.textContent = f.label;
-  const hint = document.getElementById('next-hint');
-  if (hint) {
-    hint.textContent = errorMsg || f.hint || '';
-    hint.classList.toggle('error', !!errorMsg);
+  if (btn) {
+    const f = footerState(state);
+    btn.disabled = f.disabled;
+    btn.textContent = f.label;
+    const hint = document.getElementById('next-hint');
+    if (hint) {
+      hint.textContent = errorMsg || f.hint || '';
+      hint.classList.toggle('error', !!errorMsg);
+    }
   }
+  const fmt = document.querySelector('[data-action="change-format"]');
+  if (fmt) fmt.classList.toggle('danger', started() || dirtySetup());
 }
 
 // Update swap affordances in place (no re-render, so score inputs keep focus and layout holds).
@@ -767,11 +785,13 @@ doc?.addEventListener('click', e => {
     document.getElementById('tab-' + activeTab)?.focus();
   } else if (action === 'open-setup') {
     setupOpen = true;
+    errorMsg = '';
     render();
     scrollToTop();
     focusSetupTop();
-  } else if (action === 'close-setup') {
+  } else if (action === 'resume-play') {
     setupOpen = false;
+    errorMsg = '';
     render();
     scrollToTop();
     document.getElementById('tab-' + activeTab)?.focus();
@@ -803,11 +823,11 @@ doc?.addEventListener('click', e => {
     save(); render();
     if (openRound !== null) focusRound(openRound);
   } else if (action === 'clear-rounds') {
-    if (confirm('Clear rounds? Players and rules stay; rounds, scores and pauses are cleared.')) {
+    if (confirm('Restart? Rounds, scores and pauses are cleared; players, rules and courts stay.')) {
       state.rounds = [];
       state.paused = [];
       selected = null;
-      setupOpen = false;
+      setupOpen = true;
       activeTab = 'play';
       saveTab();
       openRound = null;
@@ -817,12 +837,12 @@ doc?.addEventListener('click', e => {
       scrollToTop();
       focusSetupTop();
     }
-  } else if (action === 'new-tournament') {
-    if (!dirtyState() || confirm('Start a new tournament? Players, rules, courts and scores will be deleted.')) {
+  } else if (action === 'change-format') {
+    if (!dirtySetup() || confirm('Exit setup? All setup and scores will be deleted.')) {
       state = emptyState();
       pendingMode = 'rotating';
       selected = null;
-      setupOpen = false;
+      setupOpen = true;
       activeTab = 'play';
       saveTab();
       openRound = null;
@@ -832,7 +852,7 @@ doc?.addEventListener('click', e => {
       errorMsg = '';
       save(); render();
       scrollToTop();
-      focusMode();
+      focusSetupTop();
     }
   } else if (action === 'remove-player') {
     const id = t.dataset.id;
@@ -898,6 +918,7 @@ doc?.addEventListener('submit', e => {
     setupOpen = true;
     errorMsg = '';
     save(); render();
+    scrollToTop();
     focusSetupTop();
   } else if (form.id === 'add-player') {
     const parsed = parseEntryLine(form.querySelector('#player-input').value);
