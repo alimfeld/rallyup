@@ -219,7 +219,7 @@ const minUnitsHint = s => {
   return `Need at least ${need} ${unit(s)}${plural(need)} (not paused).`;
 };
 
-const ruleErrorHint = e => `Fix rules to continue — line ${e.line}: ${e.message}.`;
+const RULE_ERROR_HINT = 'Fix rules to continue.';
 
 // The footer hint is an alert when rules block the next step or a round failed to generate.
 const hintIsError = (s = state) => !!errorMsg || rulesInfo(s).errors.length > 0;
@@ -227,7 +227,7 @@ const hintIsError = (s = state) => !!errorMsg || rulesInfo(s).errors.length > 0;
 // What blocks the next step (rules first, then scores if needed, then players).
 function blockReason(s) {
   const info = rulesInfo(s);
-  if (info.errors.length) return ruleErrorHint(info.errors[0]);
+  if (info.errors.length) return RULE_ERROR_HINT;
   const last = s.rounds[s.rounds.length - 1];
   if (last && needsScores(s, info.parsed) && !last.matches.every(isMatchDone)) {
     const done = last.matches.filter(isMatchDone).length;
@@ -303,7 +303,6 @@ function setupHTML() {
   const editing = editingId ? state.players.find(p => p.id === editingId) : null;
   const fixed = state.mode === 'fixed';
   const label = fixed ? 'Side' : 'Player';
-  const placeholder = fixed ? 'e.g. Alice & Bob #club1' : 'e.g. Alice #f';
   const ruleExamples = RULE_EXAMPLES[fixed ? 'fixed' : 'rotating'];
   const info = rulesInfo();
   const shareLabelText = shareText();
@@ -317,12 +316,15 @@ function setupHTML() {
   <div class="setup-section">
     <div class="section-head">
       <h3 class="section-title">${fixed ? 'Sides' : 'Players'} <span class="section-count">(${state.players.length})</span></h3>
-      ${state.players.length ? `<button type="button" class="ghost section-btn" data-action="export-players" aria-label="${esc(shareLabelText)} players">${SHARE_ICON}<span class="share-label">${esc(shareLabelText)}</span></button>` : ''}
+      ${state.players.length ? `<span class="section-actions">
+        ${!started() ? `<button type="button" class="ghost section-btn" data-action="delete-all-players">${TRASH_ICON}<span>Delete all</span></button>` : ''}
+        <button type="button" class="ghost section-btn" data-action="export-players" aria-label="${esc(shareLabelText)} players">${SHARE_ICON}<span class="share-label">${esc(shareLabelText)}</span></button>
+      </span>` : ''}
       <span class="sr-only" id="roster-status" role="status" aria-live="polite"></span>
     </div>
     ${state.players.length ? `<div class="chips">${sortPlayers(state.players).map(chipHTML).join('')}</div>` : ''}
     <form class="add-row" id="add-player" autocomplete="off">
-      <input id="player-input" value="${editing ? esc(entryText(editing)) : ''}" placeholder="${esc(placeholder)}" aria-label="${esc(editing ? 'Edit ' + unit(state) : label)}">
+      <input id="player-input" value="${editing ? esc(entryText(editing)) : ''}" aria-label="${esc(editing ? 'Edit ' + unit(state) : label)}">
       <button type="submit">${editing ? 'Save' : 'Add'}</button>
       ${editing ? '<button type="button" class="ghost" data-action="cancel-edit">Cancel</button>' : ''}
     </form>
@@ -331,7 +333,10 @@ function setupHTML() {
   <div class="setup-section">
     <div class="section-head">
       <h3 class="section-title">Rules <span class="section-count" id="rules-count">(${info.parsed.rules.length})</span></h3>
-      <button type="button" class="ghost section-btn" data-action="rules-help">${HELP_ICON}<span>Syntax</span></button>
+      <span class="section-actions">
+        <button type="button" class="ghost section-btn" id="clear-rules" data-action="clear-rules"${state.rules ? '' : ' hidden'}>${TRASH_ICON}<span>Clear</span></button>
+        <button type="button" class="ghost section-btn" data-action="rules-help">${HELP_ICON}<span>Syntax</span></button>
+      </span>
     </div>
     <textarea class="rules-textarea" id="rules" spellcheck="false" aria-label="Rules" aria-describedby="rules-msg"${info.errors.length ? ' aria-invalid="true"' : ''}>${esc(state.rules)}</textarea>
     <div class="rules-msg" id="rules-msg">${rulesMsgHTML()}</div>
@@ -351,12 +356,8 @@ function setupHTML() {
       <p class="hint">Balance objectives need all scores entered before the next round.</p>
     </dialog>
   </div>
-  ${started() ? `<div class="setup-section setup-reset">
-    <h3 class="section-title">Reset</h3>
-    <div class="setup-actions">
-      <button type="button" class="ghost danger" data-action="clear-rounds">${RESTART_ICON}Clear rounds &amp; scores</button>
-      <button type="button" class="ghost danger" data-action="change-format">${EXIT_ICON}Start over (delete all)</button>
-    </div>
+  ${started() ? `<div class="setup-reset">
+    <button type="button" class="danger" data-action="clear-rounds">${RESTART_ICON}Clear all rounds &amp; scores</button>
   </div>` : ''}`;
 }
 
@@ -469,7 +470,6 @@ const COG_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 const RESTART_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>';
 const TRASH_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>';
 const PLAY_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
-const EXIT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>';
 
 function roundAccHTML(ri) {
   return `
@@ -653,6 +653,8 @@ function syncLive(ri) {
     const info = rulesInfo();
     const count = document.getElementById('rules-count');
     if (count) count.textContent = `(${info.parsed.rules.length})`;
+    const clr = document.getElementById('clear-rules');
+    if (clr) clr.hidden = !state.rules;
     rulesEl.setAttribute('aria-invalid', String(info.errors.length > 0));
   }
   const btn = document.getElementById('next');
@@ -694,12 +696,9 @@ function setTab(tab) {
   document.getElementById('tab-' + activeTab)?.focus();
 }
 
-function resetToSetup(clearAll) {
-  if (clearAll) state = emptyState();
-  else {
-    state.rounds = [];
-    state.paused = [];
-  }
+function resetToSetup() {
+  state.rounds = [];
+  state.paused = [];
   setupOpen = true;
   activeTab = 'play';
   saveTab();
@@ -720,6 +719,13 @@ doc?.addEventListener('click', e => {
   const { action } = t.dataset;
   if (action === 'next') nextRound();
   else if (action === 'rules-help') document.getElementById('rules-help')?.showModal();
+  else if (action === 'clear-rules') {
+    if (!confirm('Clear all rules?')) return;
+    state.rules = '';
+    errorMsg = '';
+    save(); render();
+    document.getElementById('rules')?.focus();
+  }
   else if (action === 'close-dialog') t.closest('dialog')?.close();
   else if (action === 'tab') setTab(t.dataset.tab);
   else if (action === 'open-setup') {
@@ -749,9 +755,7 @@ doc?.addEventListener('click', e => {
     save(); render();
     if (openRound !== null) focusRound(openRound);
   } else if (action === 'clear-rounds') {
-    if (confirm('Clear all rounds and scores? Players, rules and courts stay.')) resetToSetup(false);
-  } else if (action === 'change-format') {
-    if (confirm('Start over? Format, players, rules and all scores will be deleted.')) resetToSetup(true);
+    if (confirm('Clear all rounds and scores? Players, rules and courts stay.')) resetToSetup();
   } else if (action === 'remove-player') {
     const id = t.dataset.id;
     const p = state.players.find(x => x.id === id);
@@ -760,6 +764,16 @@ doc?.addEventListener('click', e => {
     state.players = state.players.filter(x => x.id !== id);
     state.paused = state.paused.filter(x => x !== id);
     if (editingId === id) editingId = null;
+    addError = '';
+    errorMsg = '';
+    save(); render();
+    focusSetupTop();
+  } else if (action === 'delete-all-players') {
+    const n = state.players.length;
+    if (!n || !confirm(`Delete all ${n} ${unit(state)}${plural(n)}?`)) return;
+    state.players = [];
+    state.paused = [];
+    editingId = null;
     addError = '';
     errorMsg = '';
     save(); render();

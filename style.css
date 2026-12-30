@@ -61,6 +61,7 @@ html { scroll-padding-top: 64px; }
   gap: 14px;
 }
 h1 { font-size: 1.5rem; margin: 0; }
+[hidden] { display: none !important; }
 legend { font-size: 1rem; font-weight: 600; padding: 0; margin: 0 0 8px; }
 fieldset.block { border: 0; padding: 0; margin: 0; min-width: 0; }
 button {
@@ -77,10 +78,9 @@ button:active { transform: translateY(1px); }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
 button.primary:disabled { opacity: .45; cursor: default; }
 button.ghost { border-color: transparent; background: transparent; color: var(--muted); padding: 6px 8px; }
-.setup-reset { border-top: 1px solid var(--line); padding-top: 12px; }
-.setup-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
-.setup-actions button.ghost { display: inline-flex; align-items: center; gap: 6px; color: var(--danger); }
-.setup-actions svg { width: 18px; height: 18px; flex: none; }
+.setup-reset { border-top: 1px solid var(--line); padding-top: 12px; display: flex; justify-content: flex-end; }
+.setup-reset button { display: inline-flex; align-items: center; gap: 6px; color: var(--danger); }
+.setup-reset svg { width: 18px; height: 18px; flex: none; }
 button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .chip-wrap :focus-visible, .acc-head:focus-visible { outline-offset: -2px; }
 label { display: flex; flex-direction: column; gap: 5px; font-size: .8rem; color: var(--muted); }
@@ -100,9 +100,10 @@ header { display: flex; flex-wrap: wrap; align-items: center; justify-content: s
 .setup-section { display: flex; flex-direction: column; gap: 8px; }
 .setup-section + .setup-section { margin-top: 6px; }
 .section-head { display: flex; align-items: center; gap: 8px; }
+.section-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .section-title { margin: 0; font-size: 1rem; font-weight: 600; color: var(--ink); }
 .section-count { margin-left: 2px; font-size: .8rem; font-weight: 400; color: var(--muted); }
-button.section-btn { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 4px; border: 0; padding: 3px 8px; font-size: .88rem; white-space: nowrap; }
+button.section-btn { flex: none; display: inline-flex; align-items: center; gap: 4px; border: 0; padding: 3px 8px; font-size: .88rem; white-space: nowrap; }
 .section-btn svg { width: 14px; height: 14px; flex: none; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
 .chip-wrap {

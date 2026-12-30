@@ -481,8 +481,8 @@ test('footerState: rule errors, score gating only with objectives, player minimu
   const ps = players(4);
   const base = { mode: 'rotating', courts: 1, players: ps, paused: [], rules: '', rounds: [] };
   assert.deepEqual(footerState(base), { label: 'Start tournament', disabled: false, hint: null });
-  assert.deepEqual(footerState({ ...base, rules: 'hard: balance matches' }), { label: 'Start tournament', disabled: true, hint: 'Fix rules to continue — line 1: Objectives cannot be hard.' });
-  assert.deepEqual(footerState({ ...base, rules: 'wat' }), { label: 'Start tournament', disabled: true, hint: 'Fix rules to continue — line 1: Unknown rule.' });
+  assert.deepEqual(footerState({ ...base, rules: 'hard: balance matches' }), { label: 'Start tournament', disabled: true, hint: 'Fix rules to continue.' });
+  assert.deepEqual(footerState({ ...base, rules: 'wat' }), { label: 'Start tournament', disabled: true, hint: 'Fix rules to continue.' });
   assert.deepEqual(footerState({ ...base, players: ps.slice(0, 2) }), { label: 'Start tournament', disabled: true, hint: 'Need at least 4 players (not paused).' });
 
   const round = { matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'] }], bench: [], charges: {}, violations: [] };
