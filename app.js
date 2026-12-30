@@ -441,7 +441,8 @@ function matchHTML(m, mi, ri) {
     }).join(' &amp; ');
     return `
     <div class="team${sideWins(m, side) ? ' winner' : ''}" data-side="${side}">
-      <span class="names">${shown}<span class="win-mark" aria-hidden="true"> ✓</span><span class="winner-sr sr-only">${sideWins(m, side) ? ' winner' : ''}</span></span>
+      <span class="names">${shown}<span class="winner-sr sr-only">${sideWins(m, side) ? ' winner' : ''}</span></span>
+      <span class="win-mark" aria-hidden="true">✓</span>
       <input class="score" type="number" inputmode="numeric" min="0" step="1" data-r="${ri}" data-m="${mi}" data-side="${side}" value="${m['s' + side] ?? ''}" aria-label="Court ${mi + 1}, side ${side === 'a' ? 1 : 2}, score for ${names}">
     </div>`;
   };
