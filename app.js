@@ -492,7 +492,7 @@ function standingsBodyHTML() {
       const tag = paused.has(r.id) ? ' <span class="paused-tag">paused</span>' : '';
       const doneCount = r.wins + r.losses + r.draws;
       const progress = !r.played ? 'no matches'
-        : doneCount === r.played ? `${r.played} match${plural(r.played)}`
+        : doneCount === r.played ? `${r.played} match${r.played === 1 ? '' : 'es'}`
         : `${doneCount}/${r.played} scored`;
       const record = doneCount ? `${r.wins}W-${r.losses}L-${r.draws}D · ${progress}` : progress;
       return `<li class="lb-row">
