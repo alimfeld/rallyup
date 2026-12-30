@@ -221,8 +221,24 @@ button.section-btn { flex: none; display: inline-flex; align-items: center; gap:
 }
 .team input.score::-webkit-inner-spin-button,
 .team input.score::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-.bench { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: .88rem; color: var(--muted); margin-top: 10px; }
-.bench-name { color: var(--ink); }
+.bench { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: .85rem; color: var(--muted); margin-top: 10px; }
+.slot {
+  display: inline-flex;
+  align-items: center;
+  font: inherit;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 1px 6px;
+  font-weight: 600;
+  cursor: default;
+}
+.slot.editable { border-style: dashed; border-color: var(--line); cursor: pointer; min-width: 24px; }
+.slot.selected { border: 1px solid var(--accent); color: var(--accent); }
+.slot:disabled { color: var(--ink); opacity: 1; }
+.bench .slot { font-weight: 400; }
+.swap-note { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .round-actions { display: flex; align-items: center; gap: 8px; }
 .round-actions button { margin-left: auto; flex: none; }
 
@@ -343,7 +359,7 @@ header .sub { font-size: .8rem; color: var(--muted); }
 /* touch targets: 44px minimum on touch devices */
 @media (pointer: coarse) {
   button, input { min-height: 44px; }
-  .chip, .chip-action { min-width: 44px; }
+  .chip, .chip-action, button.slot { min-width: 44px; }
 }
 
 /* wide screens: tablet landscape and up */

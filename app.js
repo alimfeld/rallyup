@@ -1,4 +1,4 @@
-import { generateRound, canGenerate, minActiveUnits, computeStandings, isMatchDone, hasScore, parseRules, validateRules, needsScores, recheckRounds, roundViolationMarks, TAG_RE } from './algo.js';
+import { generateRound, canGenerate, minActiveUnits, computeStandings, isMatchDone, hasScore, parseRules, validateRules, needsScores, swapLastRound, recheckRounds, roundViolationMarks, TAG_RE } from './algo.js';
 
 const doc = typeof document !== 'undefined' ? document : null;
 const KEY = 'rallyup-v5';
@@ -255,6 +255,7 @@ let setupOpen = !started() || initialRulesError;
 let openRound = started() ? state.rounds.length - 1 : null;
 const saveTab = () => { try { if (doc) localStorage.setItem(TAB_KEY, activeTab); } catch {} };
 let editingId = null;
+let selected = null; // { ri, slot } for a pending manual swap
 let addError = '';
 let errorMsg = '';
 let rosterStatus = '';
@@ -383,6 +384,69 @@ function formatSectionHTML() {
   </div>`;
 }
 
+function editableRound(ri) {
+  return ri === state.rounds.length - 1 && state.rounds[ri].matches.some(m => !hasScore(m.sa) || !hasScore(m.sb));
+}
+
+// Slot keys are "match-side-index" for players and "b-index" for the bench.
+export const parseSlot = k => {
+  const [a, b, c] = k.split('-');
+  return a === 'b' ? { bench: Number(b) } : { mi: Number(a), side: b, idx: Number(c) };
+};
+const slotGroup = k => {
+  const s = parseSlot(k);
+  return s.bench !== undefined ? 'b' : `${s.mi}-${s.side}`;
+};
+
+function swapGroups(round) {
+  const groups = [];
+  round.matches.forEach((m, mi) => {
+    for (const side of ['a', 'b']) {
+      if (!hasScore(m['s' + side])) groups.push(`${mi}-${side}`);
+    }
+  });
+  if (round.bench.length) groups.push('b');
+  return groups;
+}
+
+// A slot can be swapped only with a different unscored team or the bench.
+export function swapSlotEnabled(round, selectedSlot, key) {
+  const groups = swapGroups(round);
+  const g = slotGroup(key);
+  if (groups.length < 2 || !groups.includes(g)) return false;
+  return !selectedSlot || key === selectedSlot || g !== slotGroup(selectedSlot);
+}
+
+function canSwapSlot(ri, key) {
+  if (!editableRound(ri)) return false;
+  return swapSlotEnabled(state.rounds[ri], selected && selected.ri === ri ? selected.slot : null, key);
+}
+
+function slotId(ri, slot) {
+  const round = state.rounds[ri];
+  if (!round) return null;
+  const s = parseSlot(slot);
+  return s.bench !== undefined ? round.bench[s.bench] : round.matches[s.mi]?.[s.side]?.[s.idx];
+}
+
+function swapInstruction(ri) {
+  if (!editableRound(ri) || swapGroups(state.rounds[ri]).length < 2) return '';
+  if (selected && selected.ri === ri) {
+    const id = slotId(ri, selected.slot);
+    if (id) return `Now select who to swap with ${nameOf(id)}.`;
+  }
+  return `Select two ${unit(state)}s to swap.`;
+}
+
+const slotActionLabel = (can, on, name) => (can ? `${on ? 'Deselect' : 'Select'} ${name}` : name);
+
+function slotHTML(ri, slot, id, sel, can, button) {
+  const name = esc(nameOf(id));
+  if (!button) return `<span class="slot">${name}</span>`;
+  const on = can && sel === slot;
+  return `<button class="slot${can ? ' editable' : ''}${on ? ' selected' : ''}" type="button" data-action="swap" data-round="${ri}" data-slot="${slot}"${can ? '' : ' disabled'} aria-pressed="${on}" aria-label="${slotActionLabel(can, on, name)}">${name}</button>`;
+}
+
 const sideWins = (m, side) => {
   if (!hasScore(m.sa) || !hasScore(m.sb)) return false;
   const sa = Number(m.sa), sb = Number(m.sb);
@@ -400,11 +464,17 @@ function flagHTML(rules) {
 }
 
 function matchHTML(m, mi, ri, marks = { match: [], a: [], b: [] }) {
+  const sel = selected && selected.ri === ri ? selected.slot : null;
+  const last = ri === state.rounds.length - 1;
   const team = (ids, side) => {
     const names = esc(ids.map(nameOf).join(' & '));
+    const shown = ids.map((id, idx) => {
+      const slot = `${mi}-${side}-${idx}`;
+      return slotHTML(ri, slot, id, sel, canSwapSlot(ri, slot), last);
+    }).join(' &amp; ');
     return `
     <div class="team${sideWins(m, side) ? ' winner' : ''}" data-side="${side}">
-      <span class="names">${names}<span class="winner-sr sr-only">${sideWins(m, side) ? ' winner' : ''}</span></span>
+      <span class="names">${shown}<span class="winner-sr sr-only">${sideWins(m, side) ? ' winner' : ''}</span></span>
       ${flagHTML(marks[side])}
       <span class="win-mark" aria-hidden="true">✓</span>
       <input class="score" type="number" inputmode="numeric" min="0" step="1" data-r="${ri}" data-m="${mi}" data-side="${side}" value="${m['s' + side] ?? ''}" aria-label="Court ${mi + 1}, side ${side === 'a' ? 1 : 2}, score for ${names}">
@@ -423,12 +493,19 @@ function roundSummary(ri) {
 }
 function roundBodyHTML(ri) {
   const round = state.rounds[ri];
-  const bench = round.bench.map(id => `<span class="bench-name">${esc(nameOf(id))}</span>`).join('');
+  const last = ri === state.rounds.length - 1;
+  const sel = selected && selected.ri === ri ? selected.slot : null;
+  const bench = round.bench.map((id, idx) => {
+    const slot = `b-${idx}`;
+    return slotHTML(ri, slot, id, sel, canSwapSlot(ri, slot), last);
+  }).join('');
   const marks = roundViolationMarks(round, state);
+  const swapText = last ? swapInstruction(ri) : '';
+  const swapNote = last ? `<p class="hint swap-note" id="swap-note-${ri}"${swapText ? '' : ' hidden'}>${esc(swapText)}</p>` : '';
   return `
   <div class="matches">${round.matches.map((m, mi) => matchHTML(m, mi, ri, marks[mi])).join('')}</div>
   ${bench ? `<div class="bench"><span>Bench:</span>${bench}</div>` : ''}
-  <div class="round-actions"><button type="button" class="icon-btn danger" data-action="delete-round" data-round="${ri}" aria-label="Delete round ${ri + 1}" title="Delete round">${TRASH_ICON}</button></div>`;
+  <div class="round-actions">${swapNote}<button type="button" class="icon-btn danger" data-action="delete-round" data-round="${ri}" aria-label="Delete round ${ri + 1}" title="Delete round">${TRASH_ICON}</button></div>`;
 }
 
 const fmtPct = p => Math.round(p * 1000) / 10 + '%';
@@ -552,6 +629,9 @@ function focusRound(ri) {
 function focusSetupTop() {
   document.getElementById('setup-heading')?.focus();
 }
+function focusSlot(ri, slot) {
+  document.querySelector(`.slot[data-round="${ri}"][data-slot="${slot}"]`)?.focus();
+}
 function scrollToTop() {
   doc?.defaultView?.scrollTo(0, 0);
 }
@@ -571,6 +651,7 @@ function nextRound() {
     return;
   }
   state.rounds.push(round);
+  selected = null;
   activeTab = 'play';
   saveTab();
   setupOpen = false;
@@ -668,6 +749,24 @@ function syncLive(ri) {
   if (!round) return;
   const rSum = document.querySelector(`[data-sum="round:${ri}"]`);
   if (rSum) rSum.textContent = roundSummary(ri);
+  if (selected && selected.ri === ri && !canSwapSlot(ri, selected.slot)) selected = null;
+  const sel = selected && selected.ri === ri ? selected.slot : null;
+  for (const slotEl of document.querySelectorAll(`.slot[data-round="${ri}"]`)) {
+    const s = slotEl.dataset.slot;
+    const c = canSwapSlot(ri, s);
+    const on = c && sel === s;
+    const name = slotEl.textContent;
+    slotEl.disabled = !c;
+    slotEl.classList.toggle('editable', c);
+    slotEl.classList.toggle('selected', on);
+    slotEl.setAttribute('aria-pressed', String(on));
+    slotEl.setAttribute('aria-label', slotActionLabel(c, on, name));
+  }
+  const note = document.getElementById(`swap-note-${ri}`);
+  if (note) {
+    note.textContent = swapInstruction(ri);
+    note.hidden = !note.textContent;
+  }
   for (const el of document.querySelectorAll(`.match[data-round="${ri}"]`)) {
     const m = round.matches[Number(el.dataset.match)];
     if (!m) continue;
@@ -692,6 +791,7 @@ function setTab(tab) {
 function resetToSetup() {
   state.rounds = [];
   state.paused = [];
+  selected = null;
   setupOpen = true;
   activeTab = 'play';
   saveTab();
@@ -734,7 +834,19 @@ doc?.addEventListener('click', e => {
     scrollToTop();
     document.getElementById('tab-' + activeTab)?.focus();
   } else if (action === 'export-players') exportPlayers();
-  else if (action === 'delete-round') {
+  else if (action === 'swap') {
+    const ri = Number(t.dataset.round);
+    const key = t.dataset.slot;
+    if (selected && selected.ri === ri && selected.slot !== key) {
+      swapLastRound(state, parseSlot(selected.slot), parseSlot(key));
+      selected = null;
+      save(); render();
+    } else {
+      selected = selected && selected.ri === ri && selected.slot === key ? null : { ri, slot: key };
+      render();
+    }
+    focusSlot(ri, key);
+  } else if (action === 'delete-round') {
     const ri = Number(t.dataset.round);
     const round = state.rounds[ri];
     if (!round) return;
@@ -743,6 +855,7 @@ doc?.addEventListener('click', e => {
     if (!confirm(`Delete round ${ri + 1}${scored ? ' and its scores' : ''}?${later ? ' Later rounds and standings will be affected.' : ''}`)) return;
     state.rounds.splice(ri, 1);
     recheckRounds(state, ri);
+    selected = null;
     errorMsg = '';
     openRound = started() ? Math.min(ri, state.rounds.length - 1) : null;
     save(); render();
