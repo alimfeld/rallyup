@@ -148,7 +148,8 @@ export function parseState(raw) {
       else {
         tags = {};
         for (const [id, list] of Object.entries(r.tags)) {
-          if (!ids.has(id) || !Array.isArray(list)) { damaged = true; continue; }
+          if (!Array.isArray(list)) { damaged = true; continue; }
+          if (!ids.has(id)) continue; // removed player: stale snapshot entry
           const clean = [];
           for (const t of list) {
             if (typeof t !== 'string' || !TAG_RE.test(t)) { damaged = true; continue; }
@@ -217,10 +218,12 @@ const minUnitsHint = s => {
   return `Need at least ${need} ${unit(s)}${plural(need)} (not paused)`;
 };
 
+const ruleErrorHint = e => `Fix rules to continue — line ${e.line}: ${e.message}`;
+
 // What blocks the next step (rules first, then scores if needed, then players).
 function blockReason(s) {
   const info = rulesInfo(s);
-  if (info.errors.length) return 'Fix rules to continue';
+  if (info.errors.length) return ruleErrorHint(info.errors[0]);
   const last = s.rounds[s.rounds.length - 1];
   if (last && needsScores(s, info.parsed) && !last.matches.every(isMatchDone)) {
     const done = last.matches.filter(isMatchDone).length;
@@ -232,10 +235,7 @@ function blockReason(s) {
 
 export function footerState(s) {
   const hint = blockReason(s);
-  const last = s.rounds[s.rounds.length - 1];
-  const unscored = last ? last.matches.filter(m => !isMatchDone(m)).length : 0;
-  const notice = unscored ? `Round ${s.rounds.length} has ${unscored} unscored match${unscored === 1 ? '' : 'es'}` : null;
-  return { label: s.rounds.length ? 'Generate next round' : 'Start tournament', disabled: !!hint, hint: hint || notice };
+  return { label: s.rounds.length ? 'Generate next round' : 'Start tournament', disabled: !!hint, hint };
 }
 
 export function modeLabel(s) {
@@ -342,6 +342,10 @@ function setupHTML() {
     <textarea class="rules-textarea" id="rules" spellcheck="false" aria-label="Rules" aria-describedby="rules-msg"${badge.hasErrors ? ' aria-invalid="true"' : ''} placeholder="${rulesPlaceholder}">${esc(state.rules)}</textarea>
     <div class="rules-msg" id="rules-msg">${rulesMsgHTML()}</div>
     <p class="note">One rule per line. Soft by default; <code>hard:</code> enforces, <code>soft N:</code> sets priority (higher first). Fairness and no-repeat are built in.</p>
+  </div>
+  <div class="setup-actions">
+    ${started() ? `<button type="button" class="ghost" data-action="clear-rounds" title="Clear rounds, keep players and rules">${RESTART_ICON}Restart</button>` : ''}
+    <button type="button" class="ghost" data-action="change-format" title="Delete all setup and scores">${EXIT_ICON}Exit setup</button>
   </div>`;
 }
 
@@ -565,13 +569,15 @@ function setupFooterHTML() {
     return footerBarHTML('<button class="primary" type="submit" form="modes">Choose format</button>');
   }
   if (!started()) return playFooterHTML();
-  return footerBarHTML('<button class="primary" data-action="resume-play">Resume play</button>');
+  return resumeFooterHTML();
 }
 
-function setupHeaderActions() {
-  const exit = `<button type="button" class="icon-btn${started() || dirtySetup() ? ' danger' : ''}" data-action="change-format" aria-label="Exit setup and delete everything" title="Exit — delete all setup and scores">${EXIT_ICON}</button>`;
-  if (!started()) return exit;
-  return `<button type="button" class="icon-btn danger" data-action="clear-rounds" aria-label="Restart (clear rounds)" title="Restart — clear rounds, keep players and rules">${RESTART_ICON}</button>${exit}`;
+// Broken rules keep you in Setup, where the offending lines are shown inline.
+function resumeFooterHTML() {
+  const err = rulesInfo().errors[0];
+  return footerBarHTML(`
+    <p class="hint" id="resume-hint" role="status" aria-live="polite">${err ? esc(ruleErrorHint(err)) : ''}</p>
+    <button class="primary" id="resume" data-action="resume-play" ${err ? 'disabled' : ''}>Resume play</button>`);
 }
 
 function playHTML() {
@@ -598,8 +604,7 @@ function playHTML() {
 
 function cogButton(action) {
   const label = action === 'resume-play' ? 'Resume play' : 'Setup';
-  const attrs = action ? `data-action="${action}" aria-label="${label}" title="${label}"` : 'aria-label="Setup" title="Setup" disabled';
-  return `<button type="button" class="icon-btn" ${attrs}>${COG_ICON}</button>`;
+  return `<button type="button" class="icon-btn" data-action="${action}" aria-label="${label}" title="${label}">${COG_ICON}</button>`;
 }
 
 function setupScreenHTML() {
@@ -608,7 +613,6 @@ function setupScreenHTML() {
     return `
     <header>
       <div class="title">${title}</div>
-      <div class="header-actions">${cogButton()}</div>
     </header>
     ${formatFormHTML()}
     ${setupFooterHTML()}`;
@@ -616,7 +620,7 @@ function setupScreenHTML() {
   return `
   <header>
     <div class="title">${title}<span class="sub" data-sum="setup">${esc(setupSummary())}</span></div>
-    <div class="header-actions">${setupHeaderActions()}${cogButton(started() ? 'resume-play' : null)}</div>
+    ${started() ? `<div class="header-actions">${cogButton('resume-play')}</div>` : ''}
   </header>
   ${setupHTML()}
   ${setupFooterHTML()}`;
@@ -760,8 +764,13 @@ function syncLive(ri) {
       hint.classList.toggle('error', !!errorMsg);
     }
   }
-  const fmt = document.querySelector('[data-action="change-format"]');
-  if (fmt) fmt.classList.toggle('danger', started() || dirtySetup());
+  const resume = document.getElementById('resume');
+  if (resume) {
+    const err = rulesInfo().errors[0];
+    resume.disabled = !!err;
+    const hint = document.getElementById('resume-hint');
+    if (hint) hint.textContent = err ? ruleErrorHint(err) : '';
+  }
   if (ri === undefined) return;
   const round = state.rounds[ri];
   if (!round) return;
@@ -1012,7 +1021,8 @@ doc?.addEventListener('input', e => {
   }
   if (!t.matches || !t.matches('input.score')) return;
   const ri = Number(t.dataset.r);
-  const m = state.rounds[ri].matches[Number(t.dataset.m)];
+  const m = state.rounds[ri]?.matches[Number(t.dataset.m)];
+  if (!m) return;
   const score = scoreFromInput(t.value);
   if (score !== null && t.value !== String(score)) t.value = String(score);
   m['s' + t.dataset.side] = score;
