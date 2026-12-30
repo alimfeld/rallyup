@@ -273,9 +273,12 @@ export function parseRoute(hash, canPlay = true) {
   const r = String(hash || '').replace(/^#/, '').toLowerCase();
   return r === 'standings' || r === 'setup' ? r : 'play';
 }
-const initialRoute = parseRoute(readHash(), started() && !initialRulesError);
-let activeTab = initialRoute === 'standings' ? 'standings' : 'play';
-let setupOpen = initialRoute === 'setup';
+let activeTab, setupOpen;
+function applyRoute(route) {
+  activeTab = route === 'standings' ? 'standings' : 'play';
+  setupOpen = route === 'setup';
+}
+applyRoute(parseRoute(readHash(), started() && !initialRulesError));
 let openRound = started() ? state.rounds.length - 1 : null;
 // Route is stored in the URL hash so reload stays on the same screen.
 const currentRoute = () => (!started() || setupOpen ? 'setup' : activeTab);
@@ -1055,9 +1058,7 @@ doc?.addEventListener('input', e => {
 });
 
 doc?.defaultView?.addEventListener('hashchange', () => {
-  const route = parseRoute(readHash(), started());
-  activeTab = route === 'standings' ? 'standings' : 'play';
-  setupOpen = route === 'setup';
+  applyRoute(parseRoute(readHash(), started()));
   errorMsg = '';
   render();
   scrollToTop();
