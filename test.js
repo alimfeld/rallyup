@@ -729,7 +729,6 @@ test('recheckRounds recomputes later rounds after an earlier round is deleted', 
 });
 
 test('routes parse from hash and fall back to setup when not playable', () => {
-  assert.equal(parseRoute('#play'), 'play');
   assert.equal(parseRoute('#standings'), 'standings');
   assert.equal(parseRoute('#setup'), 'setup');
   assert.equal(parseRoute('#standings', false), 'setup');

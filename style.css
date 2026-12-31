@@ -104,7 +104,7 @@ header { display: flex; flex-wrap: wrap; align-items: center; justify-content: s
 .section-count { margin-left: auto; font-size: .85rem; font-weight: 400; color: var(--muted); }
 button.section-btn { flex: none; display: inline-flex; align-items: center; gap: 4px; border: 0; padding: 6px 10px; font-size: .95rem; white-space: nowrap; }
 .section-btn svg { width: 14px; height: 14px; flex: none; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0 0 4px; padding: 0; }
 .chip-wrap {
   display: inline-flex;
   align-items: stretch;
@@ -208,6 +208,7 @@ textarea {
 }
 .round-actions { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
 .round-actions button { margin-left: auto; flex: none; }
+.round-actions .hint { margin: 0 auto 0 0; }
 .court { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: clamp(.82rem, .76rem + .2vw, .95rem); text-transform: uppercase; letter-spacing: .05em; }
 .badge { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; background: var(--chip-bg); font-weight: 600; white-space: nowrap; }
 .team { display: flex; align-items: center; gap: 10px; padding: 2px 0; }
@@ -271,9 +272,7 @@ textarea {
 .bench .slot { padding: 0 2px; }
 .slot.editable { border-style: dashed; border-color: var(--line); cursor: pointer; min-width: 24px; }
 .slot.selected { border: 1px solid var(--accent); color: var(--accent); }
-.slot:disabled { color: var(--ink); opacity: 1; }
 /* standings leaderboard */
-.standings-hints { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
 .leaderboard { list-style: none; margin: 0; padding: 0; }
 .lb-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; row-gap: 2px; align-items: baseline; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .lb-name { min-width: 0; font-weight: 600; font-size: 1.05rem; overflow-wrap: anywhere; }
@@ -331,10 +330,10 @@ footer.bar button { flex: 1; padding: 16px; font-size: 1.05rem; }
 /* tournament header */
 header .title { display: flex; flex-direction: column; min-width: 0; }
 .header-actions { display: flex; align-items: center; gap: 4px; flex: none; }
-#setup-heading:focus { outline: none; }
+h1[tabindex="-1"]:focus { outline: none; }
 header .sub { margin: 0; font-size: clamp(.9rem, .8rem + .3vw, 1.1rem); color: var(--muted); }
 .icon-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 48px; min-height: 48px; border: 0; background: transparent; color: var(--muted); padding: 8px; }
-.icon-btn[aria-pressed="true"] { color: var(--accent); background: var(--chip-bg); }
+.icon-btn[aria-current="page"] { color: var(--accent); background: var(--chip-bg); }
 .icon-btn svg { width: 22px; height: 22px; }
 .icon-btn:disabled { opacity: .35; cursor: default; }
 .icon-btn:disabled:active { transform: none; }

@@ -271,6 +271,7 @@ const readHash = () => { try { return location.hash; } catch { return ''; } };
 export function parseRoute(hash, canPlay = true) {
   if (!canPlay) return 'setup';
   const r = String(hash || '').replace(/^#/, '').toLowerCase();
+  // Only #standings and #setup are routes; Play is the hash-less default.
   return r === 'standings' || r === 'setup' ? r : 'play';
 }
 let screen = 'setup';
@@ -278,11 +279,13 @@ function applyRoute(route) {
   screen = route === 'standings' || route === 'setup' ? route : 'play';
 }
 applyRoute(parseRoute(readHash(), started() && !initialRulesError));
-// Route is stored in the URL hash so reload stays on the same screen.
+// Default screen (pre-start Setup or Play) stays hash-free; other screens use the hash.
 const currentRoute = () => (!started() ? 'setup' : screen);
 function setHash(route) {
-  if (!doc || readHash() === '#' + route) return;
-  try { history.replaceState(null, '', '#' + route); } catch { location.hash = route; }
+  const target = !started() || route === 'play' ? '' : '#' + route;
+  if (!doc || readHash() === target) return;
+  try { history.replaceState(null, '', location.pathname + location.search + target); }
+  catch { location.hash = target ? route : ''; }
 }
 let editingId = null;
 let selected = null; // { ri, slot } for a pending manual swap
@@ -311,10 +314,10 @@ function chipHTML(p) {
   const tagsText = (p.tags || []).map(t => '#' + t).join(' ');
   const icon = canPause ? (paused ? CHIP_ICONS.resume : CHIP_ICONS.pause) : CHIP_ICONS.remove;
   const tags = tagsText ? `<span class="chip-tags">${p.tags.map(t => '#' + esc(t)).join(' ')}</span>` : '';
-  return `<span class="chip-wrap${paused ? ' paused' : ''}${editing ? ' editing' : ''}">
+  return `<li class="chip-wrap${paused ? ' paused' : ''}${editing ? ' editing' : ''}">
     <button class="chip" data-action="edit-player" data-id="${esc(p.id)}" aria-label="Edit ${esc(p.name)}${tagsText ? ' ' + esc(tagsText) : ''}"><span><span class="chip-name">${esc(p.name)}</span>${tags}</span></button>
     <button class="chip-action" data-action="${canPause ? 'toggle-pause' : 'remove-player'}" data-id="${esc(p.id)}" aria-label="${label}" title="${label}">${icon}</button>
-  </span>`;
+  </li>`;
 }
 
 function rulesMsgHTML() {
@@ -344,15 +347,15 @@ function setupHTML() {
   ${started() ? '<p class="hint">Changes apply to future rounds.</p>' : ''}
   ${started() ? '' : formatSectionHTML()}
   <section class="setup-section">
-    <h3 class="section-title">Courts</h3>
-    <input id="courts" type="number" min="1" max="10" inputmode="numeric" value="${state.courts}" aria-label="Courts">
+    <h2 class="section-title"><label for="courts">Courts</label></h2>
+    <input id="courts" type="number" min="1" max="10" inputmode="numeric" value="${state.courts}">
   </section>
   <section class="setup-section">
     <div class="section-head">
-      <h3 class="section-title">${fixed ? 'Sides' : 'Players'} <span class="section-count">${state.players.length - state.paused.length} active${state.paused.length ? ` · ${state.paused.length} paused` : ''}</span></h3>
+      <h2 class="section-title">${fixed ? 'Sides' : 'Players'} <span class="section-count">${state.players.length - state.paused.length} active${state.paused.length ? ` · ${state.paused.length} paused` : ''}</span></h2>
       <span class="sr-only" id="roster-status" role="status" aria-live="polite"></span>
     </div>
-    ${state.players.length ? `<div class="chips">${sortPlayers(state.players).map(chipHTML).join('')}</div>` : ''}
+    ${state.players.length ? `<ul class="chips">${sortPlayers(state.players).map(chipHTML).join('')}</ul>` : ''}
     <form class="add-row" id="add-player" autocomplete="off">
       <input id="player-input" value="${editing ? esc(entryText(editing)) : ''}" aria-label="${esc(editing ? 'Edit ' + unit(state) : label)}">
       <button type="submit">${editing ? 'Save' : 'Add'}</button>
@@ -361,14 +364,14 @@ function setupHTML() {
     <p class="hint error" id="add-error" role="alert">${addError ? alertHTML('error', addError) : ''}</p>
     ${state.players.length ? `<div class="section-actions">
       ${!started() ? `<button type="button" class="ghost section-btn" data-action="delete-all-players">${TRASH_ICON}<span>Delete all</span></button>` : ''}
-      <button type="button" class="ghost section-btn" data-action="export-players" aria-label="${esc(shareLabelText)} players">${SHARE_ICON}<span class="share-label">${esc(shareLabelText)}</span></button>
+      <button type="button" class="ghost section-btn" data-action="export-players" aria-label="${esc(shareLabelText)} ${unit(state)}">${SHARE_ICON}<span class="share-label">${esc(shareLabelText)}</span></button>
     </div>` : ''}
   </section>
   </div>
   <div class="setup-col">
   <section class="setup-section">
-    <h3 class="section-title">Rules <span class="section-count" id="rules-count">${info.parsed.rules.length} rule${plural(info.parsed.rules.length)}</span></h3>
-    <textarea id="rules" spellcheck="false" aria-label="Rules" aria-describedby="rules-msg"${info.errors.length ? ' aria-invalid="true"' : ''}>${esc(state.rules)}</textarea>
+    <h2 class="section-title"><label for="rules">Rules</label> <span class="section-count" id="rules-count">${info.parsed.rules.length} rule${plural(info.parsed.rules.length)}</span></h2>
+    <textarea id="rules" spellcheck="false" aria-describedby="rules-msg"${info.errors.length ? ' aria-invalid="true"' : ''}>${esc(state.rules)}</textarea>
     <div class="rules-msg" id="rules-msg">${rulesMsgHTML()}</div>
     <dialog class="help-dialog" id="rules-help" aria-labelledby="rules-help-title">
       <div class="dialog-head">
@@ -414,9 +417,9 @@ function formatSectionHTML() {
     </label>`).join('');
   return `
   <section class="setup-section">
-    <h3 class="section-title">Format</h3>
+    <h2 class="section-title">Format</h2>
     <div class="mode-grid">${cards}</div>
-  </div>`;
+  </section>`;
 }
 
 function editableRound(ri) {
@@ -461,9 +464,9 @@ const slotActionLabel = (can, on, name) => (can ? `${on ? 'Deselect' : 'Select'}
 
 function slotHTML(ri, slot, id, sel, can, button) {
   const name = esc(nameOf(id));
-  if (!button) return `<span class="slot">${name}</span>`;
-  const on = can && sel === slot;
-  return `<button class="slot${can ? ' editable' : ''}${on ? ' selected' : ''}" type="button" data-action="swap" data-round="${ri}" data-slot="${slot}"${can ? '' : ' disabled'} aria-pressed="${on}" aria-label="${slotActionLabel(can, on, name)}">${name}</button>`;
+  if (!button || !can) return `<span class="slot" data-round="${ri}" data-slot="${slot}" data-id="${esc(id)}">${name}</span>`;
+  const on = sel === slot;
+  return `<button class="slot editable${on ? ' selected' : ''}" type="button" data-action="swap" data-round="${ri}" data-slot="${slot}" data-id="${esc(id)}" aria-pressed="${on}" aria-label="${slotActionLabel(true, on, name)}">${name}</button>`;
 }
 
 const sideWins = (m, side) => {
@@ -546,16 +549,18 @@ function standingsBodyHTML() {
     })
     .join('');
   return `
-  <div class="standings-hints">
-    <p class="hint">Ranked by win %, then point diff.</p>
-  </div>
-  <ul class="leaderboard">${rows}</ul>`;
+  <p class="hint">Ranked by win %, then point diff.</p>
+  <ol class="leaderboard">${rows}</ol>`;
 }
 
 const TRASH_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18"/><path d="M8 5V3h8v2"/><path d="M19 5l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 5"/><path d="M10 10v6M14 10v6"/></svg>';
 const COG_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
+const PLAY_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>';
 
 function roundSectionHTML(ri, current) {
+  const swapHint = current && swapGroups(state.rounds[ri]).length >= 2
+    ? `<p class="hint swap-hint" data-swap-hint="${ri}">Tap two names to swap them.</p>`
+    : '';
   return `
   <section class="${current ? 'current-round' : 'past-round'}" data-round="${ri}">
     <div class="round-head">
@@ -563,7 +568,7 @@ function roundSectionHTML(ri, current) {
       <span class="round-sum" data-sum="round:${ri}">${roundSummary(ri)}</span>
     </div>
     <div class="round-body">${roundBodyHTML(ri)}</div>
-    <div class="round-actions"><button type="button" class="icon-btn danger" data-action="delete-round" data-round="${ri}" aria-label="Delete round ${ri + 1}" title="Delete round">${TRASH_ICON}</button></div>
+    <div class="round-actions">${swapHint}<button type="button" class="icon-btn danger" data-action="delete-round" data-round="${ri}" aria-label="Delete round ${ri + 1}" title="Delete round">${TRASH_ICON}</button></div>
   </section>`;
 }
 
@@ -589,14 +594,14 @@ function setupFooterHTML() {
 }
 
 function navButton(icon, label, active, action) {
-  return `<button type="button" class="icon-btn" data-action="${active ? 'resume-play' : action}" aria-label="${active ? 'Back to Play' : label}" title="${label}"${active ? ' aria-pressed="true"' : ''}>${icon}</button>`;
+  return `<button type="button" class="icon-btn" data-action="${action}" aria-label="${label}" title="${label}"${active ? ' aria-current="page"' : ''}>${icon}</button>`;
 }
-function headerActions(onStandings, onSetup, show = true) {
-  if (!show) return '';
-  return `<div class="header-actions">
-    ${navButton(STANDINGS_ICON, 'Standings', onStandings, 'open-standings')}
-    ${navButton(COG_ICON, 'Setup', onSetup, 'open-setup')}
-  </div>`;
+function headerActions(active) {
+  return `<nav class="header-actions" aria-label="Screens">
+    ${navButton(PLAY_ICON, 'Play', active === 'play', 'open-play')}
+    ${navButton(STANDINGS_ICON, 'Standings', active === 'standings', 'open-standings')}
+    ${navButton(COG_ICON, 'Setup', active === 'setup', 'open-setup')}
+  </nav>`;
 }
 
 function playHTML() {
@@ -608,8 +613,8 @@ function playHTML() {
     : '';
   return `
   <header>
-    <div class="title"><h1>RallyUp</h1><p class="sub">${esc(playSummary(state))}</p></div>
-    ${headerActions(false, false)}
+    <div class="title"><h1 id="play-heading">RallyUp</h1><p class="sub">${esc(playSummary(state))}</p></div>
+    ${headerActions('play')}
   </header>
   ${roundSectionHTML(last, true)}
   ${pastHTML}
@@ -627,7 +632,7 @@ function standingsScreenHTML() {
   return `
   <header>
     <div class="title"><h1 id="standings-heading" tabindex="-1">Standings</h1><p class="sub">${esc(standingsSummary())}</p></div>
-    ${headerActions(true, false)}
+    ${headerActions('standings')}
   </header>
   ${standingsBodyHTML()}`;
 }
@@ -635,8 +640,8 @@ function standingsScreenHTML() {
 function setupScreenHTML() {
   return `
   <header>
-    <div class="title"><h1 id="setup-heading" tabindex="-1">RallyUp</h1>${started() ? `<p class="sub">${esc(modeLabel(state))}</p>` : ''}</div>
-    ${headerActions(false, true, started())}
+    <div class="title"><h1 id="setup-heading" tabindex="-1">${started() ? 'Setup' : 'RallyUp'}</h1>${started() ? `<p class="sub">${esc(modeLabel(state))}</p>` : ''}</div>
+    ${started() ? headerActions('setup') : ''}
   </header>
   ${setupHTML()}
   ${setupFooterHTML()}`;
@@ -719,7 +724,7 @@ function setRosterStatus(msg) {
   if (btn) {
     const label = shareText();
     btn.querySelector('.share-label').textContent = label;
-    btn.setAttribute('aria-label', `${label} players`);
+    btn.setAttribute('aria-label', `${label} ${unit(state)}`);
   }
   const live = document.getElementById('roster-status');
   if (live && msg) live.textContent = msg;
@@ -732,14 +737,14 @@ async function exportPlayers() {
   if (!text) return;
   if (navigator.share) {
     try {
-      await navigator.share({ title: 'RallyUp players', text });
+      await navigator.share({ title: `RallyUp ${unit(state)}s`, text });
       setRosterStatus('Shared');
       return;
     } catch (err) {
       if (err?.name === 'AbortError') return;
     }
   }
-  const filename = 'rallyup-players.txt';
+  const filename = `rallyup-${unit(state)}s.txt`;
   const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
   const a = document.createElement('a');
   a.href = url;
@@ -794,14 +799,19 @@ function syncRound(ri) {
   for (const slotEl of document.querySelectorAll(`.slot[data-round="${ri}"]`)) {
     const s = slotEl.dataset.slot;
     const c = canSwapSlot(ri, s);
-    const on = c && sel === s;
-    const name = slotEl.textContent;
-    slotEl.disabled = !c;
-    slotEl.classList.toggle('editable', c);
+    const isButton = slotEl.tagName === 'BUTTON';
+    if (c !== isButton) {
+      slotEl.outerHTML = slotHTML(ri, s, slotEl.dataset.id, sel, c, true);
+      continue;
+    }
+    if (!c) continue;
+    const on = sel === s;
     slotEl.classList.toggle('selected', on);
     slotEl.setAttribute('aria-pressed', String(on));
-    slotEl.setAttribute('aria-label', slotActionLabel(c, on, name));
+    slotEl.setAttribute('aria-label', slotActionLabel(true, on, slotEl.textContent));
   }
+  const swapHint = document.querySelector(`[data-swap-hint="${ri}"]`);
+  if (swapHint) swapHint.hidden = swapGroups(round).length < 2;
   for (const el of document.querySelectorAll(`.match[data-round="${ri}"]`)) {
     const m = round.matches[Number(el.dataset.match)];
     if (!m) continue;
@@ -852,9 +862,14 @@ doc?.addEventListener('click', e => {
     document.getElementById('rules')?.focus();
   }
   else if (action === 'close-dialog') t.closest('dialog')?.close();
-  else if (action === 'open-standings') showScreen('standings', 'standings-heading');
-  else if (action === 'open-setup') showScreen('setup', 'setup-heading');
-  else if (action === 'resume-play') {
+  else if (action === 'open-standings') {
+    if (screen !== 'standings') showScreen('standings', 'standings-heading');
+  }
+  else if (action === 'open-setup') {
+    if (screen !== 'setup') showScreen('setup', 'setup-heading');
+  }
+  else if (action === 'open-play') {
+    if (screen === 'play') return;
     screen = 'play';
     errorMsg = '';
     render();
