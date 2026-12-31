@@ -1,4 +1,5 @@
-import { emptyState, MODES, clampCourts, cleanName, normName } from './model.js';
+import { emptyState, clampCourts, cleanName, normName, scoreFromInput } from './model.js';
+import { MODES, modeOf } from './modes.js';
 import { cleanTag } from './rules.js';
 import { hasScore } from './standings.js';
 
@@ -7,6 +8,8 @@ export const BACKUP_KEY = `${STORE_KEY}-damaged`;
 
 const isObj = v => v != null && typeof v === 'object' && !Array.isArray(v);
 const ID_RE = /^[\w-]+$/;
+// A stored score is absent (unscored) or exactly what scoreFromInput produces: a rounded score >= 0.
+const validScore = v => v === undefined || (hasScore(v) && scoreFromInput(v) === v);
 
 /**
  * @param {any} raw
@@ -51,11 +54,10 @@ function readPlayers(raw) {
 function readRounds(raw, ids, sideSize) {
   let damaged = false;
   if (raw != null && !Array.isArray(raw)) damaged = true;
-  const validScore = v => v == null || v === '' || hasScore(v);
   const copyMatch = m => {
     const out = { a: [...m.a], b: [...m.b] };
-    if (hasScore(m.sa)) out.sa = Number(m.sa);
-    if (hasScore(m.sb)) out.sb = Number(m.sb);
+    if (hasScore(m.sa)) out.sa = m.sa;
+    if (hasScore(m.sb)) out.sb = m.sb;
     return out;
   };
   const validMatch = m => m && Array.isArray(m.a) && Array.isArray(m.b) &&
@@ -100,7 +102,7 @@ export function parseState(raw) {
   s.players = players.players;
   damaged = damaged || players.damaged;
   const ids = new Set(s.players.map(p => p.id));
-  const rounds = readRounds(saved.rounds, ids, s.mode === 'fixed' ? 1 : 2);
+  const rounds = readRounds(saved.rounds, ids, modeOf(s.mode).sideSize);
   s.rounds = rounds.rounds;
   damaged = damaged || rounds.damaged;
   if (!validMode) {

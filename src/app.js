@@ -2,11 +2,12 @@ import { h, render, Fragment, createContext } from 'preact';
 import { useState, useEffect, useRef, useContext, useMemo } from 'preact/hooks';
 import htm from 'htm';
 import {
-  MODES, entryText, unit, plural, swapGroupsFor, playSummary, scoreFromInput,
+  entryText, unit, plural, swapGroupsFor, playSummary, scoreFromInput,
   swapSlotEnabled, participated, parseEntryLine, parseEntryLines, entriesError, playerEditError,
   slotKey, sameSlot,
 } from './model.js';
-import { defaultRules, describeViolation } from './rules.js';
+import { MODES, modeOf, defaultRules } from './modes.js';
+import { describeViolation, ruleHelp } from './rules.js';
 import { computeStandings, rankStandings, standingsGroups, isMatchDone, hasScore } from './standings.js';
 import { serializeState, importState } from './storage.js';
 import { screenOf, derived } from './ui.js';
@@ -41,8 +42,7 @@ const COG_ICON = svg(html`<${Fragment}><circle cx="12" cy="12" r="3" /><path d="
 
 const sideWins = (m, side) => {
   if (!hasScore(m.sa) || !hasScore(m.sb)) return false;
-  const sa = Number(m.sa), sb = Number(m.sb);
-  return side === 'a' ? sa > sb : sb > sa;
+  return side === 'a' ? m.sa > m.sb : m.sb > m.sa;
 };
 
 const fmtPct = p => Math.round(p * 1000) / 10 + '%';
@@ -149,7 +149,7 @@ function ViolationsDialog({ ri, mi, marks, onClose }) {
 
 // --- setup ---
 const RULE_EXAMPLES = {
-  rotating: [
+  doubles: [
     ['Mixed doubles (soft)', 'Players need a gender attribute, e.g. gender=m or gender=f.', 'team: different gender'],
     ['Club versus (hard)', 'Players need a club attribute, e.g. club=a.', 'team!: same club\nmatch!: different club'],
   ],
@@ -158,52 +158,41 @@ const RULE_EXAMPLES = {
   ],
 };
 
+const HELP_TITLES = {
+  team: 'team: (Doubles only)',
+  match: 'match:',
+  balance: 'balance: (needs scores)',
+  fair: 'fair:',
+  variety: 'variety:',
+};
+
 function RulesHelpBody() {
   const { app } = useCtx();
   const state = app.state;
   const fixed = state.mode === 'fixed';
-  const examples = RULE_EXAMPLES[fixed ? 'fixed' : 'rotating']
+  const examples = RULE_EXAMPLES[fixed ? 'fixed' : 'doubles']
     .map(([title, note, text], i) => html`<${Fragment} key=${i}>
       <p class="hint"><strong>${title}</strong> — ${note}</p>
       <pre class="rules-examples">${text}</pre>
+    </${Fragment}>`);
+  const sections = ruleHelp(state.mode).map(({ category, items }) => html`
+    <${Fragment} key=${category}>
+      <h3>${HELP_TITLES[category]}</h3>
+      <ul class="hint dialog-list">
+        ${items.map((it, i) => html`<li key=${i}>
+          ${it.syntax.map((s, j) => html`<${Fragment} key=${j}>${j > 0 && ' / '}<code>${s}</code></${Fragment}>`)} — ${it.help}
+        </li>`)}
+      </ul>
     </${Fragment}>`);
   return html`
     <${Fragment}>
       <p class="hint">One rule per line, top to bottom: higher lines win. Categories: <code>team:</code>, <code>match:</code>, <code>balance:</code>, <code>fair:</code>, <code>variety:</code>.</p>
       <h3>Attributes</h3>
       <p class="hint">${fixed ? 'Sides' : 'Players'} can have optional <code>key=value</code> attributes, set in the ${fixed ? 'Sides' : 'Players'} section. <code>team:</code> and <code>match:</code> rules test them; other categories do not.</p>
-      ${!fixed && html`<${Fragment}>
-        <h3>team: (Doubles only)</h3>
-        <ul class="hint dialog-list">
-          <li><code>${'team: same <key>'}</code> / <code>${'team: different <key>'}</code> — partners must share / differ in the attribute.</li>
-          <li><code>${'team: key.value with key.value'}</code> / <code>... not with ...</code> — require / forbid partnerships between values. Symmetric; values may mix keys; unlabelled players are unconstrained.</li>
-        </ul>
-      </${Fragment}>`}
-      <h3>match:</h3>
-      <ul class="hint dialog-list">
-        <li><code>${'match: same <key>'}</code> / <code>${'match: different <key>'}</code> — every opposing pair must share / differ in the attribute.</li>
-        <li><code>${'match: key.value against key.value'}</code> / <code>... not against ...</code> — require / forbid matchups between values. Symmetric; values may mix keys; unlabelled players are unconstrained.</li>
-      </ul>
+      ${sections}
       <p class="hint"><code>same</code>/<code>different</code> rules require the key on every active ${unit(state)} — a missing key blocks generation. <code>key.value</code> rules ignore ${unit(state)}s without the key.</p>
       <h3>Hard rules</h3>
       <p class="hint">Add <code>!</code> after <code>team</code> or <code>match</code> (<code>team!:</code>, <code>match!:</code>); only those categories can be hard. A hard rule must never be broken; all other rules are soft preferences.</p>
-      <h3>balance: (needs scores)</h3>
-      <ul class="hint dialog-list">
-        <li><code>balance: teams</code> — even combined standings strength across teams (Doubles only).</li>
-        <li><code>balance: matches</code> — closest opponents within each match.</li>
-        <li><code>balance: partners</code> — partners of similar standings strength (Doubles only).</li>
-      </ul>
-      <h3>fair:</h3>
-      <ul class="hint dialog-list">
-        <li><code>fair: bench</code> — avoid benching someone twice in a row; rest whoever has gone longest without a rest.</li>
-        <li><code>fair: time</code> — spread games played evenly; late joiners and returning players start level.</li>
-        <li><code>fair: burden</code> — spread unavoidable rule breaks across players.</li>
-      </ul>
-      <h3>variety:</h3>
-      <ul class="hint dialog-list">
-        <li><code>variety: partner</code> — avoid repeat partners (Doubles only); unavoidable repeats spread out.</li>
-        <li><code>variety: opponent</code> — avoid repeat opponents; unavoidable repeats spread out.</li>
-      </ul>
       <h3>Examples</h3>
       ${examples}
     </${Fragment}>`;
@@ -319,7 +308,7 @@ function SetupScreen() {
   return html`
   <${Fragment}>
     <header>
-      <div class="title"><h1 id="setup-heading" tabindex="-1">${isStarted ? 'Setup' : 'RallyUp'}</h1>${isStarted && html`<p class="sub">${MODES[state.mode]?.name || MODES.rotating.name}</p>`}</div>
+      <div class="title"><h1 id="setup-heading" tabindex="-1">${isStarted ? 'Setup' : 'RallyUp'}</h1>${isStarted && html`<p class="sub">${modeOf(state.mode).name}</p>`}</div>
       <${HeaderActions} back=${isStarted} />
     </header>
     <div class="setup-grid">

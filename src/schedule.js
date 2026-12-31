@@ -1,4 +1,5 @@
-import { parseRules, validateRules, evaluateRules } from './rules.js';
+import { parseRulesCached, validateRules, evaluateRules } from './rules.js';
+import { modeOf } from './modes.js';
 import { attrGetter, deriveHistory } from './derive.js';
 import { hasScore } from './standings.js';
 
@@ -29,12 +30,8 @@ function activeUnits(state) {
   return (state.players || []).filter(p => !p.paused);
 }
 
-const modeSpec = state => (state.mode === 'fixed'
-  ? { sideSize: 1, minUnits: 2, pairsPerMatch: 2 }
-  : { sideSize: 2, minUnits: 4, pairsPerMatch: 4 });
-
 export function minActiveUnits(state) {
-  return modeSpec(state).minUnits;
+  return modeOf(state?.mode).minUnits;
 }
 
 export function canGenerate(state) {
@@ -68,14 +65,13 @@ function swap(arr, i, j) {
 
 // Shared by generation and post-hoc rule checks so both judge rules identically.
 function buildContext(state, rounds) {
-  const parsed = parseRules(state.rulesText ?? '');
+  const parsed = parseRulesCached(state.rulesText ?? '');
   if (parsed.errors.length) return null;
   if (validateRules(state, parsed.rules).errors.length) return null;
-  const mode = state.mode === 'fixed' ? 'fixed' : 'rotating';
   const activeIds = activeUnits(state).map(p => p.id);
   const ctx = { ...deriveHistory(state, rounds), activeIds, getAttr: attrGetter(state) };
   const evaluate = matches => evaluateRules(parsed.rules, matches, ctx);
-  return { mode, activeIds, evaluate };
+  return { sideSize: modeOf(state.mode).sideSize, activeIds, evaluate };
 }
 
 /**
@@ -87,8 +83,8 @@ export function generateRound(state, rng = Math.random) {
   const rounds = state.rounds || [];
   const ctx = buildContext(state, rounds);
   if (!ctx) return null;
-  const { mode, activeIds, evaluate } = ctx;
-  const perMatch = mode === 'fixed' ? 2 : 4;
+  const { sideSize, activeIds, evaluate } = ctx;
+  const perMatch = sideSize * 2;
   const maxK = Math.floor(Math.min(state.courts ?? 2, Math.floor(activeIds.length / perMatch)));
   if (maxK < 1) return null;
 

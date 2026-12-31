@@ -1,15 +1,11 @@
-import { parseRules, validateRules, needsScores, defaultRules, cleanTag } from './rules.js';
+import { parseRulesCached, validateRules, needsScores, cleanTag } from './rules.js';
 import { hasScore } from './standings.js';
 import { canGenerate, minActiveUnits } from './schedule.js';
-
-export const MODES = {
-  rotating: { name: 'Doubles', desc: 'Two players per side, teams picked each round' },
-  fixed: { name: 'Fixed sides', desc: 'One player or pair per side, same sides every round' },
-};
+import { modeOf, defaultRules } from './modes.js';
 
 /** @returns {import('./types').TournamentState} */
 export function emptyState() {
-  return { mode: 'rotating', courts: 2, players: [], rulesText: defaultRules('rotating'), rounds: [] };
+  return { mode: 'doubles', courts: 2, players: [], rulesText: defaultRules('doubles'), rounds: [] };
 }
 
 export const clampCourts = (v, fallback = 2) => {
@@ -19,7 +15,7 @@ export const clampCourts = (v, fallback = 2) => {
 
 export const cleanName = s => String(s || '').trim().replace(/\s+/g, ' ');
 export const normName = s => cleanName(s).toLowerCase();
-export const unit = s => (s.mode === 'fixed' ? 'side' : 'player');
+export const unit = s => modeOf(s?.mode).unit;
 export const plural = n => (n === 1 ? '' : 's');
 export const entryText = p => [p.name, ...Object.entries(p.keys || {}).map(([k, v]) => `${k}=${v}`)].join(' ');
 export const playersText = players => players.map(entryText).join('\n');
@@ -57,7 +53,7 @@ export function parseEntryLines(text) {
 }
 
 export function rulesInfo(s) {
-  const parsed = parseRules(s.rulesText ?? '');
+  const parsed = parseRulesCached(s.rulesText ?? '');
   const validation = validateRules(s, parsed.rules);
   return { rules: parsed.rules, errors: [...parsed.errors, ...validation.errors], warnings: validation.warnings };
 }
@@ -85,7 +81,7 @@ export function footerState(s, info = rulesInfo(s)) {
   return { label: s.rounds.length ? 'Generate next round' : 'Start tournament', disabled: !!hint, hint };
 }
 
-export const modeLabel = s => MODES[s?.mode]?.name || MODES.rotating.name;
+export const modeLabel = s => modeOf(s?.mode).name;
 
 export function entriesError(s, entries, editingId = null) {
   const names = new Set(s.players.filter(p => p.id !== editingId).map(p => normName(p.name)));
@@ -150,7 +146,8 @@ export function setScore(s, ri, mi, side, raw) {
   const m = s.rounds[ri]?.matches[mi];
   if (!m) return null;
   const score = scoreFromInput(raw);
-  m['s' + side] = score;
+  const field = 's' + side;
+  if (score === null) delete m[field]; else m[field] = score;
   return score !== null && raw !== String(score) ? String(score) : null;
 }
 

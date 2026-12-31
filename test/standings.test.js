@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
 import {
-  parseRules, validateRules, needsScores, defaultRules,
+  parseRules, validateRules, needsScores,
 } from '../src/rules.js';
+import { defaultRules } from '../src/modes.js';
 import {
   generateRound, canGenerate, swapRound, rngFromSeed,
 } from '../src/schedule.js';
@@ -26,11 +27,11 @@ import {
 
 test('standings, match done, canGenerate, modeLabel', () => {
   const ps = players(12);
-  assert.equal(canGenerate({ mode: 'rotating', courts: 1, players: ps.slice(0, 4), rounds: [] }), true);
-  assert.equal(canGenerate({ mode: 'rotating', courts: 1, players: ps.slice(0, 3), rounds: [] }), false);
+  assert.equal(canGenerate({ mode: 'doubles', courts: 1, players: ps.slice(0, 4), rounds: [] }), true);
+  assert.equal(canGenerate({ mode: 'doubles', courts: 1, players: ps.slice(0, 3), rounds: [] }), false);
   assert.equal(canGenerate({ mode: 'fixed', courts: 1, players: ps.slice(0, 2), rounds: [] }), true);
-  assert.equal(canGenerate({ mode: 'rotating', courts: 1, players: ps.slice(0, 4).map((p, i) => ({ ...p, paused: i < 2 })), rounds: [] }), false);
-  const fresh = generateRound({ mode: 'rotating', courts: 1, players: ps.slice(0, 4), rulesText: '', rounds: [] }, seeded(1));
+  assert.equal(canGenerate({ mode: 'doubles', courts: 1, players: ps.slice(0, 4).map((p, i) => ({ ...p, paused: i < 2 })), rounds: [] }), false);
+  const fresh = generateRound({ mode: 'doubles', courts: 1, players: ps.slice(0, 4), rulesText: '', rounds: [] }, seeded(1));
   assert.equal(isMatchDone(fresh.matches[0]), false);
   fresh.matches[0].sa = 0; fresh.matches[0].sb = 0;
   assert.equal(isMatchDone(fresh.matches[0]), true);
@@ -50,7 +51,8 @@ test('standings, match done, canGenerate, modeLabel', () => {
   ]);
   assert.equal(hasScore('  '), false);
   assert.equal(hasScore(0), true);
-  assert.equal(hasScore('11'), true);
+  assert.equal(hasScore(11), true);
+  assert.equal(hasScore('11'), false, 'scores are numbers, not strings');
   assert.equal(hasScore('x'), false);
   assert.equal(hasScore(true), false);
   assert.equal(hasScore([]), false);
@@ -62,7 +64,7 @@ test('standings, match done, canGenerate, modeLabel', () => {
   assert.equal(scoreFromInput('1e999'), null);
   assert.equal(scoreFromInput('abc'), null);
   assert.equal(modeLabel({ mode: 'fixed' }), 'Fixed sides');
-  assert.equal(modeLabel({ mode: 'rotating' }), 'Doubles');
+  assert.equal(modeLabel({ mode: 'doubles' }), 'Doubles');
 });
 
 test('standings round counts, attribute groups, subset re-rank', () => {

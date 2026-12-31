@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
 import { emptyState, addPlayers, parseEntryLine, entriesError } from '../src/model.js';
-import { defaultRules } from '../src/rules.js';
+import { defaultRules } from '../src/modes.js';
 import { createApp, reduce, derived, screenOf, canUndo, UNDO_LIMIT, initialView } from '../src/ui.js';
 import { roundViolationMarksAll } from '../src/derive.js';
 import { parseState, serializeState } from '../src/storage.js';
@@ -85,7 +85,7 @@ test('rules input keeps canonical rules and parse errors together; blocked while
   app = reduce(app, { type: 'nextRound', seed: 1 });
   assert.equal(app.state.rounds.length, 0);
 
-  app = reduce(app, { type: 'rulesInput', value: defaultRules('rotating') });
+  app = reduce(app, { type: 'rulesInput', value: defaultRules('doubles') });
   assert.equal(derived(app.state).footer.disabled, false);
 });
 

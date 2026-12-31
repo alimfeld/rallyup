@@ -46,7 +46,7 @@ function* randomCases(rng, count) {
     const parsed = parseRules(rulesText);
     if (parsed.errors.length) continue;
     const state = emptyState();
-    state.mode = fixed ? 'fixed' : 'rotating';
+    state.mode = fixed ? 'fixed' : 'doubles';
     state.courts = 1 + Math.floor(rng() * 3);
     addPlayers(state, players);
     state.rulesText = rulesText;

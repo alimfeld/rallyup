@@ -1,9 +1,10 @@
 import {
   emptyState, entriesError, addPlayers, editPlayer, togglePaused, participated,
   setMode, scoreFromInput, rulesInfo, blockReason, footerState, minUnitsHint,
-  clampCourts, MODES,
+  clampCourts, clearRounds, deleteRound, removePlayer,
 } from './model.js';
-import { defaultRules, labelOf } from './rules.js';
+import { MODES, defaultRules } from './modes.js';
+import { labelOf } from './rules.js';
 import { generateRound, swapRound, rngFromSeed } from './schedule.js';
 import { roundViolationMarksAll } from './derive.js';
 
@@ -45,87 +46,67 @@ function noRoundMessage(state, info) {
     : minUnitsHint(state);
 }
 
-const clonePlayers = state => state.players.map(p => ({ ...p, keys: { ...(p.keys || {}) } }));
-
-// Returns the next persisted state, or null when the action changes nothing.
+// Mutates the draft state; returns false when the action changes nothing.
 function applyState(state, action) {
   switch (action.type) {
     case 'rulesInput':
-      if (state.rounds.length || action.value === state.rulesText) return null;
-      return { ...state, rulesText: action.value };
-    case 'setMode': {
-      if (state.rounds.length || !Object.hasOwn(MODES, action.mode) || state.mode === action.mode) return null;
-      const next = { ...state };
-      setMode(next, action.mode);
-      return next;
-    }
+      if (state.rounds.length || action.value === state.rulesText) return false;
+      state.rulesText = action.value;
+      return true;
+    case 'setMode':
+      if (state.rounds.length || !Object.hasOwn(MODES, action.mode) || state.mode === action.mode) return false;
+      setMode(state, action.mode);
+      return true;
     case 'setCourts': {
       const courts = clampCourts(action.raw, 1);
-      return courts === state.courts ? null : { ...state, courts };
+      if (courts === state.courts) return false;
+      state.courts = courts;
+      return true;
     }
     case 'addPlayers': {
       const entries = action.entries || [];
-      if (!entries.length || entriesError(state, entries)) return null;
-      const draft = { ...state, players: clonePlayers(state) };
-      addPlayers(draft, entries);
-      return draft;
+      if (!entries.length || entriesError(state, entries)) return false;
+      return addPlayers(state, entries) === '';
     }
-    case 'updatePlayer': {
-      if (!state.players.some(x => x.id === action.id)) return null;
-      const draft = { ...state, players: clonePlayers(state) };
-      return editPlayer(draft, action.id, action.entry) ? null : draft;
-    }
+    case 'updatePlayer':
+      if (!state.players.some(x => x.id === action.id)) return false;
+      return editPlayer(state, action.id, action.entry) === '';
     case 'removePlayer': {
       const p = state.players.find(x => x.id === action.id);
-      if (!p || participated(state, p.id)) return null;
-      return { ...state, players: state.players.filter(x => x.id !== p.id) };
+      if (!p) return false;
+      return participated(state, p.id) ? false : (removePlayer(state, p.id), true);
     }
-    case 'togglePause': {
-      if (!state.players.some(x => x.id === action.id)) return null;
-      const draft = { ...state, players: clonePlayers(state) };
-      togglePaused(draft, action.id);
-      return draft;
-    }
+    case 'togglePause':
+      if (!state.players.some(x => x.id === action.id)) return false;
+      togglePaused(state, action.id);
+      return true;
     case 'clearPlayers':
-      return state.players.length && !state.rounds.length ? { ...state, players: [] } : null;
+      if (!state.players.length || state.rounds.length) return false;
+      state.players = [];
+      return true;
     case 'score': {
-      const round = state.rounds[action.ri];
-      const m = round?.matches[action.mi];
-      if (!m) return null;
-      const score = scoreFromInput(action.raw);
+      const m = state.rounds[action.ri]?.matches[action.mi];
+      if (!m) return false;
       const field = 's' + action.side;
-      if (m[field] === score) return null;
-      const matches = round.matches.map((x, i) => (i === action.mi ? { ...x, [field]: score } : x));
-      const rounds = state.rounds.map((r, i) => (i === action.ri ? { ...r, matches } : r));
-      return { ...state, rounds };
+      const score = scoreFromInput(action.raw);
+      if ((m[field] ?? null) === score) return false;
+      if (score === null) delete m[field]; else m[field] = score;
+      return true;
     }
-    case 'swap': {
-      const round = state.rounds[action.ri];
-      if (!round) return null;
-      const cloned = {
-        ...round,
-        matches: round.matches.map(m => ({ ...m, a: [...m.a], b: [...m.b] })),
-        bench: [...round.bench],
-      };
-      const draft = { ...state, rounds: state.rounds.map((r, i) => (i === action.ri ? cloned : r)) };
-      return swapRound(draft, action.ri, action.a, action.b) ? draft : null;
-    }
+    case 'swap':
+      return swapRound(state, action.ri, action.a, action.b);
     case 'deleteRound':
-      return state.rounds[action.ri] ? { ...state, rounds: state.rounds.filter((_, i) => i !== action.ri) } : null;
-    case 'clearRounds': {
-      if (!state.rounds.length && !state.players.some(p => p.paused)) return null;
-      return {
-        ...state,
-        rounds: [],
-        players: state.players.map(p => (p.paused ? { ...p, paused: false } : p)),
-      };
-    }
+      return deleteRound(state, action.ri);
+    case 'clearRounds':
+      if (!state.rounds.length && !state.players.some(p => p.paused)) return false;
+      clearRounds(state);
+      return true;
     case 'defaultsRules':
-      return state.rounds.length ? null : { ...state, rulesText: defaultRules(state.mode) };
-    case 'importState':
-      return action.state;
+      if (state.rounds.length) return false;
+      state.rulesText = defaultRules(state.mode);
+      return true;
     default:
-      return null;
+      return false;
   }
 }
 
@@ -165,7 +146,12 @@ export function reduce(app, action) {
     case 'externalState':
       return { state: action.state, view: { ...app.view, errorMsg: '' }, undo: [] };
   }
-  const nextState = applyState(app.state, action);
+  const nextState = action.type === 'importState'
+    ? action.state
+    : (() => {
+      const draft = structuredClone(app.state);
+      return applyState(draft, action) ? draft : null;
+    })();
   if (!nextState) return app;
   const undo = action.undo
     ? [...app.undo, { state: app.state, message: action.undo }].slice(-UNDO_LIMIT)

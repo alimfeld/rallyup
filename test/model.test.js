@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
 import {
-  parseRules, validateRules, needsScores, defaultRules,
+  parseRules, validateRules, needsScores,
 } from '../src/rules.js';
+import { defaultRules } from '../src/modes.js';
 import {
   generateRound, canGenerate, swapRound, rngFromSeed,
 } from '../src/schedule.js';
@@ -71,7 +72,7 @@ test('courts are always integers', () => {
 
 test('footerState: rule errors, score gating only with objectives, player minimums', () => {
   const ps = players(4);
-  const base = { mode: 'rotating', courts: 1, players: ps, rulesText: '', rounds: [] };
+  const base = { mode: 'doubles', courts: 1, players: ps, rulesText: '', rounds: [] };
   assert.deepEqual(footerState(base), { label: 'Start tournament', disabled: false, hint: null });
   assert.deepEqual(footerState(withRules(base, 'balance!: teams')), { label: 'Start tournament', disabled: true, hint: 'Fix rules or players to continue.' });
   assert.deepEqual(footerState(withRules(base, 'wat')), { label: 'Start tournament', disabled: true, hint: 'Fix rules or players to continue.' });
@@ -91,7 +92,7 @@ test('footerState: rule errors, score gating only with objectives, player minimu
 });
 
 test('screen sublines', () => {
-  const base = { mode: 'rotating', courts: 2, players: players(4), rulesText: '', rounds: [] };
+  const base = { mode: 'doubles', courts: 2, players: players(4), rulesText: '', rounds: [] };
   assert.equal(playSummary(base), 'Doubles · 2 courts · 4 players');
   const fixedTwo = players(2).map(p => ({ ...p, paused: p.id === 'p1' }));
   assert.equal(playSummary({ ...base, mode: 'fixed', courts: 1, players: fixedTwo }), 'Fixed sides · 1 court · 2 sides · 1 paused');
@@ -127,7 +128,7 @@ test('state transitions: players, pause, mode, score, delete', () => {
   assert.equal(setScore(st, 0, 0, 'b', '-3'), '0');
   assert.equal(st.rounds[0].matches[0].sb, 0);
   assert.equal(setScore(st, 0, 0, 'b', ''), null);
-  assert.equal(st.rounds[0].matches[0].sb, null);
+  assert.ok(!('sb' in st.rounds[0].matches[0]));
   assert.equal(deleteRound(st, 0), true);
   assert.equal(deleteRound(st, 0), false);
 });

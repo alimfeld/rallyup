@@ -1,15 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
 import { emptyState, addPlayers } from '../src/model.js';
-import { defaultRules } from '../src/rules.js';
+import { defaultRules } from '../src/modes.js';
 import { generateRound } from '../src/schedule.js';
 import { roundViolations } from '../src/derive.js';
 import { parseState, serializeState, importState } from '../src/storage.js';
 import { players, seeded } from './helpers.js';
+import { hasScore } from '../src/standings.js';
 
 test('parseState validates the schema and flags damaged data', () => {
   const raw = JSON.stringify({
-    mode: 'rotating', courts: 3,
+    mode: 'doubles', courts: 3,
     rulesText: 'team!: gender.m with gender.f',
     players: [
       { id: 'p1', name: ' Alice ', keys: { GENDER: 'M', club: '1', bad: 'bad!' }, paused: false },
@@ -30,7 +31,7 @@ test('parseState validates the schema and flags damaged data', () => {
     ],
   });
   const s = parseState(raw);
-  assert.equal(s.mode, 'rotating');
+  assert.equal(s.mode, 'doubles');
   assert.equal(s.courts, 3);
   assert.equal(s.rulesText, 'team!: gender.m with gender.f');
   assert.deepEqual(s.players.map(p => p.id), ['p1', 'p2', 'p4', 'p6', 'p7']);
@@ -41,12 +42,12 @@ test('parseState validates the schema and flags damaged data', () => {
   assert.equal(s.rounds.length, 2);
   assert.deepEqual(s.rounds[0], { matches: [{ a: ['p1', 'p2'], b: ['p4', 'p6'], sa: 0, sb: 5 }], bench: ['p7'] });
   assert.deepEqual(s.rounds[1], { matches: [{ a: ['p1', 'p2'], b: ['p4', 'p6'] }], bench: [] });
-  assert.equal(parseState('{bad').mode, 'rotating');
+  assert.equal(parseState('{bad').mode, 'doubles');
   assert.equal(parseState('{bad').damaged, true);
   assert.equal(parseState(null).damaged, undefined);
-  assert.equal(parseState(JSON.stringify({ mode: 'rotating', players: [{ id: 'p1', name: 'A', keys: {} }] })).damaged, undefined);
+  assert.equal(parseState(JSON.stringify({ mode: 'doubles', players: [{ id: 'p1', name: 'A', keys: {} }] })).damaged, undefined);
   const bogus = parseState(JSON.stringify({ mode: 'bogus', courts: 99, rounds: [{ matches: [], bench: [] }] }));
-  assert.equal(bogus.mode, 'rotating');
+  assert.equal(bogus.mode, 'doubles');
   assert.equal(bogus.rounds.length, 0);
   assert.equal(bogus.courts, 10);
   assert.equal(parseState(JSON.stringify({ mode: 'fixed', players: [], rounds: [{ matches: [{ a: ['x', 'y'], b: ['z', 'w'] }], bench: [] }] })).rounds.length, 0);
@@ -54,7 +55,7 @@ test('parseState validates the schema and flags damaged data', () => {
 
 test('parseState reports dropped rounds and wrong-typed fields as damaged', () => {
   const base = {
-    mode: 'rotating', players: players(4), rulesText: '',
+    mode: 'doubles', players: players(4), rulesText: '',
     rounds: [{ matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'] }], bench: [] }],
   };
   assert.equal(parseState(JSON.stringify(base)).damaged, undefined);
@@ -72,7 +73,7 @@ test('parseState reports dropped rounds and wrong-typed fields as damaged', () =
     assert.equal(parseState(JSON.stringify({ ...base, ...bad })).damaged, true, JSON.stringify(bad));
   }
   const badScore = parseState(JSON.stringify({
-    mode: 'rotating', rulesText: '', players: players(4),
+    mode: 'doubles', rulesText: '', players: players(4),
     rounds: [{ matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'], sa: '  ', sb: 5 }], bench: [] }],
   }));
   assert.equal(badScore.rounds.length, 0);
@@ -88,7 +89,7 @@ test('a generated round round-trips cleanly with no rules', () => {
 
 test('parseState judges rounds with the tournament rules and player attributes', () => {
   const s = parseState(JSON.stringify({
-    mode: 'rotating',
+    mode: 'doubles',
     rulesText: 'team!: gender.m with gender.f',
     players: [
       { id: 'p1', name: 'p1', keys: { gender: 'm' } }, { id: 'p2', name: 'p2', keys: { gender: 'm' } },
@@ -113,7 +114,8 @@ test('serialize strips transient fields, ignores unknown fields, and import vali
   assert.equal(importState(json).state.players.length, 4);
   assert.ok(importState('not json').error);
   assert.ok(importState('').error);
-  assert.ok(importState('{"mode":"rotating","players":[]}').state);
+  assert.ok(importState('{"mode":"doubles","players":[]}').state);
+  assert.ok(importState('{"mode":"rotating","players":[]}').error, 'old mode name is rejected, not migrated');
   // extra fields from older saves are ignored
   const legacy = JSON.parse(json);
   legacy.version = 2;
@@ -123,4 +125,23 @@ test('serialize strips transient fields, ignores unknown fields, and import vali
   const cleaned = parseState(JSON.stringify(legacy));
   assert.equal(cleaned.damaged, undefined);
   assert.deepEqual(Object.keys(cleaned.rounds[0]).sort(), ['bench', 'matches']);
+});
+
+test('scores are stored as numbers only and serialize/parse round-trips stably', () => {
+  const base = { mode: 'doubles', courts: 1, rulesText: '', players: players(4) };
+  for (const score of ['11', 1.5, -1, NaN, true, {}]) {
+    const raw = JSON.stringify({ ...base, rounds: [{ matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'], sa: score, sb: 5 }], bench: [] }] });
+    assert.equal(parseState(raw).rounds.length, 0, `score ${JSON.stringify(score)} is rejected`);
+  }
+  const state = { ...emptyState(), courts: 1, rulesText: '', players: players(4) };
+  state.rounds.push(
+    { matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'], sa: 11, sb: 5 }], bench: [] },
+    { matches: [{ a: ['p1', 'p3'], b: ['p2', 'p4'], sa: 7 }], bench: [] },
+  );
+  const once = serializeState(parseState(serializeState(state)));
+  assert.equal(once, serializeState(state));
+  const rounds = parseState(once).rounds;
+  assert.equal(rounds[0].matches[0].sa, 11);
+  assert.ok(hasScore(rounds[0].matches[0].sb));
+  assert.deepEqual(Object.keys(rounds[1].matches[0]).sort(), ['a', 'b', 'sa']);
 });

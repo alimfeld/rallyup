@@ -6,14 +6,13 @@ export interface Rule {
   hard?: boolean;
   line?: number;
   label?: string;
-  scope?: 'team' | 'match';
   key?: string;
   neg?: boolean;
   a?: { key: string; value: string };
   b?: { key: string; value: string };
 }
 
-export interface Match { a: string[]; b: string[]; sa?: number | null; sb?: number | null }
+export interface Match { a: string[]; b: string[]; sa?: number; sb?: number }
 
 export interface Round {
   matches: Match[];
@@ -29,7 +28,7 @@ export interface Derived {
 }
 
 export interface TournamentState {
-  mode: 'rotating' | 'fixed';
+  mode: 'doubles' | 'fixed';
   courts: number;
   players: Player[];
   rulesText: string;

@@ -1,4 +1,4 @@
-import { parseRules, evaluateRules } from './rules.js';
+import { parseRulesCached, evaluateRules } from './rules.js';
 import { computeStandings, hasScore } from './standings.js';
 
 // Pairing history is accumulated incrementally so deriving every round stays linear.
@@ -20,7 +20,7 @@ export function pairHistory(rounds) {
 }
 
 // Rules and player attributes belong to the tournament as a whole; rounds only store matches and bench.
-const rulesOf = state => parseRules(state?.rulesText ?? '').rules;
+const rulesOf = state => parseRulesCached(state?.rulesText ?? '').rules;
 
 export function attrGetter(state) {
   const map = new Map((state?.players || []).map(p => [p.id, p.keys || {}]));

@@ -1,4 +1,4 @@
-export const hasScore = v => (typeof v === 'number' || typeof v === 'string') && String(v).trim() !== '' && Number.isFinite(Number(v));
+export const hasScore = v => typeof v === 'number' && Number.isFinite(v);
 
 export function isMatchDone(m) {
   return hasScore(m.sa) && hasScore(m.sb);
@@ -32,7 +32,7 @@ export function computeStandings(players, rounds) {
     const inMatch = new Set();
     for (const m of r.matches) {
       const done = isMatchDone(m);
-      const sa = done ? Number(m.sa) : 0, sb = done ? Number(m.sb) : 0;
+      const sa = done ? m.sa : 0, sb = done ? m.sb : 0;
       const add = (x, sf, sA) => {
         x.played++;
         if (!done) return;

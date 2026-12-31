@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
 import {
-  parseRules, validateRules, needsScores, defaultRules,
+  parseRules, validateRules, needsScores,
 } from '../src/rules.js';
+import { defaultRules } from '../src/modes.js';
 import {
   generateRound, canGenerate, swapRound, rngFromSeed,
 } from '../src/schedule.js';
@@ -55,7 +56,7 @@ test('slot addresses and swap targets', () => {
 
 test('manual swap: unscored slots only, same-team ignored, violations are derived', () => {
   const state = {
-    mode: 'rotating', courts: 1, rulesText: 'team: role.a not with role.a',
+    mode: 'doubles', courts: 1, rulesText: 'team: role.a not with role.a',
     players: [
       { id: 'a1', name: 'a1', keys: { role: 'a' } }, { id: 'a2', name: 'a2', keys: { role: 'a' } },
       { id: 'b1', name: 'b1', keys: {} }, { id: 'b2', name: 'b2', keys: {} },
@@ -99,7 +100,7 @@ test('manual swap: unscored slots only, same-team ignored, violations are derive
 
 test('manual swap: hard violations are flagged and swapping back clears them', () => {
   const state = {
-    mode: 'rotating', courts: 1, rulesText: 'team!: role.a with role.b',
+    mode: 'doubles', courts: 1, rulesText: 'team!: role.a with role.b',
     players: [
       { id: 'a1', name: 'a1', keys: { role: 'a' } }, { id: 'a2', name: 'a2', keys: { role: 'a' } },
       { id: 'b1', name: 'b1', keys: { role: 'b' } }, { id: 'b2', name: 'b2', keys: { role: 'b' } },
@@ -122,7 +123,7 @@ test('manual swap: hard violations are flagged and swapping back clears them', (
 test('manual swap works in any round, and derived violations follow edits', () => {
   const rulesText = 'team: role.a not with role.a';
   const state = {
-    mode: 'rotating', courts: 1, rulesText,
+    mode: 'doubles', courts: 1, rulesText,
     players: [
       { id: 'a1', name: 'a1', keys: { role: 'a' } }, { id: 'a2', name: 'a2', keys: { role: 'a' } },
       { id: 'b1', name: 'b1', keys: {} }, { id: 'b2', name: 'b2', keys: {} },

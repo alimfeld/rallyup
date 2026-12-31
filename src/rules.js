@@ -1,3 +1,5 @@
+import { MODES } from './modes.js';
+
 // Rules are one per line, top to bottom = highest to lowest soft priority:
 //   team!:|match!: <constraint>
 //   team|match: same|different <key>
@@ -5,31 +7,162 @@
 //   balance: teams | matches | partners
 //   fair: bench | time | burden
 //   variety: partner | opponent
+// Each rule type is one RULE_TYPES entry: its syntax, validation, scoring, violation
+// text and help blurb live together so the parser, scheduler and help page stay in sync.
 
 export const TAG_RE = /^[\p{L}\p{N}_-]+$/u;
 export const cleanTag = v => (typeof v === 'string' && TAG_RE.test(v) ? v.toLowerCase() : null);
 const dotText = t => `${t.key}.${t.value}`;
 
-/** @type {Record<string, (...args: any[]) => any>} */
-const ruleFactories = {
-  builtin: (type, line) => {
-    const d = RULE_TYPES[type];
-    return { type, category: d.category, hard: false, line, label: d.label };
+/** @type {Record<string, any>} */
+export const RULE_TYPES = {
+  'team-same': {
+    category: 'team', doublesOnly: true, hard: true,
+    syntax: ['team: same <key>', 'team: different <key>'],
+    help: 'Partners must share / differ in the attribute.',
+    validate: requireKey, describe: describeRelation, evaluate: relationEvaluate,
   },
-  relation: (type, scope, key, hard, line) => ({
-    type, scope, key, hard, category: scope, line,
-    label: `${scope}${hard ? '!' : ''}: ${type} ${key}`,
-  }),
-  values: (type, neg, a, b, hard, line) => {
-    const category = type === 'with' ? 'team' : 'match';
-    return {
-      type, neg, a, b, hard, category, line,
-      label: `${category}${hard ? '!' : ''}: ${dotText(a)}${neg ? ' not' : ''} ${type} ${dotText(b)}`,
-    };
+  'team-different': {
+    category: 'team', doublesOnly: true, hard: true,
+    syntax: ['team: same <key>', 'team: different <key>'],
+    help: 'Partners must share / differ in the attribute.',
+    validate: requireKey, describe: describeRelation, evaluate: relationEvaluate,
+  },
+  'with': {
+    category: 'team', doublesOnly: true, hard: true,
+    syntax: ['team: key.value with key.value', 'team: key.value not with key.value'],
+    help: 'Require / forbid partnerships between values. Symmetric; values may mix keys; unlabelled players are unconstrained.',
+    validate: warnTokens, describe: describeWith, evaluate(rule, { matches, getAttr, mark, charge, out }) {
+      matches.forEach((m, mi) => {
+        for (const side of ['a', 'b']) {
+          if (withOffends(rule, m[side], getAttr)) {
+            out.count++;
+            charge(m[side]);
+            mark(mi, side);
+          }
+        }
+      });
+    },
+  },
+
+  'match-same': {
+    category: 'match', hard: true,
+    syntax: ['match: same <key>', 'match: different <key>'],
+    help: 'Every opposing pair must share / differ in the attribute.',
+    validate: requireKey, describe: describeRelation, evaluate: relationEvaluate,
+  },
+  'match-different': {
+    category: 'match', hard: true,
+    syntax: ['match: same <key>', 'match: different <key>'],
+    help: 'Every opposing pair must share / differ in the attribute.',
+    validate: requireKey, describe: describeRelation, evaluate: relationEvaluate,
+  },
+  'against': {
+    category: 'match', hard: true,
+    syntax: ['match: key.value against key.value', 'match: key.value not against key.value'],
+    help: 'Require / forbid matchups between values. Symmetric; values may mix keys; unlabelled players are unconstrained.',
+    validate: warnTokens, describe: describeAgainst, evaluate(rule, { matches, getAttr, mark, charge, out }) {
+      matches.forEach((m, mi) => {
+        const { offA, offB } = againstOffence(rule, m.a, m.b, getAttr);
+        if (offA || offB) {
+          mark(mi, 'match');
+          if (rule.neg) { out.count++; charge(m.a); charge(m.b); }
+          else {
+            out.count++;
+            if (offA) charge(m.a);
+            if (offB) charge(m.b);
+          }
+        }
+      });
+    },
+  },
+
+  'balance-teams': {
+    category: 'balance', line: 'balance: teams', doublesOnly: true, needsScores: true,
+    syntax: ['balance: teams'],
+    help: 'Even combined standings strength across teams.',
+    evaluate: (rule, ctx) => [balanceValue(rule, ctx.getStrengths())],
+  },
+  'balance-matches': {
+    category: 'balance', line: 'balance: matches', needsScores: true,
+    syntax: ['balance: matches'],
+    help: 'Closest opponents within each match.',
+    evaluate: (rule, ctx) => [balanceValue(rule, ctx.getStrengths())],
+  },
+  'balance-partners': {
+    category: 'balance', line: 'balance: partners', doublesOnly: true, needsScores: true,
+    syntax: ['balance: partners'],
+    help: 'Partners of similar standings strength.',
+    evaluate(rule, { matches, ranks }) {
+      let value = 0;
+      for (const m of matches) for (const team of [m.a, m.b]) {
+        const rs = team.map(id => ranks.get(id) || 0);
+        value += Math.max(...rs) - Math.min(...rs);
+      }
+      return [value];
+    },
+  },
+
+  'bench-fairly': {
+    category: 'fair', line: 'fair: bench',
+    syntax: ['fair: bench'],
+    help: 'Avoid benching someone twice in a row; rest whoever has gone longest without a rest.',
+    evaluate: (rule, ctx) => {
+      let pref = 0;
+      for (const id of ctx.preferPlay) if (ctx.selected.has(id)) pref++;
+      let benchSum = 0;
+      for (const id of ctx.activeIds) if (!ctx.selected.has(id)) benchSum += ctx.lastBench.get(id) || 0;
+      return [-pref, benchSum];
+    },
+  },
+  'equal-games': {
+    category: 'fair', line: 'fair: time',
+    syntax: ['fair: time'],
+    help: 'Spread games played evenly; late joiners and returning players start level.',
+    evaluate: (rule, ctx) => ctx.activeIds.map(id => (ctx.missed.get(id) || 0) + (ctx.selected.has(id) ? 0 : 1)).sort((a, b) => b - a),
+  },
+  'spread-breaks': {
+    category: 'fair', line: 'fair: burden', deferred: true,
+    syntax: ['fair: burden'],
+    help: 'Spread unavoidable rule breaks across players.',
+  },
+
+  'repeat-partner': {
+    category: 'variety', line: 'variety: partner', doublesOnly: true,
+    syntax: ['variety: partner'],
+    help: 'Avoid repeat partners; unavoidable repeats spread out.',
+    describe: describeRepeatPartner,
+    evaluate(rule, { matches, history, mark, charge, out }) {
+      matches.forEach((m, mi) => {
+        for (const side of ['a', 'b']) {
+          const team = m[side];
+          const n = team.length === 2 ? history.partner(team[0], team[1]) : 0;
+          if (n) { out.count += n; charge(team, n); mark(mi, side, n); }
+        }
+      });
+    },
+  },
+  'repeat-opponent': {
+    category: 'variety', line: 'variety: opponent',
+    syntax: ['variety: opponent'],
+    help: 'Avoid repeat opponents; unavoidable repeats spread out.',
+    describe: describeRepeatOpponent,
+    evaluate(rule, { matches, history, mark, charge, out }) {
+      matches.forEach((m, mi) => {
+        let n = 0;
+        /** @type {Array<[string, string, number]> | null} */
+        const met = mark ? [] : null;
+        for (const x of m.a) for (const y of m.b) {
+          const k = history.opp(x, y);
+          if (k) { n += k; if (met) met.push([x, y, k]); }
+        }
+        if (n) { out.count += n; charge(m.a, n); charge(m.b, n); mark(mi, 'match', n, met ? { met } : null); }
+      });
+    },
   },
 };
 
-// --- rule-type table: one definition per type covers validation, scoring and violation marks ---
+// --- helpers used by rule types ---
 
 function tokenHas(id, tok, getAttr) { return getAttr(id, tok.key) === tok.value; }
 function teamHas(team, tok, getAttr) { return team.some(id => tokenHas(id, tok, getAttr)); }
@@ -64,7 +197,7 @@ function teamRelOffence(rule, team, getAttr) {
   if (missing.length) return { missing };
   const vals = team.map(id => getAttr(id, rule.key));
   const allSame = vals.every(v => v === vals[0]);
-  return (rule.type === 'same' ? !allSame : allSame) ? {} : null;
+  return (rule.type.endsWith('same') ? !allSame : allSame) ? {} : null;
 }
 
 // Match-scope relative rule over every opposing pair: missing values are offences.
@@ -73,7 +206,7 @@ function matchRelOffence(rule, A, B, getAttr) {
   if (missing.length) return { missing };
   for (const x of A) for (const y of B) {
     const eq = getAttr(x, rule.key) === getAttr(y, rule.key);
-    if (rule.type === 'same' ? !eq : eq) return {};
+    if (rule.type.endsWith('same') ? !eq : eq) return {};
   }
   return null;
 }
@@ -125,8 +258,8 @@ function describeAgainst(rule, { m, names }) {
 }
 
 function describeRelation(rule, { m, where, entry, names }) {
-  const rel = rule.type === 'same' ? 'the same' : 'different';
-  if (rule.scope === 'team') {
+  const rel = rule.type.endsWith('same') ? 'the same' : 'different';
+  if (rule.category === 'team') {
     const team = names(m[where]);
     if (entry.kind === 'missing') {
       const clause = entry.missing.length === m[where].length ? 'both have' : `${names(entry.missing)} has`;
@@ -158,122 +291,8 @@ export function describeViolation(rule, entry, m, where, nameOf) {
   return describe(rule, { entry, m, where, nameOf, names: ids => ids.map(nameOf).join(' & ') });
 }
 
-// evaluate(rule, ctx) records violations on ctx (marks/charges/out.count) and returns a cost
-// block; deferred types are scored after all charges are known.
-/** @type {Record<string, any>} */
-export const RULE_TYPES = {
-  'equal-games': {
-    category: 'fair', label: 'fair: time',
-    evaluate: (rule, ctx) => ctx.activeIds.map(id => (ctx.missed.get(id) || 0) + (ctx.selected.has(id) ? 0 : 1)).sort((a, b) => b - a),
-  },
-  'bench-fairly': {
-    category: 'fair', label: 'fair: bench',
-    evaluate: (rule, ctx) => {
-      let pref = 0;
-      for (const id of ctx.preferPlay) if (ctx.selected.has(id)) pref++;
-      let benchSum = 0;
-      for (const id of ctx.activeIds) if (!ctx.selected.has(id)) benchSum += ctx.lastBench.get(id) || 0;
-      return [-pref, benchSum];
-    },
-  },
-  'spread-breaks': {
-    category: 'fair', label: 'fair: burden', deferred: true,
-  },
-  'balance-teams': {
-    category: 'balance', label: 'balance: teams', doublesOnly: () => true,
-    evaluate: (rule, ctx) => [balanceValue(rule, ctx.getStrengths())],
-  },
-  'balance-matches': {
-    category: 'balance', label: 'balance: matches',
-    evaluate: (rule, ctx) => [balanceValue(rule, ctx.getStrengths())],
-  },
-  'balance-partners': {
-    category: 'balance', label: 'balance: partners', doublesOnly: () => true,
-    evaluate: (rule, ctx) => {
-      let value = 0;
-      for (const m of ctx.matches) for (const team of [m.a, m.b]) {
-        const rs = team.map(id => ctx.ranks.get(id) || 0);
-        value += Math.max(...rs) - Math.min(...rs);
-      }
-      return [value];
-    },
-  },
-  'repeat-partner': {
-    category: 'variety', label: 'variety: partner', doublesOnly: () => true,
-    describe: describeRepeatPartner,
-    evaluate(rule, { matches, history, mark, charge, out }) {
-      matches.forEach((m, mi) => {
-        for (const side of ['a', 'b']) {
-          const team = m[side];
-          const n = team.length === 2 ? history.partner(team[0], team[1]) : 0;
-          if (n) { out.count += n; charge(team, n); mark(mi, side, n); }
-        }
-      });
-    },
-  },
-  'repeat-opponent': {
-    category: 'variety', label: 'variety: opponent',
-    describe: describeRepeatOpponent,
-    evaluate(rule, { matches, history, mark, charge, out }) {
-      matches.forEach((m, mi) => {
-        let n = 0;
-        /** @type {Array<[string, string, number]> | null} */
-        const met = mark ? [] : null;
-        for (const x of m.a) for (const y of m.b) {
-          const k = history.opp(x, y);
-          if (k) { n += k; if (met) met.push([x, y, k]); }
-        }
-        if (n) { out.count += n; charge(m.a, n); charge(m.b, n); mark(mi, 'match', n, met ? { met } : null); }
-      });
-    },
-  },
-  'with': {
-    category: 'team', doublesOnly: () => true,
-    validate: warnTokens, describe: describeWith,
-    evaluate(rule, { matches, getAttr, mark, charge, out }) {
-      matches.forEach((m, mi) => {
-        for (const side of ['a', 'b']) {
-          if (withOffends(rule, m[side], getAttr)) {
-            out.count++;
-            charge(m[side]);
-            mark(mi, side);
-          }
-        }
-      });
-    },
-  },
-  'against': {
-    category: 'match',
-    validate: warnTokens, describe: describeAgainst,
-    evaluate(rule, { matches, getAttr, mark, charge, out }) {
-      matches.forEach((m, mi) => {
-        const { offA, offB } = againstOffence(rule, m.a, m.b, getAttr);
-        if (offA || offB) {
-          mark(mi, 'match');
-          if (rule.neg) { out.count++; charge(m.a); charge(m.b); }
-          else {
-            out.count++;
-            if (offA) charge(m.a);
-            if (offB) charge(m.b);
-          }
-        }
-      });
-    },
-  },
-  'same': {
-    category: 'team', doublesOnly: r => r.scope === 'team',
-    validate: requireKey, describe: describeRelation,
-    evaluate: (rule, ctx) => relationEvaluate(rule, ctx),
-  },
-  'different': {
-    category: 'team', doublesOnly: r => r.scope === 'team',
-    validate: requireKey, describe: describeRelation,
-    evaluate: (rule, ctx) => relationEvaluate(rule, ctx),
-  },
-};
-
 function relationEvaluate(rule, { matches, getAttr, mark, charge, out }) {
-  if (rule.scope === 'team') {
+  if (rule.category === 'team') {
     matches.forEach((m, mi) => {
       for (const side of ['a', 'b']) {
         const off = teamRelOffence(rule, m[side], getAttr);
@@ -353,21 +372,9 @@ export function evaluateRules(rules, matches, ctx, opts = {}) {
 
 // --- parsing ---
 
-const BUILTIN_TEXT = {
-  'balance: teams': 'balance-teams',
-  'balance: matches': 'balance-matches',
-  'balance: partners': 'balance-partners',
-  'fair: bench': 'bench-fairly',
-  'fair: time': 'equal-games',
-  'fair: burden': 'spread-breaks',
-  'variety: partner': 'repeat-partner',
-  'variety: opponent': 'repeat-opponent',
-};
-
-const DEFAULT_RULES = ['fair: time', 'fair: bench', 'variety: partner', 'variety: opponent', 'fair: burden'];
-export function defaultRules(mode = 'rotating') {
-  return DEFAULT_RULES.filter(n => mode !== 'fixed' || n !== 'variety: partner').join('\n');
-}
+const BUILTIN_TEXT = Object.fromEntries(
+  Object.entries(RULE_TYPES).filter(([, t]) => t.line).map(([type, t]) => [t.line, type]),
+);
 
 function parseDot(token) {
   const i = token.indexOf('.');
@@ -396,8 +403,7 @@ export function parseRules(text) {
     const norm = body.toLowerCase().replace(/\s+/g, ' ');
     const type = BUILTIN_TEXT[`${category}: ${norm}`];
     if (type) {
-      if (hard) { errors.push({ line, message: 'Only team and match rules can be hard' }); return; }
-      rules.push(ruleFactories.builtin(type, line));
+      rules.push({ type, category, hard: false, line, label: RULE_TYPES[type].line });
       return;
     }
     const rel = body.match(/^(same|different)\s+(\S+)$/i);
@@ -406,7 +412,7 @@ export function parseRules(text) {
       const attrKey = cleanTag(rel[2]);
       if (!attrKey) { errors.push({ line, message: 'Keys use letters, digits, _ or -' }); return; }
       const kind = rel[1].toLowerCase();
-      rules.push(ruleFactories.relation(kind, category, attrKey, hard, line));
+      rules.push({ type: `${category}-${kind}`, category, key: attrKey, hard, line, label: `${category}${hard ? '!' : ''}: ${kind} ${attrKey}` });
       return;
     }
     const parts = body.split(/\s+/);
@@ -423,24 +429,35 @@ export function parseRules(text) {
     }
     const a = parseDot(parts[0]), b = parseDot(parts[parts.length - 1]);
     if (!a || !b) { errors.push({ line, message: 'Values use key.value with letters, digits, _ or -' }); return; }
-    rules.push(ruleFactories.values(assoc, neg, a, b, hard, line));
+    rules.push({ type: assoc, neg, a, b, hard, category, line, label: `${category}${hard ? '!' : ''}: ${dotText(a)}${neg ? ' not' : ''} ${assoc} ${dotText(b)}` });
   });
   return { rules, errors };
 }
 
+// Parsing is pure and the same text is re-parsed on every derive; keep a tiny cache.
+const parseCache = new Map();
+export function parseRulesCached(text) {
+  const key = String(text ?? '');
+  if (parseCache.has(key)) return parseCache.get(key);
+  const parsed = parseRules(key);
+  if (parseCache.size >= 16) parseCache.delete(parseCache.keys().next().value);
+  parseCache.set(key, parsed);
+  return parsed;
+}
+
 export const labelOf = rule => rule?.label || '';
 
-export const doublesOnlyRule = r => !!RULE_TYPES[r?.type]?.doublesOnly?.(r);
+export const doublesOnlyRule = r => !!RULE_TYPES[r?.type]?.doublesOnly;
 
-export function validateRules(state, rules = parseRules(state?.rulesText ?? '').rules, opts = {}) {
-  const mode = state.mode === 'fixed' ? 'fixed' : 'rotating';
+export function validateRules(state, rules = parseRulesCached(state?.rulesText ?? '').rules, opts = {}) {
+  const mode = Object.hasOwn(MODES, state?.mode) ? state.mode : 'doubles';
   /** @type {import('./types').RuleIssue[]} */
   const errors = [];
   for (const r of rules) {
     if (mode === 'fixed' && doublesOnlyRule(r)) errors.push({ line: r.line, message: 'Rule requires Doubles' });
   }
   const active = (state.players || []).filter(p => !p.paused);
-  const unit = mode === 'fixed' ? 'side' : 'player';
+  const unit = MODES[mode].unit;
   /** @type {import('./types').RuleIssue[]} */
   const warnings = [];
   const namesOf = names => {
@@ -458,6 +475,18 @@ export function validateRules(state, rules = parseRules(state?.rulesText ?? '').
   return { errors, warnings };
 }
 
-export function needsScores(state, rules = parseRules(state?.rulesText ?? '').rules) {
-  return rules.some(r => r.type === 'balance-teams' || r.type === 'balance-matches' || r.type === 'balance-partners');
+export function needsScores(state, rules = parseRulesCached(state?.rulesText ?? '').rules) {
+  return rules.some(r => RULE_TYPES[r.type]?.needsScores);
+}
+
+// Help page rows, grouped by category in display order.
+export function ruleHelp(mode = 'doubles') {
+  const order = ['team', 'match', 'balance', 'fair', 'variety'];
+  const fixed = mode === 'fixed';
+  return order.map(category => ({
+    category,
+    items: Object.values(RULE_TYPES)
+      .filter(t => t.category === category && t.help && !(fixed && t.doublesOnly))
+      .map(t => ({ syntax: t.syntax, help: t.help })),
+  })).filter(section => section.items.length);
 }
