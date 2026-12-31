@@ -264,12 +264,9 @@ textarea {
   background: transparent;
   border: 1px solid transparent;
   border-radius: 8px;
-  padding: 1px 6px;
-  font-weight: 600;
+  padding: 0 2px;
   cursor: default;
 }
-.names .slot { padding: 0 2px; font-weight: inherit; }
-.bench .slot { padding: 0 2px; }
 .slot.editable { border-style: dashed; border-color: var(--line); cursor: pointer; min-width: 24px; }
 .slot.selected { border: 1px solid var(--accent); color: var(--accent); }
 /* standings leaderboard */
@@ -364,9 +361,8 @@ header .sub { margin: 0; font-size: clamp(.9rem, .8rem + .3vw, 1.1rem); color: v
 /* touch targets: 48px minimum on touch devices */
 @media (pointer: coarse) {
   button, input { min-height: 48px; }
-  .chip, .chip-action, button.slot { min-width: 48px; }
+  .chip, .chip-action { min-width: 48px; }
   .chip { min-height: 48px; }
-  .names .slot, .bench .slot { min-width: 0; }
 }
 
 /* wide screens: tablet and up */
