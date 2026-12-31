@@ -80,11 +80,12 @@ function readRounds(raw, ids, sideSize) {
 
 /**
  * @param {string | null | undefined} raw
- * @returns {import('./types').TournamentState}
+ * @returns {{ state: import('./types').TournamentState, damaged: boolean }}
  */
 export function parseState(raw) {
-  const damagedState = () => ({ ...emptyState(), damaged: true });
-  if (raw == null || raw === '') return emptyState();
+  const clean = () => ({ state: emptyState(), damaged: false });
+  const damagedState = () => ({ state: emptyState(), damaged: true });
+  if (raw == null || raw === '') return clean();
   let saved;
   try { saved = JSON.parse(raw); } catch { return damagedState(); }
   if (!isObj(saved)) return damagedState();
@@ -109,8 +110,7 @@ export function parseState(raw) {
     if (s.rounds.length) damaged = true;
     s.rounds = [];
   }
-  if (damaged) s.damaged = true;
-  return s;
+  return { state: s, damaged };
 }
 
 export function serializeState(s) {
@@ -124,5 +124,5 @@ export function importState(text) {
   if (!raw.trim()) return { error: 'That file is empty.' };
   const parsed = parseState(raw);
   if (parsed.damaged) return { error: 'That file does not contain valid RallyUp data.' };
-  return { state: parsed };
+  return { state: parsed.state };
 }

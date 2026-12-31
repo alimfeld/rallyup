@@ -21,8 +21,16 @@ export function rngFromSeed(seed) {
   };
 }
 
-function tupleCompare(a, b) {
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
+// Compare hard breaks first, then per-rule cost blocks in rule order (element-wise within a block).
+function compareCosts(a, b) {
+  if (a.hard !== b.hard) return a.hard < b.hard ? -1 : 1;
+  for (let i = 0; i < a.blocks.length; i++) {
+    const x = a.blocks[i] || [], y = b.blocks[i] || [];
+    for (let j = 0; j < Math.max(x.length, y.length); j++) {
+      const d = (x[j] ?? 0) - (y[j] ?? 0);
+      if (d) return d < 0 ? -1 : 1;
+    }
+  }
   return 0;
 }
 
@@ -91,17 +99,17 @@ export function generateRound(state, rng = Math.random) {
   for (let k = maxK; k >= 1; k--) {
     const score = arr => {
       const res = evaluate(toMatches(arr, k, perMatch));
-      return [res.hard, ...res.cost];
+      return { hard: res.hard, blocks: res.blocks };
     };
     /** @type {string[] | null} */
     let best = null;
-    /** @type {number[] | null} */
+    /** @type {{ hard: number, blocks: number[][] } | null} */
     let bestCost = null;
     let ties = 0;
     const consider = (arr, cost) => {
-      if (cost[0] > 0) return;
+      if (cost.hard > 0) return;
       // Reservoir-sample equally good arrangements so the rng varies ties.
-      const cmp = bestCost ? tupleCompare(cost, bestCost) : -1;
+      const cmp = bestCost ? compareCosts(cost, bestCost) : -1;
       if (cmp < 0) { best = arr.slice(); bestCost = cost; ties = 1; }
       else if (cmp === 0) { ties++; if (rng() < 1 / ties) { best = arr.slice(); bestCost = cost; } }
     };
@@ -111,7 +119,7 @@ export function generateRound(state, rng = Math.random) {
       consider(arr, cost);
       for (let step = 0; step < STEPS; step++) {
         let bi = -1, bj = -1;
-        /** @type {number[] | null} */
+        /** @type {{ hard: number, blocks: number[][] } | null} */
         let bc = null;
         for (let n = 0; n < NEIGHBORS; n++) {
           const i = Math.floor(rng() * arr.length), j = Math.floor(rng() * arr.length);
@@ -119,7 +127,7 @@ export function generateRound(state, rng = Math.random) {
           swap(arr, i, j);
           const c = score(arr);
           swap(arr, i, j);
-          if (tupleCompare(c, cost) < 0 && (!bc || tupleCompare(c, bc) < 0)) { bi = i; bj = j; bc = c; }
+          if (compareCosts(c, cost) < 0 && (!bc || compareCosts(c, bc) < 0)) { bi = i; bj = j; bc = c; }
         }
         if (bc) { swap(arr, bi, bj); cost = bc; }
         else {
@@ -141,24 +149,30 @@ export function generateRound(state, rng = Math.random) {
   return null;
 }
 
-// Manually swap two player slots in any round. Only bench and unscored-match slots
-// are swappable; same-team pairs are ignored. Violations are derived, so nothing to recheck.
+// Manually swap two slots in any round, returning the next state (or null if nothing changes).
+// Only bench and unscored-match slots are swappable; same-team pairs are ignored.
+// Violations are derived, so nothing to recheck.
 export function swapRound(state, ri, a, b) {
-  const rounds = state.rounds || [];
-  const round = rounds[ri];
-  if (!round) return false;
+  const round = state.rounds?.[ri];
+  if (!round) return null;
   const slot = s => {
     if (!s) return null;
     if (s.bench !== undefined) {
-      return s.bench >= 0 && s.bench < round.bench.length ? { arr: round.bench, idx: s.bench } : null;
+      return s.bench >= 0 && s.bench < round.bench.length ? { bench: s.bench, idx: s.bench } : null;
     }
     const m = round.matches[s.mi];
     if (!m || (s.side !== 'a' && s.side !== 'b') || hasScore(m['s' + s.side])) return null;
-    const arr = m[s.side];
-    return s.idx >= 0 && s.idx < arr.length ? { arr, idx: s.idx } : null;
+    if (s.idx < 0 || s.idx >= m[s.side].length) return null;
+    return { mi: s.mi, side: s.side, idx: s.idx };
   };
   const ra = slot(a), rb = slot(b);
-  if (!ra || !rb || ra.arr === rb.arr) return false;
-  [ra.arr[ra.idx], rb.arr[rb.idx]] = [rb.arr[rb.idx], ra.arr[ra.idx]];
-  return true;
+  if (!ra || !rb) return null;
+  const group = s => (s.bench !== undefined ? 'bench' : `${s.mi}-${s.side}`);
+  if (group(ra) === group(rb)) return null;
+  const matches = round.matches.map(m => ({ ...m, a: [...m.a], b: [...m.b] }));
+  const bench = [...round.bench];
+  const arrOf = s => (s.bench !== undefined ? bench : matches[s.mi][s.side]);
+  const [arrA, arrB] = [arrOf(ra), arrOf(rb)];
+  [arrA[ra.idx], arrB[rb.idx]] = [arrB[rb.idx], arrA[ra.idx]];
+  return { ...state, rounds: state.rounds.map((r, i) => (i === ri ? { ...round, matches, bench } : r)) };
 }

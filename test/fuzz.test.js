@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { emptyState, addPlayers, setScore } from '../src/model.js';
-import { RULE_TYPES, labelOf, parseRules } from '../src/rules.js';
+import { emptyState, setScore } from '../src/model.js';
+import { RULE_KINDS, labelOf, parseRules } from '../src/rules.js';
 import { generateRound, rngFromSeed } from '../src/schedule.js';
 import {
   roundViolationMarks, roundViolationMarksAll, roundViolations, roundCharges,
@@ -20,7 +20,7 @@ function* randomCases(rng, count) {
     const players = Array.from({ length: n }, (_, i) => {
       const k = {};
       for (const key of keys) if (rng() < 0.9) k[key] = pick(vals[key]);
-      return { id: 'p' + (i + 1), name: 'P' + (i + 1), keys: k };
+      return { id: 'p' + (i + 1), name: 'P' + (i + 1), keys: k, paused: false };
     });
     // Keep every player labelled for keys used by same/different rules.
     for (const p of players) for (const key of keys) if (!p.keys[key]) p.keys[key] = pick(vals[key]);
@@ -45,19 +45,19 @@ function* randomCases(rng, count) {
     const rulesText = rules.join('\n');
     const parsed = parseRules(rulesText);
     if (parsed.errors.length) continue;
-    const state = emptyState();
-    state.mode = fixed ? 'fixed' : 'doubles';
-    state.courts = 1 + Math.floor(rng() * 3);
-    addPlayers(state, players);
-    state.rulesText = rulesText;
+    let state = { ...emptyState(), mode: fixed ? 'fixed' : 'doubles', courts: 1 + Math.floor(rng() * 3), players, rulesText };
 
     const priorCount = 1 + Math.floor(rng() * 3);
     for (let i = 0; i < priorCount; i++) {
       const r = generateRound(state, rngFromSeed(Math.floor(rng() * 1e9)));
       if (!r) break;
-      state.rounds.push(r);
+      state = { ...state, rounds: [...state.rounds, r] };
       for (const m of r.matches) {
-        if (rng() < 0.8) { setScore(state, state.rounds.length - 1, r.matches.indexOf(m), 'a', String(Math.floor(rng() * 12))); setScore(state, state.rounds.length - 1, r.matches.indexOf(m), 'b', String(Math.floor(rng() * 12))); }
+        if (rng() < 0.8) {
+          const mi = r.matches.indexOf(m), ri = state.rounds.length - 1;
+          state = setScore(state, ri, mi, 'a', String(Math.floor(rng() * 12))) || state;
+          state = setScore(state, ri, mi, 'b', String(Math.floor(rng() * 12))) || state;
+        }
       }
     }
     yield state;
@@ -110,10 +110,10 @@ test('fuzz: serialized state round-trips and survives arbitrary corruption witho
   for (const state of randomCases(rng, 25)) {
     const json = serializeState(state);
     const parsed = parseState(json);
-    assert.equal(parsed.damaged, undefined, 'clean round-trip flagged damaged');
-    assert.equal(parsed.rulesText, state.rulesText);
-    assert.deepEqual(parseRules(parsed.rulesText).rules.map(labelOf), parseRules(state.rulesText).rules.map(labelOf));
-    assert.equal(serializeState(parsed), json, 'round-trip is stable');
+    assert.equal(parsed.damaged, false, 'clean round-trip flagged damaged');
+    assert.equal(parsed.state.rulesText, state.rulesText);
+    assert.deepEqual(parseRules(parsed.state.rulesText).rules.map(labelOf), parseRules(state.rulesText).rules.map(labelOf));
+    assert.equal(serializeState(parsed.state), json, 'round-trip is stable');
   }
 
   const base = serializeState({ ...emptyState(), players: [{ id: 'p1', name: 'A', keys: { club: '1' } }] });
@@ -134,7 +134,7 @@ test('rule type table covers parse output and formatting round-trips', () => {
   ].join('\n'));
   assert.deepEqual(parsed.errors, []);
   for (const r of parsed.rules) {
-    assert.ok(RULE_TYPES[r.type], 'missing rule type: ' + r.type);
+    assert.ok(RULE_KINDS[r.kind], 'missing rule kind: ' + r.kind);
     assert.ok(typeof labelOf(r) === 'string' && labelOf(r).length > 0);
   }
   const roundTrip = parseRules(parsed.rules.map(labelOf).join('\n'));

@@ -1,7 +1,7 @@
 import { parseRulesCached, validateRules, needsScores, cleanTag } from './rules.js';
 import { hasScore } from './standings.js';
 import { canGenerate, minActiveUnits } from './schedule.js';
-import { modeOf, defaultRules } from './modes.js';
+import { MODES, modeOf, defaultRules } from './modes.js';
 
 /** @returns {import('./types').TournamentState} */
 export function emptyState() {
@@ -26,6 +26,10 @@ export function parseAttr(token) {
   return key && value ? { key, value } : null;
 }
 
+/**
+ * @param {string} line
+ * @returns {import('./types').Entry | { error: string }}
+ */
 export function parseEntryLine(line) {
   const s = cleanName(line);
   if (!s) return { error: 'Enter a name' };
@@ -45,13 +49,19 @@ export function parseEntryLine(line) {
   return { name, keys };
 }
 
+/**
+ * @param {string} text
+ * @returns {{ entries: import('./types').Entry[], errors: string[] }}
+ */
 export function parseEntryLines(text) {
+  /** @type {import('./types').Entry[]} */
   const entries = [];
+  /** @type {string[]} */
   const errors = [];
   String(text).split(/\r?\n/).forEach((line, i) => {
     if (!cleanName(line)) return;
     const parsed = parseEntryLine(line);
-    if (parsed.error) errors.push(`Line ${i + 1}: ${parsed.error}`);
+    if ('error' in parsed) errors.push(`Line ${i + 1}: ${parsed.error}`);
     else entries.push(parsed);
   });
   return { entries, errors };
@@ -98,15 +108,37 @@ export function entriesError(s, entries, editingId = null) {
   return '';
 }
 
+// State transitions are pure: each returns the next state, or null when nothing changes.
+export function rulesInput(s, value) {
+  if (s.rounds.length || value === s.rulesText) return null;
+  return { ...s, rulesText: value };
+}
+
+export function setMode(s, mode) {
+  if (s.rounds.length || !Object.hasOwn(MODES, mode) || s.mode === mode) return null;
+  const rulesText = s.rulesText === defaultRules(s.mode) ? defaultRules(mode) : s.rulesText;
+  return { ...s, mode, rulesText };
+}
+
+export function setCourts(s, raw) {
+  const courts = clampCourts(raw, 1);
+  return courts === s.courts ? null : { ...s, courts };
+}
+
+export function defaultsRules(s) {
+  const text = defaultRules(s.mode);
+  return s.rounds.length || s.rulesText === text ? null : { ...s, rulesText: text };
+}
+
 export function addPlayers(s, entries) {
-  const err = entriesError(s, entries);
-  if (err) return err;
+  if (!entries?.length || entriesError(s, entries)) return null;
+  const players = [...s.players];
   let n = s.players.length + 1;
   for (const e of entries) {
-    while (s.players.some(p => p.id === 'p' + n)) n++;
-    s.players.push({ id: 'p' + n, name: e.name, keys: e.keys, paused: false });
+    while (players.some(p => p.id === 'p' + n)) n++;
+    players.push({ id: 'p' + n, name: e.name, keys: e.keys, paused: false });
   }
-  return '';
+  return { ...s, players };
 }
 
 const sameKeys = (a, b) => {
@@ -122,29 +154,25 @@ export function playerEditError(s, id, parsed) {
   return '';
 }
 
-export function editPlayer(s, id, parsed) {
+export function updatePlayer(s, id, parsed) {
   const p = s.players.find(x => x.id === id);
-  if (!p) return '';
-  const err = playerEditError(s, id, parsed);
-  if (err) return err;
-  p.name = parsed.name;
-  p.keys = parsed.keys;
-  return '';
+  if (!p || playerEditError(s, id, parsed)) return null;
+  if (p.name === parsed.name && sameKeys(p.keys, parsed.keys)) return null;
+  return { ...s, players: s.players.map(x => (x.id === id ? { ...x, name: parsed.name, keys: parsed.keys } : x)) };
 }
 
 export function removePlayer(s, id) {
-  s.players = s.players.filter(x => x.id !== id);
+  if (!s.players.some(p => p.id === id) || participated(s, id)) return null;
+  return { ...s, players: s.players.filter(x => x.id !== id) };
+}
+
+export function clearPlayers(s) {
+  return !s.players.length || s.rounds.length ? null : { ...s, players: [] };
 }
 
 export function togglePaused(s, id) {
-  const p = s.players.find(x => x.id === id);
-  if (p) p.paused = !p.paused;
-}
-
-export function setMode(s, mode) {
-  const old = s.mode;
-  s.mode = mode;
-  if (!s.rounds.length && s.rulesText === defaultRules(old)) s.rulesText = defaultRules(mode);
+  if (!s.players.some(p => p.id === id)) return null;
+  return { ...s, players: s.players.map(p => (p.id === id ? { ...p, paused: !p.paused } : p)) };
 }
 
 export function setScore(s, ri, mi, side, raw) {
@@ -152,19 +180,22 @@ export function setScore(s, ri, mi, side, raw) {
   if (!m) return null;
   const score = scoreFromInput(raw);
   const field = 's' + side;
-  if (score === null) delete m[field]; else m[field] = score;
-  return score !== null && raw !== String(score) ? String(score) : null;
+  if ((m[field] ?? null) === score) return null;
+  const match = { ...m };
+  if (score === null) delete match[field]; else match[field] = score;
+  return {
+    ...s,
+    rounds: s.rounds.map((r, i) => (i === ri ? { ...r, matches: r.matches.map((x, j) => (j === mi ? match : x)) } : r)),
+  };
 }
 
 export function deleteRound(s, ri) {
-  if (!s.rounds[ri]) return false;
-  s.rounds.splice(ri, 1);
-  return true;
+  return s.rounds[ri] ? { ...s, rounds: s.rounds.filter((_, i) => i !== ri) } : null;
 }
 
 export function clearRounds(s) {
-  s.rounds = [];
-  s.players = s.players.map(p => (p.paused ? { ...p, paused: false } : p));
+  if (!s.rounds.length && !s.players.some(p => p.paused)) return null;
+  return { ...s, rounds: [], players: s.players.map(p => (p.paused ? { ...p, paused: false } : p)) };
 }
 
 export const scoreFromInput = v => {
@@ -184,6 +215,9 @@ export function playSummary(s) {
 export function participated(s, id) {
   return (s.rounds || []).some(r => r.bench.includes(id) || r.matches.some(m => m.a.includes(id) || m.b.includes(id)));
 }
+
+export const slotActionLabel = (can, on, name) => (can ? `${on ? 'Deselect' : 'Select'} ${name}` : name);
+export const rosterActionLabel = (state, p) => (participated(state, p.id) ? `${p.paused ? 'Resume' : 'Pause'} ${p.name}` : `Remove ${p.name}`);
 
 // A slot addresses one position in a round: { mi, side, idx } in a match or { bench: idx }.
 export const slotKey = slot => (slot.bench !== undefined ? `b-${slot.bench}` : `${slot.mi}-${slot.side}-${slot.idx}`);

@@ -4,11 +4,12 @@ import htm from 'htm';
 import {
   entryText, unit, plural, swapGroups, playSummary, scoreFromInput, sortPlayers,
   swapSlotEnabled, participated, parseEntryLine, parseEntryLines, entriesError, playerEditError,
-  slotKey, sameSlot,
+  slotKey, sameSlot, slotActionLabel, rosterActionLabel,
 } from './model.js';
 import { MODES, modeOf, defaultRules } from './modes.js';
 import { describeViolation, ruleHelpPage } from './rules.js';
-import { isMatchDone, hasScore, standingsView } from './standings.js';
+import { hasScore, standingsView, fmtPct, fmtDiff } from './standings.js';
+import { roundSummary } from './derive.js';
 import { serializeState, importState } from './storage.js';
 import { screenOf, derived, noRoundMessage } from './ui.js';
 
@@ -44,17 +45,6 @@ const sideWins = (m, side) => {
   if (!hasScore(m.sa) || !hasScore(m.sb)) return false;
   return side === 'a' ? m.sa > m.sb : m.sb > m.sa;
 };
-
-const fmtPct = p => Math.round(p * 1000) / 10 + '%';
-const fmtDiff = d => d > 0 ? '+' + d : String(d);
-
-const slotActionLabel = (can, on, name) => (can ? `${on ? 'Deselect' : 'Select'} ${name}` : name);
-
-function roundSummary(state, ri) {
-  const r = state.rounds[ri];
-  const done = r.matches.filter(isMatchDone).length;
-  return `${done}/${r.matches.length} scored`;
-}
 
 function downloadText(text, filename, type) {
   const url = URL.createObjectURL(new Blob([text], { type }));
@@ -195,7 +185,7 @@ function RosterTable({ editingId, onEdit, onAction }) {
         const paused = !!p.paused;
         const editing = editingId === p.id;
         const canPause = participated(state, p.id);
-        const label = canPause ? `${paused ? 'Resume' : 'Pause'} ${p.name}` : `Remove ${p.name}`;
+        const label = rosterActionLabel(state, p);
         const icon = canPause
           ? (paused ? html`<${RESUME_ICON} />` : html`<${PAUSE_ICON} />`)
           : html`<${REMOVE_ICON} />`;
@@ -241,7 +231,7 @@ function SetupScreen() {
   const startEdit = p => { setEditingId(p.id); setPlayerInput(entryText(p)); setAddError(''); playerInputEl.current?.focus(); };
   const submit = () => {
     const parsed = parseEntryLine(playerInput);
-    if (parsed.error) { setAddError(parsed.error); return; }
+    if ('error' in parsed) { setAddError(parsed.error); return; }
     const err = editingId ? playerEditError(state, editingId, parsed) : entriesError(state, [parsed]);
     if (err) { setAddError(err); return; }
     if (editingId) dispatch({ type: 'updatePlayer', id: editingId, entry: parsed });
@@ -273,7 +263,7 @@ function SetupScreen() {
 
   const cards = Object.entries(MODES).map(([id, o]) => html`
     <label class="mode-card" key=${id}>
-      <input type="radio" name="mode" value=${id} checked=${state.mode === id} onChange=${() => dispatch({ type: 'setMode', mode: id })} />
+      <input type="radio" name="mode" value=${id} checked=${state.mode === id} onChange=${() => dispatch({ type: 'setMode', mode: /** @type {'doubles' | 'fixed'} */ (id) })} />
       <strong>${o.name}</strong><span>${o.desc}</span>
     </label>`);
   return html`
@@ -616,11 +606,10 @@ function UndoSnackbar() {
 }
 
 function Banner() {
-  const { app, saveFailed } = useCtx();
-  const state = app.state;
+  const { damaged, saveFailed } = useCtx();
   return html`
   <div id="banner">
-    ${state.damaged && html`<p class="hint warn"><${Alert} text="Some saved data was damaged and skipped." /></p>`}
+    ${damaged && html`<p class="hint warn"><${Alert} text="Some saved data was damaged and skipped." /></p>`}
     ${saveFailed && html`<p class="hint warn" role="alert"><${Alert} text="Could not save to this device; changes may be lost." /></p>`}
   </div>`;
 }
@@ -635,7 +624,7 @@ function Body() {
 export function mountApp(store) {
   function Root() {
     const [snap, setSnap] = useState(store.get());
-    const { app, saveFailed } = snap;
+    const { app, saveFailed, damaged } = snap;
     useEffect(() => store.subscribe(setSnap), []);
     // Navigation is local UI state; an unstarted tournament always shows setup.
     const [screen, setScreen] = useState('play');
@@ -648,7 +637,7 @@ export function mountApp(store) {
     const active = screenOf(app.state, started && !prevStarted.current ? 'play' : screen);
     const dv = useMemo(() => derived(app.state), [app.state]);
     const names = useMemo(() => new Map(app.state.players.map(p => [p.id, p.name])), [app.state.players]);
-    const ctx = useMemo(() => ({ app, dispatch: store.dispatch, names, dv, screen: active, setScreen, saveFailed }), [app, names, dv, active, saveFailed]);
+    const ctx = useMemo(() => ({ app, dispatch: store.dispatch, names, dv, screen: active, setScreen, saveFailed, damaged }), [app, names, dv, active, saveFailed, damaged]);
     useEffect(() => { window.scrollTo(0, 0); }, [active]);
     return html`<${Ctx.Provider} value=${ctx}><${Banner} /><${UndoSnackbar} /><${Body} /></${Ctx.Provider}>`;
   }

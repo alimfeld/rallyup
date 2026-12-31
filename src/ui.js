@@ -1,18 +1,14 @@
 import {
-  emptyState, entriesError, addPlayers, editPlayer, togglePaused, participated,
-  setMode, rulesInfo, blockReason, footerState, minUnitsHint,
-  clampCourts, clearRounds, deleteRound, removePlayer, setScore,
+  emptyState, rulesInfo, blockReason, footerState, minUnitsHint,
+  rulesInput, setMode, setCourts, defaultsRules, addPlayers, updatePlayer, removePlayer,
+  clearPlayers, togglePaused, setScore, deleteRound, clearRounds,
 } from './model.js';
-import { MODES, defaultRules } from './modes.js';
 import { labelOf } from './rules.js';
 import { generateRound, swapRound, rngFromSeed } from './schedule.js';
 import { roundViolationMarksAll } from './derive.js';
 
 export const UNDO_LIMIT = 20;
 export const randomSeed = () => Math.floor(Math.random() * 0x100000000);
-
-// Destructive actions are undoable; any other state change clears the pending undo.
-const UNDOABLE = new Set(['removePlayer', 'clearPlayers', 'deleteRound', 'clearRounds', 'defaultsRules', 'importState']);
 
 /**
  * @param {import('./types').TournamentState} [state]
@@ -44,66 +40,24 @@ export function noRoundMessage(state) {
     : minUnitsHint(state);
 }
 
-// Mutates the draft state; returns false when the action changes nothing.
+// Every state-changing action maps to a pure transition in model.js (or swapRound);
+// null means the action changed nothing.
 function applyState(state, action) {
   switch (action.type) {
-    case 'rulesInput':
-      if (state.rounds.length || action.value === state.rulesText) return false;
-      state.rulesText = action.value;
-      return true;
-    case 'setMode':
-      if (state.rounds.length || !Object.hasOwn(MODES, action.mode) || state.mode === action.mode) return false;
-      setMode(state, action.mode);
-      return true;
-    case 'setCourts': {
-      const courts = clampCourts(action.raw, 1);
-      if (courts === state.courts) return false;
-      state.courts = courts;
-      return true;
-    }
-    case 'addPlayers': {
-      const entries = action.entries || [];
-      if (!entries.length || entriesError(state, entries)) return false;
-      return addPlayers(state, entries) === '';
-    }
-    case 'updatePlayer':
-      if (!state.players.some(x => x.id === action.id)) return false;
-      return editPlayer(state, action.id, action.entry) === '';
-    case 'removePlayer': {
-      const p = state.players.find(x => x.id === action.id);
-      if (!p) return false;
-      return participated(state, p.id) ? false : (removePlayer(state, p.id), true);
-    }
-    case 'togglePause':
-      if (!state.players.some(x => x.id === action.id)) return false;
-      togglePaused(state, action.id);
-      return true;
-    case 'clearPlayers':
-      if (!state.players.length || state.rounds.length) return false;
-      state.players = [];
-      return true;
-    case 'score': {
-      const m = state.rounds[action.ri]?.matches[action.mi];
-      if (!m) return false;
-      const field = 's' + action.side;
-      const prev = m[field] ?? null;
-      setScore(state, action.ri, action.mi, action.side, action.raw);
-      return (m[field] ?? null) !== prev;
-    }
-    case 'swap':
-      return swapRound(state, action.ri, action.a, action.b);
-    case 'deleteRound':
-      return deleteRound(state, action.ri);
-    case 'clearRounds':
-      if (!state.rounds.length && !state.players.some(p => p.paused)) return false;
-      clearRounds(state);
-      return true;
-    case 'defaultsRules':
-      if (state.rounds.length) return false;
-      state.rulesText = defaultRules(state.mode);
-      return true;
-    default:
-      return false;
+    case 'rulesInput': return rulesInput(state, action.value);
+    case 'setMode': return setMode(state, action.mode);
+    case 'setCourts': return setCourts(state, action.raw);
+    case 'addPlayers': return addPlayers(state, action.entries);
+    case 'updatePlayer': return updatePlayer(state, action.id, action.entry);
+    case 'removePlayer': return removePlayer(state, action.id);
+    case 'togglePause': return togglePaused(state, action.id);
+    case 'clearPlayers': return clearPlayers(state);
+    case 'score': return setScore(state, action.ri, action.mi, action.side, action.raw);
+    case 'swap': return swapRound(state, action.ri, action.a, action.b);
+    case 'deleteRound': return deleteRound(state, action.ri);
+    case 'clearRounds': return clearRounds(state);
+    case 'defaultsRules': return defaultsRules(state);
+    default: return null;
   }
 }
 
@@ -113,31 +67,24 @@ function applyState(state, action) {
  * @returns {import('./types').App}
  */
 export function reduce(app, action) {
-  switch (action.type) {
-    case 'undo': {
-      if (!app.undo.length) return app;
-      return { state: app.undo[app.undo.length - 1].state, undo: app.undo.slice(0, -1) };
-    }
-    case 'nextRound': {
-      const info = rulesInfo(app.state);
-      if (blockReason(app.state, info)) return app;
-      const seed = action.seed ?? randomSeed();
-      const round = generateRound(app.state, rngFromSeed(seed));
-      if (!round) return app;
-      return { state: { ...app.state, rounds: [...app.state.rounds, round] }, undo: [] };
-    }
-    case 'externalState':
-      return { state: action.state, undo: [] };
+  if (action.type === 'undo') {
+    if (!app.undo.length) return app;
+    return { state: app.undo[app.undo.length - 1].state, undo: app.undo.slice(0, -1) };
   }
-  const nextState = action.type === 'importState'
-    ? action.state
-    : (() => {
-      const draft = structuredClone(app.state);
-      return applyState(draft, action) ? draft : null;
-    })();
+  if (action.type === 'nextRound') {
+    const info = rulesInfo(app.state);
+    if (blockReason(app.state, info)) return app;
+    const seed = action.seed ?? randomSeed();
+    const round = generateRound(app.state, rngFromSeed(seed));
+    if (!round) return app;
+    return { state: { ...app.state, rounds: [...app.state.rounds, round] }, undo: [] };
+  }
+  if (action.type === 'externalState') return { state: action.state, undo: [] };
+  const nextState = action.type === 'importState' ? action.state : applyState(app.state, action);
   if (!nextState) return app;
-  const undo = UNDOABLE.has(action.type)
-    ? [...app.undo, { state: app.state, message: action.undo || '' }].slice(-UNDO_LIMIT)
+  // Destructive actions carry an undo label; any other state change clears pending undo.
+  const undo = action.undo
+    ? [...app.undo, { state: app.state, message: action.undo }].slice(-UNDO_LIMIT)
     : [];
   return { state: nextState, undo };
 }

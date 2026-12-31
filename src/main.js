@@ -11,15 +11,17 @@ function load() {
       try { localStorage.setItem(BACKUP_KEY, raw); } catch {}
     }
     return parsed;
-  } catch { return emptyState(); }
+  } catch { return { state: emptyState(), damaged: false }; }
 }
 
-let app = createApp(load());
+const loaded = load();
+let app = createApp(loaded.state);
+let damaged = loaded.damaged;
 let saveFailed = false;
 const listeners = new Set();
 let lastSaved = serializeState(app.state);
 
-const snapshot = () => ({ app, saveFailed });
+const snapshot = () => ({ app, saveFailed, damaged });
 function notify() { for (const fn of listeners) fn(snapshot()); }
 
 // The payload is tiny and localStorage writes are synchronous, so save on every change.
@@ -60,7 +62,7 @@ if (typeof window !== 'undefined') {
     const parsed = parseState(e.newValue);
     if (parsed.damaged) return;
     lastSaved = e.newValue;
-    dispatch({ type: 'externalState', state: parsed });
+    dispatch({ type: 'externalState', state: parsed.state });
   });
   mountApp(store);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

@@ -6,12 +6,9 @@ import { createApp, reduce, derived, screenOf, canUndo, noRoundMessage, UNDO_LIM
 import { roundViolationMarksAll } from '../src/derive.js';
 import { parseState, serializeState } from '../src/storage.js';
 
-const addPlayersByName = (s, names) => addPlayers(s, names.map(name => ({ name, keys: {} })));
-
 function startedApp(names = ['A', 'B', 'C', 'D']) {
-  const s = emptyState();
-  addPlayersByName(s, names);
-  return createApp(s);
+  const s = addPlayers(emptyState(), names.map(name => ({ name, keys: {} })));
+  return createApp(s || emptyState());
 }
 
 test('screens: unstarted is always setup; a started tournament uses the view screen', () => {
@@ -72,7 +69,7 @@ test('rules input keeps canonical rules and parse errors together; blocked while
   let app = startedApp();
   app = reduce(app, { type: 'rulesInput', value: 'fair: time\nwat' });
   assert.equal(app.state.rulesText, 'fair: time\nwat');
-  assert.deepEqual(derived(app.state).info.rules.map(r => r.type), ['equal-games']);
+  assert.deepEqual(derived(app.state).info.rules.map(r => r.kind), ['time']);
   assert.equal(derived(app.state).info.errors.length, 1);
   assert.equal(derived(app.state).footer.disabled, true);
 
@@ -246,6 +243,20 @@ test('destructive undo stacks and clears on constructive action', () => {
   assert.equal(removed.undo[removed.undo.length - 1].message, 'Removed Eve');
 });
 
+test('undoability comes from the action label, not the action type', () => {
+  let app = startedApp();
+  app = reduce(app, { type: 'nextRound', seed: 1 });
+  const eve = [parseEntryLine('Eve'), parseEntryLine('Fox')];
+  app = reduce(app, { type: 'addPlayers', entries: eve });
+  const id = app.state.players.find(p => p.name === 'Eve').id;
+  app = reduce(app, { type: 'removePlayer', id, undo: 'Removed Eve' });
+  assert.equal(canUndo(app), true);
+  // the same action type without a label is treated as non-destructive
+  const rest = app.state.players.find(p => p.name === 'Fox').id;
+  app = reduce(app, { type: 'removePlayer', id: rest });
+  assert.equal(canUndo(app), false);
+});
+
 test('import pushes the pre-import state onto undo instead of clearing it', () => {
   let app = startedApp();
   app = reduce(app, { type: 'nextRound', seed: 1 });
@@ -273,16 +284,15 @@ test('parseState round-trips an app state after edits', () => {
   let app = startedApp();
   app = reduce(app, { type: 'rulesInput', value: 'fair: time\nvariety: opponent' });
   app = reduce(app, { type: 'nextRound', seed: 4 });
-  const parsed = parseState(JSON.stringify(app.state));
-  assert.equal(parsed.damaged, undefined);
+  const { state: parsed, damaged } = parseState(JSON.stringify(app.state));
+  assert.equal(damaged, false);
   assert.equal(parsed.rulesText, 'fair: time\nvariety: opponent');
   assert.equal(parsed.rounds.length, 1);
   assert.deepEqual(parsed.rounds[0], app.state.rounds[0]);
 });
 
 test('failed round generation leaves the app unchanged and names the hard rules', () => {
-  const s = emptyState();
-  addPlayers(s, ['A', 'B', 'C', 'D'].map(name => ({ name, keys: { club: 'a' } })));
+  const s = addPlayers(emptyState(), ['A', 'B', 'C', 'D'].map(name => ({ name, keys: { club: 'a' } })));
   let app = createApp(s);
   app = reduce(app, { type: 'rulesInput', value: 'fair: time\nmatch!: club.a against club.b' });
   const failed = reduce(app, { type: 'nextRound', seed: 1 });

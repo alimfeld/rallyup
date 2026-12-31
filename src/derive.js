@@ -1,5 +1,5 @@
 import { parseRulesCached, evaluateRules } from './rules.js';
-import { computeStandings, hasScore } from './standings.js';
+import { computeStandings, hasScore, isMatchDone } from './standings.js';
 
 // Pairing history is accumulated incrementally so deriving every round stays linear.
 export function pairHistory(rounds) {
@@ -130,6 +130,12 @@ export function deriveHistory(state, rounds) {
   const preferPlay = new Set(rounds.length ? (rounds[rounds.length - 1].bench || []) : []);
   const ranks = new Map(computeStandings(active, rounds).map(row => [row.id, row.rank]));
   return { counts, missed, lastBench, histBurden, preferPlay, history, ranks };
+}
+
+export function roundSummary(state, ri) {
+  const r = state.rounds[ri];
+  const done = r.matches.filter(isMatchDone).length;
+  return `${done}/${r.matches.length} scored`;
 }
 
 export { hasScore };

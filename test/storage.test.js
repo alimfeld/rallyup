@@ -30,7 +30,7 @@ test('parseState validates the schema and flags damaged data', () => {
       { matches: [{ a: ['p1', 'p2'], b: ['p4', 'p6'] }], bench: [] },
     ],
   });
-  const s = parseState(raw);
+  const { state: s, damaged } = parseState(raw);
   assert.equal(s.mode, 'doubles');
   assert.equal(s.courts, 3);
   assert.equal(s.rulesText, 'team!: gender.m with gender.f');
@@ -38,19 +38,21 @@ test('parseState validates the schema and flags damaged data', () => {
   assert.deepEqual(s.players[0], { id: 'p1', name: 'Alice', keys: { gender: 'm', club: '1' }, paused: false });
   assert.equal(s.players[1].paused, true);
   assert.equal(s.players[4].paused, false);
-  assert.equal(s.damaged, true);
+  assert.equal(damaged, true);
   assert.equal(s.rounds.length, 2);
   assert.deepEqual(s.rounds[0], { matches: [{ a: ['p1', 'p2'], b: ['p4', 'p6'], sa: 0, sb: 5 }], bench: ['p7'] });
   assert.deepEqual(s.rounds[1], { matches: [{ a: ['p1', 'p2'], b: ['p4', 'p6'] }], bench: [] });
-  assert.equal(parseState('{bad').mode, 'doubles');
-  assert.equal(parseState('{bad').damaged, true);
-  assert.equal(parseState(null).damaged, undefined);
-  assert.equal(parseState(JSON.stringify({ mode: 'doubles', players: [{ id: 'p1', name: 'A', keys: {} }] })).damaged, undefined);
+  const bad = parseState('{bad');
+  assert.equal(bad.state.mode, 'doubles');
+  assert.equal(bad.damaged, true);
+  const empty = parseState(null);
+  assert.equal(empty.damaged, false);
+  assert.equal(parseState(JSON.stringify({ mode: 'doubles', players: [{ id: 'p1', name: 'A', keys: {} }] })).damaged, false);
   const bogus = parseState(JSON.stringify({ mode: 'bogus', courts: 99, rounds: [{ matches: [], bench: [] }] }));
-  assert.equal(bogus.mode, 'doubles');
-  assert.equal(bogus.rounds.length, 0);
-  assert.equal(bogus.courts, 10);
-  assert.equal(parseState(JSON.stringify({ mode: 'fixed', players: [], rounds: [{ matches: [{ a: ['x', 'y'], b: ['z', 'w'] }], bench: [] }] })).rounds.length, 0);
+  assert.equal(bogus.state.mode, 'doubles');
+  assert.equal(bogus.state.rounds.length, 0);
+  assert.equal(bogus.state.courts, 10);
+  assert.equal(parseState(JSON.stringify({ mode: 'fixed', players: [], rounds: [{ matches: [{ a: ['x', 'y'], b: ['z', 'w'] }], bench: [] }] })).state.rounds.length, 0);
 });
 
 test('parseState reports dropped rounds and wrong-typed fields as damaged', () => {
@@ -58,10 +60,10 @@ test('parseState reports dropped rounds and wrong-typed fields as damaged', () =
     mode: 'doubles', players: players(4), rulesText: '',
     rounds: [{ matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'] }], bench: [] }],
   };
-  assert.equal(parseState(JSON.stringify(base)).damaged, undefined);
+  assert.equal(parseState(JSON.stringify(base)).damaged, false);
   const noMode = parseState(JSON.stringify({ players: base.players, rounds: base.rounds }));
   assert.equal(noMode.damaged, true);
-  assert.deepEqual(noMode.rounds, []);
+  assert.deepEqual(noMode.state.rounds, []);
   for (const bad of [
     { players: {} },
     { rulesText: 5 },
@@ -76,19 +78,19 @@ test('parseState reports dropped rounds and wrong-typed fields as damaged', () =
     mode: 'doubles', rulesText: '', players: players(4),
     rounds: [{ matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'], sa: '  ', sb: 5 }], bench: [] }],
   }));
-  assert.equal(badScore.rounds.length, 0);
+  assert.equal(badScore.state.rounds.length, 0);
 });
 
 test('a generated round round-trips cleanly with no rules', () => {
   const state = { ...emptyState(), courts: 1, players: players(4), rulesText: '' };
   state.rounds.push(generateRound(state, seeded(1)));
-  const s = parseState(JSON.stringify(state));
-  assert.equal(s.damaged, undefined);
+  const { state: s, damaged } = parseState(JSON.stringify(state));
+  assert.equal(damaged, false);
   assert.deepEqual(s.rounds, state.rounds);
 });
 
 test('parseState judges rounds with the tournament rules and player attributes', () => {
-  const s = parseState(JSON.stringify({
+  const { state: s, damaged } = parseState(JSON.stringify({
     mode: 'doubles',
     rulesText: 'team!: gender.m with gender.f',
     players: [
@@ -97,20 +99,17 @@ test('parseState judges rounds with the tournament rules and player attributes',
     ],
     rounds: [{ matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'] }], bench: [] }],
   }));
-  assert.equal(s.damaged, undefined);
+  assert.equal(damaged, false);
   assert.deepEqual(roundViolations(s.rounds[0], s, []), [{ rule: 'team!: gender.m with gender.f', count: 2, hard: true }]);
 });
 
-test('serialize strips transient fields, ignores unknown fields, and import validates data', () => {
-  const state = emptyState();
-  addPlayers(state, ['Alice', 'Bob', 'Cara', 'Dan'].map(name => ({ name, keys: {} })));
-  state.rounds.push({ matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'] }], bench: [] });
-  state.damaged = true;
-  const json = serializeState(state);
-  assert.equal(JSON.parse(json).damaged, undefined);
+test('serialize ignores unknown fields, and import validates data', () => {
+  const state = addPlayers(emptyState(), ['Alice', 'Bob', 'Cara', 'Dan'].map(name => ({ name, keys: {} })));
+  const withRound = { ...state, rounds: [{ matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'] }], bench: [] }] };
+  const json = serializeState(withRound);
   const parsed = parseState(json);
-  assert.equal(parsed.damaged, undefined);
-  assert.equal(parsed.players.length, 4);
+  assert.equal(parsed.damaged, false);
+  assert.equal(parsed.state.players.length, 4);
   assert.equal(importState(json).state.players.length, 4);
   assert.ok(importState('not json').error);
   assert.ok(importState('').error);
@@ -123,24 +122,24 @@ test('serialize strips transient fields, ignores unknown fields, and import vali
   legacy.rounds[0].keys = { p1: {} };
   legacy.rounds[0].seed = 5;
   const cleaned = parseState(JSON.stringify(legacy));
-  assert.equal(cleaned.damaged, undefined);
-  assert.deepEqual(Object.keys(cleaned.rounds[0]).sort(), ['bench', 'matches']);
+  assert.equal(cleaned.damaged, false);
+  assert.deepEqual(Object.keys(cleaned.state.rounds[0]).sort(), ['bench', 'matches']);
 });
 
 test('scores are stored as numbers only and serialize/parse round-trips stably', () => {
   const base = { mode: 'doubles', courts: 1, rulesText: '', players: players(4) };
   for (const score of ['11', 1.5, -1, NaN, true, {}]) {
     const raw = JSON.stringify({ ...base, rounds: [{ matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'], sa: score, sb: 5 }], bench: [] }] });
-    assert.equal(parseState(raw).rounds.length, 0, `score ${JSON.stringify(score)} is rejected`);
+    assert.equal(parseState(raw).state.rounds.length, 0, `score ${JSON.stringify(score)} is rejected`);
   }
   const state = { ...emptyState(), courts: 1, rulesText: '', players: players(4) };
   state.rounds.push(
     { matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'], sa: 11, sb: 5 }], bench: [] },
     { matches: [{ a: ['p1', 'p3'], b: ['p2', 'p4'], sa: 7 }], bench: [] },
   );
-  const once = serializeState(parseState(serializeState(state)));
+  const once = serializeState(parseState(serializeState(state)).state);
   assert.equal(once, serializeState(state));
-  const rounds = parseState(once).rounds;
+  const rounds = parseState(once).state.rounds;
   assert.equal(rounds[0].matches[0].sa, 11);
   assert.ok(hasScore(rounds[0].matches[0].sb));
   assert.deepEqual(Object.keys(rounds[1].matches[0]).sort(), ['a', 'b', 'sa']);

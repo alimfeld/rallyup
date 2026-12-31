@@ -19,7 +19,7 @@ import {
 import {
   footerState, modeLabel, parseEntryLine, parseEntryLines, playersText,
   swapSlotEnabled, scoreFromInput, clampCourts, playSummary, sortPlayers,
-  emptyState, addPlayers, editPlayer, removePlayer, togglePaused, setMode, setScore, deleteRound,
+  emptyState, addPlayers, updatePlayer, removePlayer, togglePaused, setMode, setScore, deleteRound,
 } from '../src/model.js';
 import {
   ids, players, gamesPlayed, allIds, seeded, pairKey, withRules,
@@ -42,11 +42,11 @@ test('rule parser and validation', () => {
     'balance: partners',
   ].join('\n'));
   assert.deepEqual(parsed.errors, []);
-  assert.deepEqual(parsed.rules.map(r => [r.type, r.hard]), [
-    ['with', true], ['against', false], ['with', false], ['team-same', false], ['match-different', false],
-    ['equal-games', false], ['balance-teams', false], ['bench-fairly', false],
-    ['repeat-partner', false], ['repeat-opponent', false], ['spread-breaks', false], ['balance-matches', false],
-    ['balance-partners', false],
+  assert.deepEqual(parsed.rules.map(r => [r.kind, r.hard]), [
+    ['with', true], ['against', false], ['with', false], ['same', false], ['different', false],
+    ['time', false], ['teams', false], ['bench', false],
+    ['partner', false], ['opponent', false], ['burden', false], ['matches', false],
+    ['partners', false],
   ]);
   assert.equal(parsed.rules[2].neg, true);
   assert.deepEqual(parsed.rules[0].a, { key: 'gender', value: 'm' });
@@ -170,10 +170,10 @@ test('roundViolationMarks marks repeat rules with counts', () => {
   const round = { matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'] }], bench: [] };
   const prior = [{ matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'] }], bench: [] }];
   const marks = roundViolationMarks(round, state, prior);
-  assert.equal(marks[0].a[0].rule.type, 'repeat-partner');
+  assert.equal(marks[0].a[0].rule.kind, 'partner');
   assert.equal(marks[0].a[0].count, 1);
-  assert.equal(marks[0].b[0].rule.type, 'repeat-partner');
-  assert.equal(marks[0].match[0].rule.type, 'repeat-opponent');
+  assert.equal(marks[0].b[0].rule.kind, 'partner');
+  assert.equal(marks[0].match[0].rule.kind, 'opponent');
   assert.equal(marks[0].match[0].count, 4);
   assert.deepEqual(marks[0].match[0].met, [['p1', 'p3', 1], ['p1', 'p4', 1], ['p2', 'p3', 1], ['p2', 'p4', 1]]);
   const all = roundViolationMarksAll([prior[0], round], state);
@@ -442,7 +442,7 @@ test('derived violations and charges follow deletion of an earlier round', () =>
   };
   assert.equal(roundViolations(state.rounds[1], state, state.rounds.slice(0, 1)).length, 1);
   assert.deepEqual(roundCharges(state.rounds[1], state, state.rounds.slice(0, 1)), { a1: 1, a2: 1, b1: 1, b2: 1 });
-  deleteRound(state, 0);
-  assert.deepEqual(roundViolations(state.rounds[0], state, []), []);
-  assert.deepEqual(roundCharges(state.rounds[0], state, []), {});
+  const after = deleteRound(state, 0);
+  assert.deepEqual(roundViolations(after.rounds[0], after, []), []);
+  assert.deepEqual(roundCharges(after.rounds[0], after, []), {});
 });

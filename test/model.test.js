@@ -11,16 +11,18 @@ import {
   computeStandings, rankStandings, standingsGroups, isMatchDone, hasScore,
 } from '../src/standings.js';
 import {
-  roundCharges, roundViolations, roundViolationMarks, roundViolationMarksAll,
+  roundCharges, roundViolations, roundViolationMarks, roundViolationMarksAll, roundSummary,
 } from '../src/derive.js';
 import {
   parseState, serializeState, importState,
 } from '../src/storage.js';
 import {
   footerState, modeLabel, parseEntryLine, parseEntryLines, playersText,
-  swapSlotEnabled, scoreFromInput, clampCourts, playSummary, sortPlayers,
-  emptyState, addPlayers, editPlayer, playerEditError, removePlayer, togglePaused, setMode, setScore, deleteRound,
+  swapSlotEnabled, slotActionLabel, rosterActionLabel, scoreFromInput, clampCourts, playSummary, sortPlayers,
+  emptyState, addPlayers, updatePlayer, playerEditError, removePlayer, clearPlayers, togglePaused, setMode, setScore,
+  deleteRound, rulesInput, defaultsRules,
 } from '../src/model.js';
+import { fmtPct, fmtDiff } from '../src/standings.js';
 import {
   ids, players, gamesPlayed, allIds, seeded, pairKey, withRules,
 } from './helpers.js';
@@ -63,8 +65,8 @@ test('courts are always integers', () => {
   assert.equal(clampCourts(0), 1);
   assert.equal(clampCourts('0'), 1);
   assert.equal(clampCourts(99), 10);
-  assert.equal(parseState(JSON.stringify({ mode: 'fixed', courts: 0, players: [] })).courts, 1);
-  assert.equal(parseState(JSON.stringify({ mode: 'fixed', courts: 2.5, players: [] })).courts, 3);
+  assert.equal(parseState(JSON.stringify({ mode: 'fixed', courts: 0, players: [] })).state.courts, 1);
+  assert.equal(parseState(JSON.stringify({ mode: 'fixed', courts: 2.5, players: [] })).state.courts, 3);
   const state = { mode: 'fixed', courts: 2.5, players: players(16), rulesText: '', rounds: [] };
   const r = generateRound(state, seeded(1));
   assert.equal(r.matches.length, 2);
@@ -103,43 +105,73 @@ test('player pills sort case-insensitively with numeric names', () => {
   assert.deepEqual(sortPlayers(names.map((name, i) => ({ id: 'p' + i, name }))).map(p => p.name), ['Alice', 'bob', 'P2', 'p10']);
 });
 
-test('state transitions: players, pause, mode, score, delete', () => {
+test('state transitions are pure and reject invalid changes', () => {
   const s = emptyState();
-  assert.equal(addPlayers(s, [{ name: 'Alice', keys: {} }, { name: 'alice', keys: {} }]), 'A player with that name already exists');
+  assert.equal(addPlayers(s, [{ name: 'Alice', keys: {} }, { name: 'alice', keys: {} }]), null);
+  assert.equal(addPlayers(s, []), null);
   assert.equal(s.players.length, 0);
-  assert.equal(addPlayers(s, [{ name: 'Alice', keys: {} }, { name: 'Bob', keys: {} }]), '');
-  const bob = s.players.find(p => p.name === 'Bob');
-  assert.equal(editPlayer(s, bob.id, { name: 'Alice', keys: {} }), 'A player with that name already exists');
-  assert.equal(editPlayer(s, bob.id, { name: 'Bobby', keys: { club: '1' } }), '');
-  assert.deepEqual(s.players[1], { id: bob.id, name: 'Bobby', keys: { club: '1' }, paused: false });
-  togglePaused(s, bob.id);
-  assert.equal(s.players[1].paused, true);
-  removePlayer(s, bob.id);
-  assert.deepEqual(s.players.map(p => p.name), ['Alice']);
+  const two = addPlayers(s, [{ name: 'Alice', keys: {} }, { name: 'Bob', keys: {} }]);
+  assert.deepEqual(two.players.map(p => p.name), ['Alice', 'Bob']);
+  assert.equal(s.players.length, 0, 'previous state is untouched');
+  const bob = two.players.find(p => p.name === 'Bob');
+  assert.equal(updatePlayer(two, bob.id, { name: 'Alice', keys: {} }), null);
+  const renamed = updatePlayer(two, bob.id, { name: 'Bobby', keys: { club: '1' } });
+  assert.deepEqual(renamed.players[1], { id: bob.id, name: 'Bobby', keys: { club: '1' }, paused: false });
+  assert.equal(two.players[1].name, 'Bob');
+  const paused = togglePaused(renamed, bob.id);
+  assert.equal(paused.players[1].paused, true);
+  const one = removePlayer(paused, bob.id);
+  assert.deepEqual(one.players.map(p => p.name), ['Alice']);
 
-  const st = emptyState();
-  addPlayers(st, [0, 1, 2, 3].map(i => ({ name: 'P' + i, keys: {} })));
-  setMode(st, 'fixed');
+  let st = addPlayers(emptyState(), [0, 1, 2, 3].map(i => ({ name: 'P' + i, keys: {} })));
+  st = setMode(st, 'fixed');
   assert.equal(st.mode, 'fixed');
   assert.ok(!st.rulesText.includes('variety: partner'), 'mode switch swaps default rules before start');
-  st.rounds.push({ matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'] }], bench: [] });
-  assert.equal(setScore(st, 0, 0, 'a', '11'), null);
-  assert.equal(st.rounds[0].matches[0].sa, 11);
-  assert.equal(setScore(st, 0, 0, 'b', '-3'), '0');
-  assert.equal(st.rounds[0].matches[0].sb, 0);
-  assert.equal(setScore(st, 0, 0, 'b', ''), null);
-  assert.ok(!('sb' in st.rounds[0].matches[0]));
-  assert.equal(deleteRound(st, 0), true);
-  assert.equal(deleteRound(st, 0), false);
+  assert.equal(setMode(st, 'fixed'), null);
+  st = { ...st, rounds: [{ matches: [{ a: ['p1'], b: ['p2'] }], bench: [] }] };
+  const scoredA = setScore(st, 0, 0, 'a', '11');
+  assert.equal(scoredA.rounds[0].matches[0].sa, 11);
+  assert.equal(st.rounds[0].matches[0].sa, undefined, 'previous state is untouched');
+  assert.equal(setScore(scoredA, 0, 0, 'a', '11'), null, 'unchanged score is a no-op');
+  const scoredB = setScore(scoredA, 0, 0, 'b', '-3');
+  assert.equal(scoredB.rounds[0].matches[0].sb, 0);
+  const cleared = setScore(scoredB, 0, 0, 'b', '');
+  assert.ok(!('sb' in cleared.rounds[0].matches[0]));
+  assert.equal(deleteRound(st, 0).rounds.length, 0);
+  assert.equal(deleteRound(emptyState(), 0), null);
+  // frozen after start
+  assert.equal(setMode(st, 'doubles'), null);
+  assert.equal(rulesInput(st, 'fair: time'), null);
+  assert.equal(defaultsRules(st), null);
+  assert.equal(clearPlayers(st), null);
+  assert.equal(defaultsRules(emptyState()), null, 'defaults are already in place');
 });
 
 test('played players can be renamed but not re-tagged', () => {
-  const s = emptyState();
-  addPlayers(s, [{ name: 'Alice', keys: { club: '1' } }, { name: 'Bob', keys: { club: '2' } }]);
-  s.rounds.push({ matches: [{ a: ['p1'], b: ['p2'] }], bench: [] });
+  let s = addPlayers(emptyState(), [{ name: 'Alice', keys: { club: '1' } }, { name: 'Bob', keys: { club: '2' } }]);
+  s = { ...s, rounds: [{ matches: [{ a: ['p1'], b: ['p2'] }], bench: [] }] };
   assert.equal(playerEditError(s, 'p1', { name: 'Alice B', keys: { club: '1' } }), '');
-  assert.equal(editPlayer(s, 'p1', { name: 'Alice B', keys: { club: '1' } }), '');
-  assert.equal(s.players[0].name, 'Alice B');
-  assert.match(editPlayer(s, 'p1', { name: 'Alice B', keys: { club: '2' } }), /Attributes are fixed/);
-  assert.deepEqual(s.players[0].keys, { club: '1' });
+  const renamed = updatePlayer(s, 'p1', { name: 'Alice B', keys: { club: '1' } });
+  assert.equal(renamed.players[0].name, 'Alice B');
+  assert.equal(s.players[0].name, 'Alice', 'previous state is untouched');
+  assert.match(playerEditError(s, 'p1', { name: 'Alice B', keys: { club: '2' } }), /Attributes are fixed/);
+  assert.equal(updatePlayer(s, 'p1', { name: 'Alice B', keys: { club: '2' } }), null);
+});
+
+test('display helpers: slot labels, roster labels, pct/diff, round summary', () => {
+  assert.equal(slotActionLabel(true, false, 'Alice'), 'Select Alice');
+  assert.equal(slotActionLabel(true, true, 'Alice'), 'Deselect Alice');
+  assert.equal(slotActionLabel(false, false, 'Alice'), 'Alice');
+  const st = {
+    ...emptyState(),
+    players: [{ id: 'p1', name: 'Alice', keys: {}, paused: false }],
+    rounds: [{ matches: [{ a: ['p1'], b: ['p2'], sa: 3, sb: 1 }, { a: ['p3'], b: ['p4'] }], bench: [] }],
+  };
+  assert.equal(rosterActionLabel(st, st.players[0]), 'Pause Alice');
+  assert.equal(rosterActionLabel(st, { ...st.players[0], paused: true }), 'Resume Alice');
+  assert.equal(rosterActionLabel(emptyState(), { name: 'Eve', paused: false }), 'Remove Eve');
+  assert.equal(fmtPct(0.625), '62.5%');
+  assert.equal(fmtDiff(4), '+4');
+  assert.equal(fmtDiff(0), '0');
+  assert.equal(roundSummary(st, 0), '1/2 scored');
 });

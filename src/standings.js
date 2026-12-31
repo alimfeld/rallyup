@@ -1,4 +1,6 @@
 export const hasScore = v => typeof v === 'number' && Number.isFinite(v);
+export const fmtPct = p => Math.round(p * 1000) / 10 + '%';
+export const fmtDiff = d => (d > 0 ? '+' + d : String(d));
 
 export function isMatchDone(m) {
   return hasScore(m.sa) && hasScore(m.sb);
