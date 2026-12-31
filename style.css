@@ -213,7 +213,7 @@ textarea {
 .team { display: flex; align-items: center; gap: 10px; padding: 2px 0; }
 .team .names, .bench {
   font-weight: 700;
-  font-size: clamp(1.25rem, 1rem + 1.2vw, 2rem);
+  font-size: clamp(1.15rem, .95rem + 1.05vw, 1.75rem);
   line-height: 1.2;
 }
 .team .names {
@@ -250,6 +250,7 @@ textarea {
   flex-wrap: wrap;
   align-items: center;
   align-content: center;
+  flex: 1;
   gap: .2em .9em;
   padding: 2px 0;
   min-width: 0;
@@ -384,7 +385,7 @@ header .sub { margin: 0; font-size: clamp(.9rem, .8rem + .3vw, 1.1rem); color: v
   .lb-pct { font-size: 1.3rem; }
   .lb-sub, .lb-diff { font-size: 1rem; }
   /* equal card heights only matter once the grid has multiple columns */
-  .match, .bench-card { min-height: clamp(150px, 28vh, 320px); }
+  .match, .bench-card { min-height: clamp(140px, 21vh, 230px); }
   .team .names, .bench { min-height: 2.4em; }
 }
 
