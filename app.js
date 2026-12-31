@@ -346,10 +346,10 @@ function rulesMsgHTML() {
 const RULE_EXAMPLES = {
   rotating: [
     ['Mixed doubles (soft)', 'Players need a gender attribute, e.g. gender=m or gender=f.', 'team: different gender'],
-    ['Club versus (hard)', 'Players need a club attribute, e.g. club=1.', 'team!: same club\nmatch!: different club'],
+    ['Club versus (hard)', 'Players need a club attribute, e.g. club=a.', 'team!: same club\nmatch!: different club'],
   ],
   fixed: [
-    ['Club versus (hard)', 'Sides need a club attribute, e.g. club=1.', 'match!: different club'],
+    ['Club versus (hard)', 'Sides need a club attribute, e.g. club=a.', 'match!: different club'],
   ],
 };
 
@@ -406,7 +406,7 @@ function setupHTML() {
   const editing = editingId ? state.players.find(p => p.id === editingId) : null;
   const fixed = state.mode === 'fixed';
   const label = fixed ? 'Side' : 'Player';
-  const placeholder = fixed ? 'e.g. Alice & Bob club=1' : 'e.g. Alice gender=f club=1';
+  const placeholder = fixed ? 'e.g. Alice & Bob club=a' : 'e.g. Alice gender=f club=a';
   const info = rulesInfo();
   const shareLabelText = shareText();
   return `
