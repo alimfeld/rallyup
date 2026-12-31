@@ -50,24 +50,33 @@ function parseDot(token) {
 const dotText = t => `${t.key}.${t.value}`;
 
 // Rules are one per line, top to bottom = highest to lowest soft priority:
-//   team!:|match!:|fair!: <body>
+//   team!:|match!: <constraint>
 //   team|match: same|different <key>
 //   team: key.value [not] with key.value   match: key.value [not] against key.value
-//   team: balance | team: not repeat partner | match: balance | match: not repeat opponent
-//   fair: bench | fair: time | fair: burden
+//   balance: teams | matches | partners
+//   fair: bench | time | burden
+//   variety: partner | opponent
 const BUILTIN_RULES = {
-  'team:balance': { type: 'balance-teams', category: 'team', label: 'team: balance' },
-  'team:not repeat partner': { type: 'repeat-partner', category: 'team', label: 'team: not repeat partner' },
-  'match:balance': { type: 'balance-matches', category: 'match', label: 'match: balance' },
-  'match:not repeat opponent': { type: 'repeat-opponent', category: 'match', label: 'match: not repeat opponent' },
+  'balance:teams': { type: 'balance-teams', category: 'balance', label: 'balance: teams' },
+  'balance:matches': { type: 'balance-matches', category: 'balance', label: 'balance: matches' },
+  'balance:partners': { type: 'balance-partners', category: 'balance', label: 'balance: partners' },
   'fair:bench': { type: 'bench-fairly', category: 'fair', label: 'fair: bench' },
   'fair:time': { type: 'equal-games', category: 'fair', label: 'fair: time' },
   'fair:burden': { type: 'spread-breaks', category: 'fair', label: 'fair: burden' },
+  'variety:partner': { type: 'repeat-partner', category: 'variety', label: 'variety: partner' },
+  'variety:opponent': { type: 'repeat-opponent', category: 'variety', label: 'variety: opponent' },
+};
+// Old saved rules and round snapshots keep parsing.
+const LEGACY_RULES = {
+  'team:balance': 'balance:teams',
+  'match:balance': 'balance:matches',
+  'team:not repeat partner': 'variety:partner',
+  'match:not repeat opponent': 'variety:opponent',
 };
 
-const DEFAULT_RULES = ['fair: time', 'fair: bench', 'team: not repeat partner', 'match: not repeat opponent', 'fair: burden'];
+const DEFAULT_RULES = ['fair: time', 'fair: bench', 'variety: partner', 'variety: opponent', 'fair: burden'];
 export function defaultRules(mode = 'rotating') {
-  return DEFAULT_RULES.filter(n => mode !== 'fixed' || n !== 'team: not repeat partner').join('\n');
+  return DEFAULT_RULES.filter(n => mode !== 'fixed' || n !== 'variety: partner').join('\n');
 }
 
 export function parseRules(text) {
@@ -77,23 +86,24 @@ export function parseRules(text) {
     const line = idx + 1;
     const trimmed = raw.trim();
     if (!trimmed) return;
-    const head = trimmed.match(/^(team|match|fair)(!)?:\s*(.*)$/i);
-    if (!head) { errors.push({ line, message: 'Rule must start with team:, match: or fair:' }); return; }
+    const head = trimmed.match(/^(team|match|balance|fair|variety)(!)?:\s*(.*)$/i);
+    if (!head) { errors.push({ line, message: 'Rule must start with team:, match:, balance:, fair: or variety:' }); return; }
     const category = head[1].toLowerCase();
     const hard = !!head[2];
     const body = head[3].trim();
     if (!body) { errors.push({ line, message: 'Missing rule' }); return; }
-    if (hard && category === 'fair') { errors.push({ line, message: 'Fair rules cannot be hard' }); return; }
+    if (hard && category !== 'team' && category !== 'match') { errors.push({ line, message: 'Only team and match rules can be hard' }); return; }
     const norm = body.toLowerCase().replace(/\s+/g, ' ');
-    const builtin = BUILTIN_RULES[`${category}:${norm}`];
+    const key = BUILTIN_RULES[`${category}:${norm}`] ? `${category}:${norm}` : LEGACY_RULES[`${category}:${norm}`];
+    const builtin = key && BUILTIN_RULES[key];
     if (builtin) {
-      if (hard) { errors.push({ line, message: 'Balance and repeat rules cannot be hard' }); return; }
-      rules.push({ type: builtin.type, category, hard: false, line, label: builtin.label });
+      if (hard) { errors.push({ line, message: 'Only team and match rules can be hard' }); return; }
+      rules.push({ type: builtin.type, category: builtin.category, hard: false, line, label: builtin.label });
       return;
     }
     const rel = body.match(/^(same|different)\s+(\S+)$/i);
     if (rel) {
-      if (category === 'fair') { errors.push({ line, message: 'Unknown rule' }); return; }
+      if (category !== 'team' && category !== 'match') { errors.push({ line, message: 'Unknown rule' }); return; }
       const key = cleanAttr(rel[2]);
       if (!key) { errors.push({ line, message: 'Keys use letters, digits, _ or -' }); return; }
       const kind = rel[1].toLowerCase();
@@ -105,7 +115,7 @@ export function parseRules(text) {
     let neg = false, assoc = null;
     if (parts.length === 3 && (lower[1] === 'with' || lower[1] === 'against')) assoc = lower[1];
     else if (parts.length === 4 && lower[1] === 'not' && (lower[2] === 'with' || lower[2] === 'against')) { neg = true; assoc = lower[2]; }
-    if (!assoc) { errors.push({ line, message: 'Unknown rule' }); return; }
+    if (!assoc || (category !== 'team' && category !== 'match')) { errors.push({ line, message: 'Unknown rule' }); return; }
     if ((category === 'team' && assoc !== 'with') || (category === 'match' && assoc !== 'against')) {
       errors.push({ line, message: category === 'team' ? 'team rules use with' : 'match rules use against' });
       return;
@@ -124,7 +134,8 @@ export function validateRules(state, parsed = parseRules(state.rules), opts = {}
   const mode = state.mode === 'fixed' ? 'fixed' : 'rotating';
   const errors = [...parsed.errors];
   for (const r of parsed.rules) {
-    if (mode === 'fixed' && r.category === 'team') errors.push({ line: r.line, message: 'Team rules require Doubles' });
+    const doublesOnly = r.category === 'team' || ['balance-teams', 'balance-partners', 'repeat-partner'].includes(r.type);
+    if (mode === 'fixed' && doublesOnly) errors.push({ line: r.line, message: 'Rule requires Doubles' });
   }
   const active = (state.players || []).filter(p => !(state.paused || []).includes(p.id));
   const unit = mode === 'fixed' ? 'side' : 'player';
@@ -158,7 +169,7 @@ export function validateRules(state, parsed = parseRules(state.rules), opts = {}
 }
 
 export function needsScores(state, parsed = parseRules(state.rules)) {
-  return parsed.rules.some(r => r.type === 'balance-teams' || r.type === 'balance-matches');
+  return parsed.rules.some(r => r.type === 'balance-teams' || r.type === 'balance-matches' || r.type === 'balance-partners');
 }
 
 function shuffle(arr, rng) {
@@ -513,6 +524,13 @@ function makeEvaluator(ctx) {
         blocks.push([-pref, benchSum]);
       } else if (r.type === 'balance-teams' || r.type === 'balance-matches') {
         blocks.push([balanceValue(r, getStrengths())]);
+      } else if (r.type === 'balance-partners') {
+        let value = 0;
+        for (const m of matches) for (const team of [m.a, m.b]) {
+          const rs = team.map(id => ranks.get(id) || 0);
+          value += Math.max(...rs) - Math.min(...rs);
+        }
+        blocks.push([value]);
       } else if (r.type === 'spread-breaks') {
         blocks.push(null); // filled in once all charges are known
       } else {

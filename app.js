@@ -341,44 +341,60 @@ function rulesMsgHTML() {
 
 
 const RULE_EXAMPLES = {
-  rotating: 'team!: gender.m with gender.f\nteam: different gender\nmatch: different club\nteam: balance\nmatch: balance',
-  fixed: 'match!: different club\nmatch: different club\nmatch: balance',
+  rotating: [
+    ['Mixed doubles (soft)', 'Players need a gender attribute, e.g. gender=m or gender=f.', 'team: different gender'],
+    ['Club versus (hard)', 'Players need a club attribute, e.g. club=1.', 'team!: same club\nmatch!: different club'],
+  ],
+  fixed: [
+    ['Club versus (hard)', 'Sides need a club attribute, e.g. club=1.', 'match!: different club'],
+  ],
 };
 
 function rulesHelpHTML(fixed) {
+  const examples = RULE_EXAMPLES[fixed ? 'fixed' : 'rotating']
+    .map(([title, note, text]) => `<p class="hint"><strong>${esc(title)}</strong> — ${esc(note)}</p>
+      <pre class="rules-examples">${esc(text)}</pre>`).join('');
   return `<dialog class="help-dialog full-screen" id="rules-help" aria-labelledby="rules-help-title">
     <div class="dialog-head">
       <h2 class="dialog-title" id="rules-help-title" tabindex="-1">Rule syntax</h2>
       <button type="button" class="icon-btn" data-action="close-dialog" aria-label="Close" title="Close">${CHIP_ICONS.remove}</button>
     </div>
     <div class="help-body">
-      <p class="hint">One rule per line, top to bottom: higher lines win. <code>!</code> after the category makes a rule hard — it must never be broken.</p>
+      <p class="hint">One rule per line, top to bottom: higher lines win. Categories: <code>team:</code>, <code>match:</code>, <code>balance:</code>, <code>fair:</code>, <code>variety:</code>.</p>
       <h3>Attributes</h3>
-      <p class="hint">Each ${unit(state)} line ends with optional <code>key=value</code> words: <code>Alice gender=f club=1</code>. Keys and values use letters, digits, _ or -, case-insensitive, one value per key. Missing attributes show as blank cells and are ignored by <code>key.value</code> rules; <code>same</code>/<code>different</code> rules require the key on everyone — a missing key blocks round generation until the player is labelled/paused or the rule is changed.</p>
-      <h3>Examples</h3>
-      <pre class="rules-examples">${esc(RULE_EXAMPLES[fixed ? 'fixed' : 'rotating'])}</pre>
-      ${fixed ? '' : `<h3>team:</h3>
+      <p class="hint">${fixed ? 'Sides' : 'Players'} can have optional <code>key=value</code> attributes, set in the ${fixed ? 'Sides' : 'Players'} section. <code>team:</code> and <code>match:</code> rules test them; other categories do not.</p>
+      ${fixed ? '' : `<h3>team: (Doubles only)</h3>
       <ul class="hint dialog-list">
-        <li><code>team: same gender</code> / <code>team: different gender</code> — partners must share / differ in the attribute; missing attribute is a break.</li>
-        <li><code>team: gender.m with gender.f</code> / <code>team: gender.m not with gender.f</code> — require / forbid partnership between values; unlabelled players are unconstrained. Symmetric; values may mix keys.</li>
-        <li><code>team: balance</code> — even combined standings strength across teams (needs scores).</li>
-        <li><code>team: not repeat partner</code> — avoid repeat partners; unavoidable repeats spread out.</li>
+        <li><code>team: same &lt;key&gt;</code> / <code>team: different &lt;key&gt;</code> — partners must share / differ in the attribute.</li>
+        <li><code>team: key.value with key.value</code> / <code>... not with ...</code> — require / forbid partnerships between values. Symmetric; values may mix keys; unlabelled players are unconstrained.</li>
       </ul>`}
       <h3>match:</h3>
       <ul class="hint dialog-list">
-        <li><code>match: same club</code> / <code>match: different club</code> — every opposing pair must share / differ in the attribute; missing attribute is a break.</li>
-        <li><code>match: club.1 against club.2</code> / <code>match: club.1 not against club.2</code> — require / forbid matchups between values; unlabelled players are unconstrained. Symmetric; values may mix keys.</li>
-        <li><code>match: balance</code> — closest opponents within each match (needs scores).</li>
-        <li><code>match: not repeat opponent</code> — avoid repeat opponents; unavoidable repeats spread out.</li>
+        <li><code>match: same &lt;key&gt;</code> / <code>match: different &lt;key&gt;</code> — every opposing pair must share / differ in the attribute.</li>
+        <li><code>match: key.value against key.value</code> / <code>... not against ...</code> — require / forbid matchups between values. Symmetric; values may mix keys; unlabelled players are unconstrained.</li>
+      </ul>
+      <p class="hint"><code>same</code>/<code>different</code> rules require the key on every active ${unit(state)} — a missing key blocks generation. <code>key.value</code> rules ignore ${unit(state)}s without the key.</p>
+      <h3>Hard rules</h3>
+      <p class="hint">Add <code>!</code> after <code>team</code> or <code>match</code> (<code>team!:</code>, <code>match!:</code>); only those categories can be hard. A hard rule must never be broken; all other rules are soft preferences.</p>
+      <h3>balance: (needs scores)</h3>
+      <ul class="hint dialog-list">
+        <li><code>balance: teams</code> — even combined standings strength across teams (Doubles only).</li>
+        <li><code>balance: matches</code> — closest opponents within each match.</li>
+        <li><code>balance: partners</code> — partners of similar standings strength (Doubles only).</li>
       </ul>
       <h3>fair:</h3>
       <ul class="hint dialog-list">
-        <li><code>fair: bench</code> — avoid benching someone twice in a row, rest whoever has gone longest without a rest.</li>
-        <li><code>fair: time</code> — spread games played evenly; players joining or returning start level.</li>
+        <li><code>fair: bench</code> — avoid benching someone twice in a row; rest whoever has gone longest without a rest.</li>
+        <li><code>fair: time</code> — spread games played evenly; late joiners and returning players start level.</li>
         <li><code>fair: burden</code> — spread unavoidable rule breaks across players.</li>
       </ul>
-      <h3>Hard rules</h3>
-      <p class="hint">Add <code>!</code> after <code>team</code> or <code>match</code>: <code>team!: different gender</code>, <code>match!: club.1 against club.2</code>. Fair, balance and repeat rules cannot be hard, and balance objectives need all scores entered before the next round.</p>
+      <h3>variety:</h3>
+      <ul class="hint dialog-list">
+        <li><code>variety: partner</code> — avoid repeat partners (Doubles only); unavoidable repeats spread out.</li>
+        <li><code>variety: opponent</code> — avoid repeat opponents; unavoidable repeats spread out.</li>
+      </ul>
+      <h3>Examples</h3>
+      ${examples}
     </div>
   </dialog>`;
 }
@@ -387,6 +403,7 @@ function setupHTML() {
   const editing = editingId ? state.players.find(p => p.id === editingId) : null;
   const fixed = state.mode === 'fixed';
   const label = fixed ? 'Side' : 'Player';
+  const placeholder = fixed ? 'e.g. Alice & Bob club=1' : 'e.g. Alice gender=f club=1';
   const info = rulesInfo();
   const shareLabelText = shareText();
   return `
@@ -404,7 +421,7 @@ function setupHTML() {
       <span class="sr-only" id="roster-status" role="status" aria-live="polite"></span>
     </div>
     <form class="add-row" id="add-player" autocomplete="off">
-      <input id="player-input" value="${editing ? esc(entryText(editing)) : ''}" aria-label="${esc(editing ? 'Edit ' + unit(state) : label)}">
+      <input id="player-input" value="${editing ? esc(entryText(editing)) : ''}" placeholder="${esc(placeholder)}" aria-label="${esc(editing ? 'Edit ' + unit(state) : label)}">
       <button type="submit">${editing ? 'Save' : 'Add'}</button>
       ${editing ? '<button type="button" class="ghost" data-action="cancel-edit">Cancel</button>' : ''}
     </form>
@@ -423,6 +440,7 @@ function setupHTML() {
     <div class="rules-msg" id="rules-msg">${rulesMsgHTML()}</div>
     ${rulesHelpHTML(fixed)}
     <div class="section-actions">
+      <button type="button" class="ghost section-btn" id="defaults-rules" data-action="defaults-rules"${state.rules === defaultRules(state.mode) ? ' hidden' : ''}>Defaults</button>
       <button type="button" class="ghost section-btn" id="clear-rules" data-action="clear-rules"${state.rules ? '' : ' hidden'}>${TRASH_ICON}<span>Clear</span></button>
       <button type="button" class="ghost section-btn" data-action="rules-help">${HELP_ICON}<span>Syntax</span></button>
     </div>
@@ -863,6 +881,8 @@ function syncRules() {
   if (count) count.textContent = `${info.parsed.rules.length} rule${plural(info.parsed.rules.length)}`;
   const clr = document.getElementById('clear-rules');
   if (clr) clr.hidden = !state.rules;
+  const def = document.getElementById('defaults-rules');
+  if (def) def.hidden = state.rules === defaultRules(state.mode);
   el.setAttribute('aria-invalid', String(info.errors.length > 0));
 }
 
@@ -958,8 +978,15 @@ doc?.addEventListener('click', e => {
     dlg.querySelector('.dialog-title')?.focus();
   }
   else if (action === 'clear-rules') {
-    if (!confirm('Clear all rules? Fairness and repeat defaults are removed too.')) return;
+    if (!confirm('Clear all rules? Fairness and variety defaults are removed too.')) return;
     state.rules = '';
+    errorMsg = '';
+    save(); render();
+    document.getElementById('rules')?.focus();
+  }
+  else if (action === 'defaults-rules') {
+    if (!confirm('Replace rules with the defaults?')) return;
+    state.rules = defaultRules(state.mode);
     errorMsg = '';
     save(); render();
     document.getElementById('rules')?.focus();

@@ -23,39 +23,39 @@ Alice & Bob club=1
 
 ## Rules (optional)
 
-Rule syntax and examples are in the full-screen **Syntax** page next to the Rules heading. One rule per line, keywords case-insensitive, blank lines ignored. Every line starts with a category: `team:`, `match:` or `fair:`. **Line order is priority: higher lines win.** Add `!` after the category (`team!:`, `match!:`) to make a rule hard — it must never be broken; everything else is a soft preference. Built-in rules are ordinary lines prefilled for a new tournament — delete a line to turn it off, move it to re-rank it.
+Rule syntax and examples are in the full-screen **Syntax** page next to the Rules heading. One rule per line, keywords case-insensitive, blank lines ignored. Every line starts with a category: `team:`, `match:`, `balance:`, `fair:` or `variety:`. **Line order is priority: higher lines win.** Add `!` after the category (`team!:`, `match!:`) to make a rule hard — it must never be broken; everything else is a soft preference. Built-in rules are ordinary lines prefilled for a new tournament — delete a line to turn it off, move it to re-rank it.
 
 ```
 team!: gender.m with gender.f
 team: different gender
 match: different club
-team: balance
-match: balance
+balance: teams
+balance: matches
 ```
 
 - **`team: same <key>` / `team: different <key>`** (Doubles only) — the two partners must share / differ in the attribute; every active player needs the key (a missing value is a rule break).
 - **`match: same <key>` / `match: different <key>`** — same relation over every opposing pair: `different` means no opposing pair shares the value, `same` means every opposing pair shares it (all four players in Doubles, both sides in Fixed). Every active player needs the key.
 - **`team: key.value with key.value` / `... not with ...`** (Doubles only) — explicit partner rules, symmetric: every player carrying the first value must partner the second value (and vice versa); `not` forbids the partnership; same value forbids two such partners. Values may mix keys. Players without the key are unconstrained.
 - **`match: key.value against key.value` / `... not against ...`** — explicit opponent rules (both modes), symmetric: teams carrying the first value must face the second (and vice versa); `not` forbids the matchup. Players without the key are unconstrained.
-- **`team: balance` / `match: balance`** — standings objectives: even combined strength across all teams in the round (`team: balance`, Doubles only) or close opponents within each match (`match: balance`). Strength is combined standings rank; scores are required before generating the next round while either objective is present.
+- **`balance: teams`** (Doubles only) / **`balance: matches`** / **`balance: partners`** (Doubles only) — standings objectives, using combined standings rank: even strength across all teams in the round, close opponents within each match, or partners of similar strength. Scores are required before generating the next round while any balance objective is present.
 - **`fair: time`** — spread games played evenly; measured by rounds missed while eligible so late joiners and paused players start level.
 - **`fair: bench`** — avoid benching someone twice in a row while avoidable, then rest whoever has gone longest without a rest.
 - **`fair: burden`** — spread unavoidable soft-rule violations across players over rounds.
-- **`team: not repeat partner`** (Doubles only) / **`match: not repeat opponent`** — avoid repeat pairings; unavoidable repeats spread evenly.
+- **`variety: partner`** (Doubles only) / **`variety: opponent`** — avoid repeat pairings; unavoidable repeats spread evenly.
 
-Default prefill for a new tournament (Doubles; Fixed sides omits `team: not repeat partner`):
+Default prefill for a new tournament (Doubles; Fixed sides omits `variety: partner`):
 
 ```
 fair: time
 fair: bench
-team: not repeat partner
-match: not repeat opponent
+variety: partner
+variety: opponent
 fair: burden
 ```
 
-Insert your own rule above `team: not repeat partner` (Fixed sides: `match: not repeat opponent`) to outrank repeats, above `fair: bench` to outrank fairness. Fair, repeat and balance rules cannot be hard.
+Insert your own rule above `variety: partner` (Fixed sides: `variety: opponent`) to outrank variety, above `fair: bench` to outrank fairness. Balance, fair and variety rules cannot be hard. Old rule names (`team: balance`, `match: balance`, `team: not repeat partner`, `match: not repeat opponent`) still parse for saved games.
 
-**Validation:** syntax errors, mode-mismatched rules (any `team:` rule in Fixed sides), and a `same`/`different` rule whose key some active player lacks are errors that block Start and round generation until fixed by labelling/pausing the player or changing the rule; explicit rules referencing a value no active player has show a warning only.
+**Validation:** syntax errors, mode-mismatched rules (any Doubles-only rule in Fixed sides), and a `same`/`different` rule whose key some active player lacks are errors that block Start and round generation until fixed by labelling/pausing the player or changing the rule; explicit rules referencing a value no active player has show a warning only.
 
 ## Scheduling behaviour
 
