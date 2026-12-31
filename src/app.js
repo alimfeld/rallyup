@@ -177,13 +177,13 @@ function RulesHelpBody() {
       ${!fixed && html`<${Fragment}>
         <h3>team: (Doubles only)</h3>
         <ul class="hint dialog-list">
-          <li><code>team: same &lt;key&gt;</code> / <code>team: different &lt;key&gt;</code> — partners must share / differ in the attribute.</li>
+          <li><code>${'team: same <key>'}</code> / <code>${'team: different <key>'}</code> — partners must share / differ in the attribute.</li>
           <li><code>team: key.value with key.value</code> / <code>... not with ...</code> — require / forbid partnerships between values. Symmetric; values may mix keys; unlabelled players are unconstrained.</li>
         </ul>
       </${Fragment}>`}
       <h3>match:</h3>
       <ul class="hint dialog-list">
-        <li><code>match: same &lt;key&gt;</code> / <code>match: different &lt;key&gt;</code> — every opposing pair must share / differ in the attribute.</li>
+        <li><code>${'match: same <key>'}</code> / <code>${'match: different <key>'}</code> — every opposing pair must share / differ in the attribute.</li>
         <li><code>match: key.value against key.value</code> / <code>... not against ...</code> — require / forbid matchups between values. Symmetric; values may mix keys; unlabelled players are unconstrained.</li>
       </ul>
       <p class="hint"><code>same</code>/<code>different</code> rules require the key on every active ${unit(state)} — a missing key blocks generation. <code>key.value</code> rules ignore ${unit(state)}s without the key.</p>
@@ -362,7 +362,7 @@ function SetupScreen() {
       <div class="section-actions">
         <button type="button" class="ghost section-btn danger" onClick=${() => {
           if (confirm('Clear all rounds and scores? Players, rules and courts stay.')) dispatch({ type: 'clearRounds' });
-        }}><${TRASH_ICON} /><span>Clear all rounds &amp; scores</span></button>
+        }}><${TRASH_ICON} /><span>Clear all rounds & scores</span></button>
       </div>
     </section>`}
     </div>
@@ -401,7 +401,7 @@ function MatchCard({ m, mi, ri, marks }) {
     const win = sideWins(m, side);
     const slots = ids.map((id, idx) => {
       const slot = `${mi}-${side}-${idx}`;
-      return html`<${Fragment} key=${idx}>${idx > 0 && html` <span class="amp">&amp;</span> `}<${Slot} ri=${ri} slot=${slot} id=${id} sel=${sel} can=${canSlot(slot)} /></${Fragment}>`;
+      return html`<${Fragment} key=${idx}>${idx > 0 && html` <span class="amp">&</span> `}<${Slot} ri=${ri} slot=${slot} id=${id} sel=${sel} can=${canSlot(slot)} /></${Fragment}>`;
     });
     return html`
     <div class=${`team${win ? ' winner' : ''}`} data-side=${side}>
