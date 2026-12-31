@@ -4,7 +4,7 @@ import { emptyState, addPlayers } from '../src/model.js';
 import { defaultRules } from '../src/modes.js';
 import { generateRound } from '../src/schedule.js';
 import { roundViolations } from '../src/derive.js';
-import { parseState, serializeState, importState } from '../src/storage.js';
+import { parseState, serializeState, importState, STORE_VERSION } from '../src/storage.js';
 import { players, seeded } from './helpers.js';
 import { hasScore } from '../src/standings.js';
 
@@ -115,9 +115,20 @@ test('serialize ignores unknown fields, and import validates data', () => {
   assert.ok(importState('').error);
   assert.ok(importState('{"mode":"doubles","players":[]}').state);
   assert.ok(importState('{"mode":"rotating","players":[]}').error, 'old mode name is rejected, not migrated');
+  // versioned saves round-trip; unversioned saves predate versioning and are accepted
+  assert.equal(JSON.parse(json).version, STORE_VERSION);
+  const unversioned = JSON.parse(json);
+  delete unversioned.version;
+  assert.equal(parseState(JSON.stringify(unversioned)).damaged, false);
+  for (const version of [STORE_VERSION + 1, '1', 0]) {
+    const otherVersion = { ...unversioned, version };
+    const res = parseState(JSON.stringify(otherVersion));
+    assert.equal(res.damaged, true, `version ${JSON.stringify(version)} is rejected`);
+    assert.equal(res.state.rounds.length, 0);
+    assert.ok(importState(JSON.stringify(otherVersion)).error);
+  }
   // extra fields from older saves are ignored
   const legacy = JSON.parse(json);
-  legacy.version = 2;
   legacy.rounds[0].rulesText = 'fair: time';
   legacy.rounds[0].keys = { p1: {} };
   legacy.rounds[0].seed = 5;

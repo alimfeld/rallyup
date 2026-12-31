@@ -2,6 +2,7 @@ import { emptyState, clampCourts, cleanName, normName, parseAttr, scoreFromInput
 import { MODES, modeOf } from './modes.js';
 import { hasScore } from './standings.js';
 
+export const STORE_VERSION = 1;
 export const STORE_KEY = 'rallyup';
 export const BACKUP_KEY = `${STORE_KEY}-damaged`;
 
@@ -89,6 +90,8 @@ export function parseState(raw) {
   let saved;
   try { saved = JSON.parse(raw); } catch { return damagedState(); }
   if (!isObj(saved)) return damagedState();
+  // Saves without a version predate versioning and match version 1.
+  if (saved.version != null && saved.version !== STORE_VERSION) return damagedState();
   let damaged = false;
 
   const s = emptyState();
@@ -114,9 +117,7 @@ export function parseState(raw) {
 }
 
 export function serializeState(s) {
-  return JSON.stringify({
-    mode: s.mode, courts: s.courts, players: s.players, rulesText: s.rulesText, rounds: s.rounds,
-  });
+  return JSON.stringify({ version: STORE_VERSION, ...s });
 }
 
 export function importState(text) {

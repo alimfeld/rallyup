@@ -1,6 +1,6 @@
 import { emptyState } from './model.js';
 import { STORE_KEY, BACKUP_KEY, parseState, serializeState } from './storage.js';
-import { createApp, reduce } from './ui.js';
+import { createStore } from './ui.js';
 import { mountApp } from './app.js';
 
 function load() {
@@ -15,18 +15,18 @@ function load() {
 }
 
 const loaded = load();
-let app = createApp(loaded.state);
+const core = createStore(loaded.state);
 let damaged = loaded.damaged;
 let saveFailed = false;
 const listeners = new Set();
-let lastSaved = serializeState(app.state);
+let lastSaved = serializeState(core.state);
 
-const snapshot = () => ({ app, saveFailed, damaged });
+const snapshot = () => ({ state: core.state, undo: core.undo, saveFailed, damaged });
 function notify() { for (const fn of listeners) fn(snapshot()); }
 
 // The payload is tiny and localStorage writes are synchronous, so save on every change.
 function save() {
-  const json = serializeState(app.state);
+  const json = serializeState(core.state);
   if (json === lastSaved) {
     if (saveFailed) { saveFailed = false; notify(); }
     return;
@@ -37,13 +37,11 @@ function save() {
 }
 
 function dispatch(action) {
-  const prevState = app.state;
-  const next = reduce(app, action);
-  if (next === app) return app;
-  app = next;
+  const prevState = core.state;
+  if (!core.dispatch(action)) return snapshot();
   notify();
-  if (app.state !== prevState) save();
-  return app;
+  if (core.state !== prevState) save();
+  return snapshot();
 }
 
 const store = {
@@ -62,7 +60,9 @@ if (typeof window !== 'undefined') {
     const parsed = parseState(e.newValue);
     if (parsed.damaged) return;
     lastSaved = e.newValue;
-    dispatch({ type: 'externalState', state: parsed.state });
+    core.replace(parsed.state);
+    notify();
+    save();
   });
   mountApp(store);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

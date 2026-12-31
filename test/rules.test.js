@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert';
 import {
   parseRules, validateRules, needsScores, ruleHelp, ruleHelpPage,
+  RULE_KINDS, evaluateRules, describeViolation,
 } from '../src/rules.js';
 import { defaultRules } from '../src/modes.js';
 import {
@@ -12,6 +13,7 @@ import {
 } from '../src/standings.js';
 import {
   roundCharges, roundViolations, roundViolationMarks, roundViolationMarksAll,
+  pairHistory, attrGetter,
 } from '../src/derive.js';
 import {
   parseState, serializeState, importState,
@@ -445,4 +447,48 @@ test('derived violations and charges follow deletion of an earlier round', () =>
   const after = deleteRound(state, 0);
   assert.deepEqual(roundViolations(after.rounds[0], after, []), []);
   assert.deepEqual(roundCharges(after.rounds[0], after, []), {});
+});
+
+test('every rule kind parses, validates, evaluates and describes through the shared table', () => {
+  const samples = {
+    same: 'team: same gender',
+    different: 'team: different gender',
+    with: 'team: gender.m with gender.f',
+    against: 'match: gender.m against gender.f',
+    teams: 'balance: teams',
+    matches: 'balance: matches',
+    partners: 'balance: partners',
+    bench: 'fair: bench',
+    time: 'fair: time',
+    burden: 'fair: burden',
+    partner: 'variety: partner',
+    opponent: 'variety: opponent',
+  };
+  assert.deepEqual(Object.keys(samples).sort(), Object.keys(RULE_KINDS).sort(), 'add a sample for every rule kind');
+  const state = {
+    mode: 'doubles', rulesText: '', courts: 1, rounds: [],
+    players: players(4, [{ gender: 'm' }, { gender: 'f' }, { gender: 'm' }, { gender: 'f' }]),
+  };
+  // A round that breaks same/different/with/against and repeats the prior pairing.
+  const match = { a: ['p1', 'p3'], b: ['p2', 'p4'] };
+  const history = pairHistory([{ matches: [match], bench: [] }]);
+  for (const [kind, line] of Object.entries(samples)) {
+    const def = RULE_KINDS[kind];
+    assert.ok(def.validate === undefined || typeof def.validate === 'function', `${kind}.validate`);
+    assert.ok(def.deferred || typeof def.evaluate === 'function', `${kind}.evaluate`);
+    const { rules, errors } = parseRules(line);
+    assert.deepEqual(errors, [], line);
+    assert.equal(rules[0].kind, kind, line);
+    assert.doesNotThrow(() => validateRules({ ...state, rulesText: line }, rules));
+    const res = evaluateRules(rules, [match], { getAttr: attrGetter(state), history, activeIds: ['p1', 'p2', 'p3', 'p4'] }, { marks: true });
+    assert.ok(Array.isArray(res.blocks), `${kind} cost block`);
+    // Every kind that reports a violation on this round must word it in plain English.
+    const marks = res.marks[0];
+    for (const where of ['match', 'a', 'b']) {
+      for (const entry of marks[where]) {
+        const texts = describeViolation(entry.rule, entry, match, where, id => id);
+        assert.ok(texts.length > 0 && texts.every(t => typeof t === 'string' && t.length > 0), `${kind} violation wording`);
+      }
+    }
+  }
 });

@@ -61,7 +61,7 @@ function exportStateFile(state) {
   downloadText(serializeState(state), 'rallyup-tournament.json', 'application/json');
 }
 
-function importStateFile(dispatch) {
+function importStateFile(dispatch, onError) {
   const input = document.createElement('input');
   input.type = 'file';
   input.accept = '.json,application/json';
@@ -69,7 +69,8 @@ function importStateFile(dispatch) {
     const file = input.files?.[0];
     if (!file) return;
     const res = importState(await file.text());
-    if (res.error) { alert(res.error); return; }
+    onError(res.error || '');
+    if (res.error) return;
     dispatch({ type: 'importState', state: res.state, undo: 'Imported tournament' });
   });
   input.click();
@@ -97,8 +98,7 @@ function HelpDialog({ onClose }) {
 }
 
 function ViolationsDialog({ ri, mi, marks, onClose }) {
-  const { app, names } = useCtx();
-  const state = app.state;
+  const { state, names } = useCtx();
   const ref = useRef(/** @type {HTMLDialogElement | null} */ (null));
   useEffect(() => {
     const d = ref.current;
@@ -132,8 +132,8 @@ function ViolationsDialog({ ri, mi, marks, onClose }) {
 
 // --- setup ---
 function RulesHelpBody() {
-  const { app } = useCtx();
-  const page = ruleHelpPage(app.state.mode);
+  const { state } = useCtx();
+  const page = ruleHelpPage(state.mode);
   return html`
     <${Fragment}>
       <p class="hint">${page.intro}</p>
@@ -169,8 +169,7 @@ function RulesMsg() {
 }
 
 function RosterTable({ editingId, onEdit, onAction }) {
-  const { app } = useCtx();
-  const state = app.state;
+  const { state } = useCtx();
   const list = sortPlayers(state.players);
   const keyCols = [...new Set(list.flatMap(p => Object.keys(p.keys || {})))].sort((a, b) => a.localeCompare(b));
   return html`
@@ -205,8 +204,7 @@ function RosterTable({ editingId, onEdit, onAction }) {
 }
 
 function SetupScreen() {
-  const { app, dispatch, dv } = useCtx();
-  const state = app.state;
+  const { state, dispatch, dv } = useCtx();
   const isStarted = started(state);
   const fixed = state.mode === 'fixed';
   const label = fixed ? 'Side' : 'Player';
@@ -218,6 +216,7 @@ function SetupScreen() {
   const [playerInput, setPlayerInput] = useState('');
   const [editingId, setEditingId] = useState(null);
   const [addError, setAddError] = useState('');
+  const [dataError, setDataError] = useState('');
   const [rulesHelpOpen, setRulesHelpOpen] = useState(false);
   const playerInputEl = useRef(/** @type {HTMLInputElement | null} */ (null));
   useEffect(() => {
@@ -325,9 +324,10 @@ function SetupScreen() {
       <h2 class="section-title">Tournament data</h2>
       <div class="section-actions">
         <button type="button" class="ghost section-btn" onClick=${() => exportStateFile(state)}><${SHARE_ICON} /><span>Export</span></button>
-        <button type="button" class="ghost section-btn" onClick=${() => importStateFile(dispatch)}><${IMPORT_ICON} /><span>Import</span></button>
+        <button type="button" class="ghost section-btn" onClick=${() => importStateFile(dispatch, setDataError)}><${IMPORT_ICON} /><span>Import</span></button>
         ${isStarted && html`<button type="button" class="ghost section-btn" onClick=${() => dispatch({ type: 'clearRounds', undo: 'Cleared all rounds and scores' })} aria-label="Delete all rounds & scores"><${TRASH_ICON} /><span>Delete</span></button>`}
       </div>
+      <p class="hint error" role="alert">${dataError ? html`<${Alert} text=${dataError} />` : null}</p>
     </section>
     </div>
     </div>
@@ -349,8 +349,8 @@ function Slot({ slot, id, sel, can, onSlot }) {
 }
 
 function MatchCard({ m, mi, ri, marks, sel, onSlot }) {
-  const { app, names, dispatch } = useCtx();
-  const round = app.state.rounds[ri];
+  const { state, names, dispatch } = useCtx();
+  const round = state.rounds[ri];
   const [showViolations, setShowViolations] = useState(false);
   const nameOf = id => names.get(id) ?? '?';
   const canSlot = slot => !!round && swapSlotEnabled(round, sel, slot);
@@ -394,8 +394,7 @@ function MatchCard({ m, mi, ri, marks, sel, onSlot }) {
 }
 
 function RoundSection({ ri, current, marks, sel, onSlot, onDelete, titleRef }) {
-  const { app } = useCtx();
-  const state = app.state;
+  const { state } = useCtx();
   const round = state.rounds[ri];
   const swapHint = swapGroups(round).length >= 2 && html`<p class="hint swap-hint">Tap two names to swap them.</p>`;
   const bench = round.bench.map((id, idx) => {
@@ -428,14 +427,14 @@ function RoundSection({ ri, current, marks, sel, onSlot, onDelete, titleRef }) {
 }
 
 function HeaderActions({ back = false }) {
-  const { app, screen, setScreen } = useCtx();
+  const { state, screen, setScreen } = useCtx();
   if (back) {
     return html`
     <nav class="header-actions" aria-label="Screens">
       <button type="button" class="icon-btn" onClick=${() => setScreen('play')} aria-label="Back to Play" title="Back to Play"><${REMOVE_ICON} /></button>
     </nav>`;
   }
-  if (!started(app.state)) return null;
+  if (!started(state)) return null;
   return html`
   <nav class="header-actions" aria-label="Screens">
     <button type="button" class="icon-btn" onClick=${() => { if (screen !== 'standings') setScreen('standings'); }} aria-label="Standings" title="Standings"><${STANDINGS_ICON} /></button>
@@ -444,14 +443,14 @@ function HeaderActions({ back = false }) {
 }
 
 function PlayFooter() {
-  const { app, dispatch, dv } = useCtx();
+  const { state, dispatch, dv } = useCtx();
   const { label, disabled, hint } = dv.footer;
   const [errMsg, setErrMsg] = useState('');
-  useEffect(() => { setErrMsg(''); }, [app.state]);
+  useEffect(() => { setErrMsg(''); }, [state]);
   const err = !!errMsg || dv.info.errors.length > 0;
   const text = errMsg || hint || '';
   const onNext = () => {
-    const before = app.state;
+    const before = state;
     if (dispatch({ type: 'nextRound' }).state === before) setErrMsg(noRoundMessage(before));
   };
   return html`
@@ -462,8 +461,7 @@ function PlayFooter() {
 }
 
 function PlayScreen() {
-  const { app, dispatch, dv } = useCtx();
-  const state = app.state;
+  const { state, dispatch, dv } = useCtx();
   const marks = dv.marksAll;
   const last = state.rounds.length - 1;
   const [selected, setSelected] = useState(/** @type {{ ri: number, slot: import('./types').Slot } | null} */ (null));
@@ -540,8 +538,7 @@ function StandingsPills({ groups, attr, filter, onAttr, onFilter }) {
 }
 
 function StandingsScreen() {
-  const { app } = useCtx();
-  const state = app.state;
+  const { state } = useCtx();
   const [attr, setAttr] = useState(/** @type {string | null} */ (null));
   const [filter, setFilter] = useState(/** @type {{key: string, value: string} | null} */ (null));
   const paused = new Set(state.players.filter(p => p.paused).map(p => p.id));
@@ -595,8 +592,8 @@ function StandingsScreen() {
 }
 
 function UndoSnackbar() {
-  const { app, dispatch } = useCtx();
-  const entry = app.undo[app.undo.length - 1];
+  const { undo, dispatch } = useCtx();
+  const entry = undo[undo.length - 1];
   if (!entry) return null;
   return html`
   <div class="toast" role="status" aria-live="polite">
@@ -621,23 +618,39 @@ function Body() {
   return html`<${PlayScreen} />`;
 }
 
+const readScreen = () => {
+  const hash = window.location.hash;
+  return hash === '#/standings' ? 'standings' : hash === '#/setup' ? 'setup' : 'play';
+};
+
 export function mountApp(store) {
   function Root() {
     const [snap, setSnap] = useState(store.get());
-    const { app, saveFailed, damaged } = snap;
+    const { state, undo, saveFailed, damaged } = snap;
     useEffect(() => store.subscribe(setSnap), []);
-    // Navigation is local UI state; an unstarted tournament always shows setup.
-    const [screen, setScreen] = useState('play');
-    const started = app.state.rounds.length > 0;
+    // Navigation lives in the URL hash so reload and the back button work; an
+    // unstarted tournament always shows setup.
+    const [screen, setScreenState] = useState(readScreen);
+    useEffect(() => {
+      const onHash = () => setScreenState(readScreen());
+      window.addEventListener('hashchange', onHash);
+      return () => window.removeEventListener('hashchange', onHash);
+    }, []);
+    const setScreen = next => {
+      const hash = next === 'play' ? '' : '#/' + next;
+      if (window.location.hash !== hash) window.location.hash = hash;
+      setScreenState(next);
+    };
+    const started = state.rounds.length > 0;
     const prevStarted = useRef(started);
     useEffect(() => {
       if (started && !prevStarted.current) setScreen('play');
       prevStarted.current = started;
     }, [started]);
-    const active = screenOf(app.state, started && !prevStarted.current ? 'play' : screen);
-    const dv = useMemo(() => derived(app.state), [app.state]);
-    const names = useMemo(() => new Map(app.state.players.map(p => [p.id, p.name])), [app.state.players]);
-    const ctx = useMemo(() => ({ app, dispatch: store.dispatch, names, dv, screen: active, setScreen, saveFailed, damaged }), [app, names, dv, active, saveFailed, damaged]);
+    const active = screenOf(state, started && !prevStarted.current ? 'play' : screen);
+    const dv = useMemo(() => derived(state), [state]);
+    const names = useMemo(() => new Map(state.players.map(p => [p.id, p.name])), [state.players]);
+    const ctx = useMemo(() => ({ state, undo, dispatch: store.dispatch, names, dv, screen: active, setScreen, saveFailed, damaged }), [state, undo, names, dv, active, saveFailed, damaged]);
     useEffect(() => { window.scrollTo(0, 0); }, [active]);
     return html`<${Ctx.Provider} value=${ctx}><${Banner} /><${UndoSnackbar} /><${Body} /></${Ctx.Provider}>`;
   }

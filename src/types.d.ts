@@ -1,4 +1,4 @@
-export interface Player { id: string; name: string; keys: Record<string, string>; paused?: boolean }
+export interface Player { id: string; name: string; keys: Record<string, string>; paused: boolean }
 
 export interface Rule {
   kind: string;
@@ -41,11 +41,17 @@ export interface Slot { mi?: number; side?: 'a' | 'b'; idx?: number; bench?: num
 
 export interface UndoEntry { state: TournamentState; message: string }
 
-export interface App { state: TournamentState; undo: UndoEntry[] }
-
 export type Screen = 'setup' | 'play' | 'standings';
 
-export interface Snapshot { app: App; saveFailed: boolean; damaged: boolean }
+export interface Snapshot { state: TournamentState; undo: UndoEntry[]; saveFailed: boolean; damaged: boolean }
+
+export interface Store {
+  readonly state: TournamentState;
+  readonly undo: UndoEntry[];
+  canUndo(): boolean;
+  dispatch(action: Action): boolean;
+  replace(state: TournamentState): void;
+}
 
 interface ActionBase { undo?: string }
 export type Action = ActionBase & (
@@ -65,12 +71,12 @@ export type Action = ActionBase & (
   | { type: 'importState'; state: TournamentState }
   | { type: 'nextRound'; seed?: number }
   | { type: 'undo' }
-  | { type: 'externalState'; state: TournamentState }
 );
 
 export interface AppCtx {
-  app: App;
-  dispatch: (action: Action) => App;
+  state: TournamentState;
+  undo: UndoEntry[];
+  dispatch: (action: Action) => Snapshot;
   names: Map<string, string>;
   dv: Derived;
   screen: Screen;

@@ -10,17 +10,8 @@ import { roundViolationMarksAll } from './derive.js';
 export const UNDO_LIMIT = 20;
 export const randomSeed = () => Math.floor(Math.random() * 0x100000000);
 
-/**
- * @param {import('./types').TournamentState} [state]
- * @returns {import('./types').App}
- */
-export function createApp(state = emptyState()) {
-  return { state, undo: [] };
-}
-
 const started = s => s.rounds.length > 0;
 export const screenOf = (state, screen = 'play') => (!started(state) ? 'setup' : screen);
-export const canUndo = app => app.undo.length > 0;
 
 /** @param {import('./types').TournamentState} state */
 export function derived(state) {
@@ -62,29 +53,51 @@ function applyState(state, action) {
 }
 
 /**
- * @param {import('./types').App} app
+ * Pure tournament state reducer. Returns the next state, or null when nothing changes.
+ * @param {import('./types').TournamentState} state
  * @param {import('./types').Action} action
- * @returns {import('./types').App}
+ * @returns {import('./types').TournamentState | null}
  */
-export function reduce(app, action) {
-  if (action.type === 'undo') {
-    if (!app.undo.length) return app;
-    return { state: app.undo[app.undo.length - 1].state, undo: app.undo.slice(0, -1) };
-  }
+export function reduce(state, action) {
   if (action.type === 'nextRound') {
-    const info = rulesInfo(app.state);
-    if (blockReason(app.state, info)) return app;
+    const info = rulesInfo(state);
+    if (blockReason(state, info)) return null;
     const seed = action.seed ?? randomSeed();
-    const round = generateRound(app.state, rngFromSeed(seed));
-    if (!round) return app;
-    return { state: { ...app.state, rounds: [...app.state.rounds, round] }, undo: [] };
+    const round = generateRound(state, rngFromSeed(seed));
+    return round ? { ...state, rounds: [...state.rounds, round] } : null;
   }
-  if (action.type === 'externalState') return { state: action.state, undo: [] };
-  const nextState = action.type === 'importState' ? action.state : applyState(app.state, action);
-  if (!nextState) return app;
-  // Destructive actions carry an undo label; any other state change clears pending undo.
-  const undo = action.undo
-    ? [...app.undo, { state: app.state, message: action.undo }].slice(-UNDO_LIMIT)
-    : [];
-  return { state: nextState, undo };
+  if (action.type === 'importState') return action.state;
+  return applyState(state, action);
+}
+
+/**
+ * Tournament state plus the in-memory undo stack for destructive actions.
+ * Persistence and saving live in main.js.
+ * @param {import('./types').TournamentState} [initialState]
+ * @returns {import('./types').Store}
+ */
+export function createStore(initialState = emptyState()) {
+  let state = initialState;
+  /** @type {import('./types').UndoEntry[]} */
+  let undo = [];
+  return {
+    get state() { return state; },
+    get undo() { return undo; },
+    canUndo: () => undo.length > 0,
+    dispatch(action) {
+      if (action.type === 'undo') {
+        if (!undo.length) return false;
+        state = undo[undo.length - 1].state;
+        undo = undo.slice(0, -1);
+        return true;
+      }
+      const next = reduce(state, action);
+      if (!next) return false;
+      // Destructive actions carry an undo label; any other state change clears pending undo.
+      undo = action.undo ? [...undo, { state, message: action.undo }].slice(-UNDO_LIMIT) : [];
+      state = next;
+      return true;
+    },
+    replace(next) { state = next; undo = []; },
+  };
 }
