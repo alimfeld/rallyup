@@ -448,9 +448,12 @@ function setupHTML() {
       <button type="button" class="ghost section-btn" data-action="rules-help">${HELP_ICON}<span>Syntax</span></button>
     </div>
   </section>
-  ${started() ? `<div class="setup-reset">
-    <button type="button" class="ghost danger" data-action="clear-rounds">${TRASH_ICON}Clear all rounds &amp; scores</button>
-  </div>` : ''}
+  ${started() ? `<section class="setup-section">
+    <h3 class="section-title">Danger zone</h3>
+    <div class="section-actions">
+      <button type="button" class="ghost section-btn danger" data-action="clear-rounds">${TRASH_ICON}<span>Clear all rounds &amp; scores</span></button>
+    </div>
+  </section>` : ''}
   </div>
   </div>`;
 }
