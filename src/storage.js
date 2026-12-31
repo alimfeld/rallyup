@@ -2,8 +2,10 @@ import { emptyState, MODES, clampCourts, cleanName, normName } from './model.js'
 import { cleanTag } from './rules.js';
 import { hasScore } from './standings.js';
 
-export const STORE_KEY = 'rallyup-v8';
-export const BACKUP_KEY = 'rallyup-v8-damaged';
+export const STORE_KEY = 'rallyup';
+export const LEGACY_STORE_KEYS = ['rallyup-v8'];
+export const BACKUP_KEY = `${STORE_KEY}-damaged`;
+export const SCHEMA_VERSION = 2;
 
 // --- persisted schema: { mode, courts, players, rulesText, rounds } ---
 
@@ -103,6 +105,21 @@ function readRounds(raw, ids, sideSize) {
   return { rounds, damaged };
 }
 
+// Each entry migrates version N to N+1; add steps here when the shape changes.
+const MIGRATIONS = {};
+
+function migrate(saved) {
+  let version = saved.version == null ? 1 : saved.version;
+  if (!Number.isInteger(version) || version < 1 || version > SCHEMA_VERSION) return null;
+  let cur = saved;
+  while (version < SCHEMA_VERSION) {
+    const step = MIGRATIONS[version];
+    cur = step ? step(cur) : cur;
+    version++;
+  }
+  return cur;
+}
+
 /**
  * @param {string | null | undefined} raw
  * @returns {import('./types').TournamentState}
@@ -113,6 +130,8 @@ export function parseState(raw) {
   let saved;
   try { saved = JSON.parse(raw); } catch { return damagedState(); }
   if (!isObj(saved)) return damagedState();
+  saved = migrate(saved);
+  if (!saved) return damagedState();
   let damaged = false;
 
   const s = emptyState();
@@ -140,6 +159,7 @@ export function parseState(raw) {
 
 export function serializeState(s) {
   return JSON.stringify({
+    version: SCHEMA_VERSION,
     mode: s.mode, courts: s.courts, players: s.players, rulesText: s.rulesText, rounds: s.rounds,
   });
 }

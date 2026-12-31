@@ -1,12 +1,26 @@
 import { emptyState } from './model.js';
-import { STORE_KEY, BACKUP_KEY, parseState, serializeState } from './storage.js';
+import { STORE_KEY, LEGACY_STORE_KEYS, BACKUP_KEY, parseState, serializeState } from './storage.js';
 import { createApp, reduce } from './ui.js';
 import { mountApp } from './app.js';
 
 function load() {
   try {
-    const raw = localStorage.getItem(STORE_KEY);
+    let raw = localStorage.getItem(STORE_KEY);
+    /** @type {string | null} */
+    let legacyKey = null;
+    if (raw == null) {
+      for (const key of LEGACY_STORE_KEYS) {
+        const old = localStorage.getItem(key);
+        if (old != null) { raw = old; legacyKey = key; break; }
+      }
+    }
     const parsed = parseState(raw);
+    if (legacyKey) {
+      try {
+        localStorage.setItem(STORE_KEY, serializeState(parsed));
+        localStorage.removeItem(legacyKey);
+      } catch {}
+    }
     if (parsed.damaged && raw) {
       try { localStorage.setItem(BACKUP_KEY, raw); } catch {}
     }

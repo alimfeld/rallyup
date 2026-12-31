@@ -125,7 +125,8 @@ test('serialize strips transient fields and import validates data', () => {
   state.damaged = true;
   const json = serializeState(state);
   assert.equal(JSON.parse(json).damaged, undefined);
-  assert.equal(JSON.parse(json).version, undefined);
+  assert.equal(JSON.parse(json).version, 2);
+  assert.equal(parseState(JSON.stringify({ version: 99, mode: 'rotating', players: [] })).damaged, true);
   const parsed = parseState(json);
   assert.equal(parsed.damaged, undefined);
   assert.equal(parsed.players.length, 4);

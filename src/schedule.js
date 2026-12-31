@@ -1,10 +1,8 @@
 import {
-  parseRules, validateRules, evaluateRules,
-  withOffends, againstOffence, teamRelOffence, matchRelOffence,
+  parseRules, validateRules, evaluateRules, hardUnitBreaks, hardPairBreaks,
 } from './rules.js';
-import { pairHistory, attrGetter } from './history.js';
-import { computeStandings, hasScore } from './standings.js';
-import { roundChargesWithHistory } from './derive.js';
+import { attrGetter, deriveHistory } from './history.js';
+import { hasScore } from './standings.js';
 
 // shortcut: exact enumeration below EXACT_BUDGET candidates; larger fields use
 // randomized sampling capped by SAMPLE_TRIALS, plus a backtracking feasibility
@@ -145,29 +143,11 @@ function sampleCandidate(items, k, mode, counts, rng) {
 
 // Find a hard-feasible round for large fields when random sampling misses it.
 function makeHardFinder(activeIds, mode, hardRules, getAttr) {
-  const withRules = hardRules.filter(r => r.type === 'with');
-  const teamRel = hardRules.filter(r => (r.type === 'same' || r.type === 'different') && r.scope === 'team');
-  const againstRules = hardRules.filter(r => r.type === 'against');
-  const matchRel = hardRules.filter(r => (r.type === 'same' || r.type === 'different') && r.scope === 'match');
-  let units;
-  if (mode === 'fixed') {
-    units = activeIds.map(id => [id]);
-  } else {
-    units = [];
-    for (let i = 0; i < activeIds.length; i++) {
-      for (let j = i + 1; j < activeIds.length; j++) {
-        const team = [activeIds[i], activeIds[j]];
-        if (withRules.some(r => withOffends(r, team, getAttr))) continue;
-        if (teamRel.some(r => teamRelOffence(r, team, getAttr))) continue;
-        units.push(team);
-      }
-    }
-  }
-  const compatible = (a, b) =>
-    !againstRules.some(r => {
-      const { offA, offB } = againstOffence(r, a, b, getAttr);
-      return offA || offB;
-    }) && !matchRel.some(r => matchRelOffence(r, a, b, getAttr));
+  const units = mode === 'fixed'
+    ? activeIds.map(id => [id])
+    : activeIds.flatMap((x, i) => activeIds.slice(i + 1).map(y => [x, y]))
+      .filter(team => !hardUnitBreaks(hardRules, team, getAttr));
+  const compatible = (a, b) => !hardPairBreaks(hardRules, a, b, getAttr);
 
   return function find(k, rng) {
     if (units.length < 2 * k) return null;
@@ -218,54 +198,10 @@ function buildContext(state, rounds) {
   const rules = parsed.rules;
   if (validateRules(state, rules).errors.length) return null;
   const mode = state.mode === 'fixed' ? 'fixed' : 'rotating';
-  const active = activeUnits(state);
-  const activeIds = active.map(p => p.id);
+  const activeIds = activeUnits(state).map(p => p.id);
   const hardRules = rules.filter(r => r.hard);
-
-  const counts = new Map();
-  const lastBench = new Map();
-  const histBurden = new Map();
-  // Rounds missed while eligible, seeded across late joiners and returning players
-  // so they start level with the current roster instead of entering with a 0 backlog.
-  const missed = new Map(activeIds.map(id => [id, 0]));
-  const wasPresent = new Map(activeIds.map(id => [id, false]));
-  const priorHistory = pairHistory([]);
-  rounds.forEach((r, i) => {
-    const present = new Set(r.bench || []);
-    const played = new Set();
-    for (const m of r.matches) {
-      for (const id of m.a) { counts.set(id, (counts.get(id) || 0) + 1); present.add(id); played.add(id); }
-      for (const id of m.b) { counts.set(id, (counts.get(id) || 0) + 1); present.add(id); played.add(id); }
-    }
-    for (const id of r.bench || []) lastBench.set(id, i + 1);
-    const here = activeIds.filter(id => present.has(id));
-    const level = here.reduce((max, id) => (wasPresent.get(id) ? Math.max(max, missed.get(id)) : max), 0);
-    for (const id of here) {
-      if (!wasPresent.get(id)) missed.set(id, level);
-      if (!played.has(id)) missed.set(id, missed.get(id) + 1);
-      wasPresent.set(id, true);
-    }
-    for (const id of activeIds) if (!present.has(id)) wasPresent.set(id, false);
-    const charges = roundChargesWithHistory(r, state, priorHistory);
-    for (const [id, n] of Object.entries(charges)) histBurden.set(id, (histBurden.get(id) || 0) + n);
-    priorHistory.addRound(r);
-  });
-  const lastRound = rounds[rounds.length - 1];
-  const presentLast = lastRound
-    ? new Set([...(lastRound.bench || []), ...lastRound.matches.flatMap(m => [...m.a, ...m.b])])
-    : null;
-  if (presentLast) {
-    // Anyone absent from the latest round (new or back from a pause) counts as just rested.
-    for (const id of activeIds) if (!presentLast.has(id)) lastBench.set(id, rounds.length);
-    const peers = activeIds.filter(id => presentLast.has(id));
-    const level = peers.reduce((m, id) => Math.max(m, missed.get(id)), 0);
-    for (const id of activeIds) if (!presentLast.has(id)) missed.set(id, level);
-  }
-  const preferPlay = new Set(rounds.length ? (rounds[rounds.length - 1].bench || []) : []);
-  const history = pairHistory(rounds);
+  const { counts, missed, lastBench, histBurden, preferPlay, history, ranks } = deriveHistory(state, rounds);
   const getAttr = attrGetter(null, state);
-  const standings = computeStandings(active, rounds);
-  const ranks = new Map(standings.map(row => [row.id, row.rank]));
   const evalCtx = { getAttr, history, activeIds, missed, preferPlay, lastBench, histBurden, ranks };
   const evaluate = matches => evaluateRules(rules, matches, evalCtx);
   return { mode, activeIds, evaluate, counts, rules, hardRules, getAttr };

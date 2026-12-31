@@ -1,10 +1,9 @@
 import {
-  emptyState, parseEntryLine, parseEntryLines, addPlayers, editPlayer, removePlayer, togglePaused,
-  setMode, setScore, rulesInfo, blockReason, footerState, minUnitsHint,
-  parseSlot, entryText, clampCourts, MODES, unit, plural,
+  emptyState, entriesError, addPlayers, editPlayer, removePlayer, togglePaused,
+  setMode, scoreFromInput, rulesInfo, blockReason, footerState, minUnitsHint,
+  clampCourts, MODES, unit, plural,
 } from './model.js';
 import { defaultRules, labelOf } from './rules.js';
-import { parseState, serializeState } from './storage.js';
 import { generateRound, swapRound, rngFromSeed } from './schedule.js';
 import { roundViolationMarksAll } from './derive.js';
 
@@ -13,12 +12,7 @@ export const randomSeed = () => Math.floor(Math.random() * 0x100000000);
 
 /** @returns {import('./types').View} */
 export function initialView() {
-  return {
-    screen: 'play', editingId: null, selected: null, addError: '', errorMsg: '',
-    playerInput: '', rulesHelpOpen: false, violationsAt: null,
-    standingsAttr: null, standingsFilter: null, saveFailed: false,
-    fx: { seq: 0, focus: null, scrollTop: false },
-  };
+  return { screen: 'play', errorMsg: '', saveFailed: false };
 }
 
 /**
@@ -34,47 +28,15 @@ const started = s => s.rounds.length > 0;
 export const screenOf = app => (!started(app.state) ? 'setup' : app.view.screen);
 export const canUndo = app => app.undo.length > 0;
 
-// One derived snapshot per state object; assumes every state change returns a new top-level object.
-/** @type {{ state: import('./types').TournamentState | null, value: any }} */
-let derivedCache = { state: null, value: null };
-/**
- * @param {import('./types').TournamentState} state
- * @returns {import('./types').Derived}
- */
+/** @param {import('./types').TournamentState} state */
 export function derived(state) {
-  if (derivedCache.state === state) return derivedCache.value;
   const info = rulesInfo(state);
-  const value = {
+  return {
     info,
     marksAll: roundViolationMarksAll(state.rounds || [], state),
     footer: footerState(state, info),
   };
-  derivedCache = { state, value };
-  return value;
 }
-
-/**
- * @param {import('./types').View} view
- * @param {import('./types').Focus | null} [focus]
- * @param {boolean} [scrollTop]
- */
-function setFx(view, focus = null, scrollTop = false) {
-  view.fx = { seq: (view.fx?.seq || 0) + 1, focus, scrollTop };
-}
-
-/**
- * @param {import('./types').App} app
- * @returns {import('./types').App}
- */
-function nextApp(app) {
-  return { state: { ...app.state }, view: { ...app.view }, undo: app.undo };
-}
-
-function pushUndo(next, app, label, message) {
-  next.undo = [...app.undo, { state: serializeState(app.state), label, message }].slice(-UNDO_LIMIT);
-}
-
-const clonePlayers = state => state.players.map(p => ({ ...p, keys: { ...(p.keys || {}) } }));
 
 function noRoundMessage(state, info) {
   const hard = info.rules.filter(r => r.hard);
@@ -83,16 +45,115 @@ function noRoundMessage(state, info) {
     : minUnitsHint(state);
 }
 
-function sanitizeView(v, s) {
-  const nv = { ...v };
-  nv.selected = nv.selected && s.rounds[nv.selected.ri] ? nv.selected : null;
-  nv.violationsAt = nv.violationsAt && s.rounds[nv.violationsAt.ri]?.matches[nv.violationsAt.mi] ? nv.violationsAt : null;
-  if (nv.editingId && !s.players.some(p => p.id === nv.editingId)) { nv.editingId = null; nv.playerInput = ''; }
-  if (nv.standingsFilter && !s.players.some(p => p.keys?.[nv.standingsFilter.key] === nv.standingsFilter.value)) {
-    nv.standingsFilter = null;
-    nv.standingsAttr = null;
+const clonePlayers = state => state.players.map(p => ({ ...p, keys: { ...(p.keys || {}) } }));
+
+// History entries record the previously committed state; state is never mutated in place.
+const UNDOABLE = new Set(['removePlayer', 'clearPlayers', 'deleteRound', 'clearRounds', 'defaultsRules', 'importState']);
+
+function undoInfo(action, state) {
+  switch (action.type) {
+    case 'removePlayer': {
+      const name = state.players.find(x => x.id === action.id)?.name ?? '?';
+      return { label: `remove ${name}`, message: `Removed ${name}` };
+    }
+    case 'clearPlayers': {
+      const n = state.players.length;
+      const what = `${n} ${unit(state)}${plural(n)}`;
+      return { label: `delete all ${what}`, message: `Deleted all ${what}` };
+    }
+    case 'deleteRound':
+      return { label: `delete round ${action.ri + 1}`, message: `Deleted round ${action.ri + 1}` };
+    case 'clearRounds':
+      return { label: 'clear all rounds', message: 'Cleared all rounds and scores' };
+    case 'defaultsRules':
+      return { label: 'reset rules', message: 'Replaced rules with defaults' };
+    default:
+      return { label: 'import tournament', message: 'Imported tournament' };
   }
-  return nv;
+}
+
+// Returns the next persisted state, or null when the action changes nothing.
+function applyState(state, action) {
+  switch (action.type) {
+    case 'rulesInput':
+      return action.value === state.rulesText ? null : { ...state, rulesText: action.value };
+    case 'setMode': {
+      if (!Object.hasOwn(MODES, action.mode) || state.mode === action.mode) return null;
+      const next = { ...state };
+      setMode(next, action.mode);
+      return next;
+    }
+    case 'setCourts': {
+      const courts = clampCourts(action.raw, 1);
+      return courts === state.courts ? null : { ...state, courts };
+    }
+    case 'addPlayers': {
+      const entries = action.entries || [];
+      if (!entries.length || entriesError(state, entries)) return null;
+      const draft = { ...state, players: clonePlayers(state) };
+      addPlayers(draft, entries);
+      return draft;
+    }
+    case 'updatePlayer': {
+      if (!state.players.some(x => x.id === action.id)) return null;
+      if (entriesError(state, [action.entry], action.id)) return null;
+      const draft = { ...state, players: clonePlayers(state) };
+      editPlayer(draft, action.id, action.entry);
+      return draft;
+    }
+    case 'removePlayer': {
+      if (!state.players.some(x => x.id === action.id)) return null;
+      const draft = { ...state, players: clonePlayers(state) };
+      removePlayer(draft, action.id);
+      return draft;
+    }
+    case 'togglePause': {
+      if (!state.players.some(x => x.id === action.id)) return null;
+      const draft = { ...state, players: clonePlayers(state) };
+      togglePaused(draft, action.id);
+      return draft;
+    }
+    case 'clearPlayers':
+      return state.players.length ? { ...state, players: [] } : null;
+    case 'score': {
+      const round = state.rounds[action.ri];
+      const m = round?.matches[action.mi];
+      if (!m) return null;
+      const score = scoreFromInput(action.raw);
+      const field = 's' + action.side;
+      if (m[field] === score) return null;
+      const matches = round.matches.map((x, i) => (i === action.mi ? { ...x, [field]: score } : x));
+      const rounds = state.rounds.map((r, i) => (i === action.ri ? { ...r, matches } : r));
+      return { ...state, rounds };
+    }
+    case 'swap': {
+      const round = state.rounds[action.ri];
+      if (!round) return null;
+      const cloned = {
+        ...round,
+        matches: round.matches.map(m => ({ ...m, a: [...m.a], b: [...m.b] })),
+        bench: [...round.bench],
+      };
+      const draft = { ...state, rounds: state.rounds.map((r, i) => (i === action.ri ? cloned : r)) };
+      return swapRound(draft, action.ri, action.a, action.b) ? draft : null;
+    }
+    case 'deleteRound':
+      return state.rounds[action.ri] ? { ...state, rounds: state.rounds.filter((_, i) => i !== action.ri) } : null;
+    case 'clearRounds': {
+      if (!state.rounds.length && !state.players.some(p => p.paused)) return null;
+      return {
+        ...state,
+        rounds: [],
+        players: state.players.map(p => (p.paused ? { ...p, paused: false } : p)),
+      };
+    }
+    case 'defaultsRules':
+      return { ...state, rulesText: defaultRules(state.mode) };
+    case 'importState':
+      return action.state;
+    default:
+      return null;
+  }
 }
 
 /**
@@ -101,276 +162,42 @@ function sanitizeView(v, s) {
  * @returns {import('./types').App}
  */
 export function reduce(app, action) {
-  const { state, view } = app;
   switch (action.type) {
     case 'nav': {
       const screen = action.screen === 'standings' || action.screen === 'setup' ? action.screen : 'play';
-      const next = { ...app, view: { ...view, screen, errorMsg: '' } };
-      if (screen !== 'standings') { next.view.standingsAttr = null; next.view.standingsFilter = null; }
-      setFx(next.view, action.focusId ? { kind: 'id', id: action.focusId } : null, true);
-      return next;
-    }
-    case 'rulesInput': {
-      if (action.value === state.rulesText) return app;
-      const next = nextApp(app);
-      next.state.rulesText = action.value;
-      next.view.errorMsg = '';
-      next.undo = [];
-      return next;
-    }
-    case 'playerInput': {
-      const next = { ...app, view: { ...view, playerInput: action.value } };
-      if (view.addError) next.view.addError = '';
-      return next;
-    }
-    case 'editPlayer': {
-      const p = state.players.find(x => x.id === action.id);
-      if (!p) return app;
-      const next = { ...app, view: { ...view, editingId: p.id, playerInput: entryText(p), addError: '', errorMsg: '' } };
-      setFx(next.view, { kind: 'entry' });
-      return next;
-    }
-    case 'cancelEdit': {
-      const next = { ...app, view: { ...view, editingId: null, playerInput: '', addError: '' } };
-      setFx(next.view, { kind: 'entry' });
-      return next;
-    }
-    case 'submitPlayer': {
-      const parsed = parseEntryLine(view.playerInput);
-      if (parsed.error) return { ...app, view: { ...view, addError: parsed.error } };
-      const draft = { ...state, players: clonePlayers(state) };
-      const err = view.editingId ? editPlayer(draft, view.editingId, parsed) : addPlayers(draft, [parsed]);
-      if (err) return { ...app, view: { ...view, addError: err } };
-      const next = {
-        state: draft,
-        view: { ...view, editingId: null, addError: '', errorMsg: '', playerInput: '' },
-        undo: [],
-      };
-      setFx(next.view, { kind: 'entry' });
-      return next;
-    }
-    case 'pastePlayers': {
-      if (view.editingId) return app;
-      const { entries, errors } = parseEntryLines(action.text || '');
-      if (errors.length) return { ...app, view: { ...view, addError: errors[0] } };
-      if (!entries.length) return app;
-      const draft = { ...state, players: clonePlayers(state) };
-      const err = addPlayers(draft, entries);
-      if (err) return { ...app, view: { ...view, addError: err } };
-      const next = {
-        state: draft,
-        view: { ...view, editingId: null, addError: '', errorMsg: '', playerInput: '' },
-        undo: [],
-      };
-      setFx(next.view, { kind: 'entry' });
-      return next;
-    }
-    case 'clearPlayers': {
-      if (!state.players.length) return app;
-      const n = state.players.length;
-      const next = {
-        state: { ...state, players: [] },
-        view: { ...view, editingId: null, addError: '', errorMsg: '', playerInput: '' },
-        undo: app.undo,
-      };
-      pushUndo(next, app, `delete all ${n} ${unit(state)}${plural(n)}`, `Deleted all ${n} ${unit(state)}${plural(n)}`);
-      setFx(next.view, { kind: 'id', id: 'setup-heading' });
-      return next;
-    }
-    case 'removePlayer': {
-      const p = state.players.find(x => x.id === action.id);
-      if (!p) return app;
-      const draft = { ...state, players: clonePlayers(state) };
-      removePlayer(draft, action.id);
-      const next = {
-        state: draft,
-        view: {
-          ...view, editingId: view.editingId === action.id ? null : view.editingId,
-          addError: '', errorMsg: '', playerInput: view.editingId === action.id ? '' : view.playerInput,
-        },
-        undo: app.undo,
-      };
-      pushUndo(next, app, `remove ${p.name}`, `Removed ${p.name}`);
-      setFx(next.view, { kind: 'id', id: 'setup-heading' });
-      return next;
-    }
-    case 'togglePause': {
-      const p = state.players.find(x => x.id === action.id);
-      if (!p) return app;
-      const draft = { ...state, players: clonePlayers(state) };
-      togglePaused(draft, action.id);
-      return {
-        state: draft,
-        view: { ...view, editingId: null, addError: '', errorMsg: '' },
-        undo: [],
-      };
-    }
-    case 'setMode': {
-      if (!Object.hasOwn(MODES, action.mode) || state.mode === action.mode) return app;
-      const draft = { ...state };
-      setMode(draft, action.mode);
-      return { state: draft, view: { ...view, errorMsg: '' }, undo: [] };
-    }
-    case 'setCourts': {
-      const courts = clampCourts(action.raw, 1);
-      if (courts === state.courts) return { ...app, view: { ...view, errorMsg: '' } };
-      return { state: { ...state, courts }, view: { ...view, errorMsg: '' }, undo: [] };
-    }
-    case 'score': {
-      if (!state.rounds[action.ri]?.matches[action.mi]) return app;
-      const draft = { ...state };
-      setScore(draft, action.ri, action.mi, action.side, action.raw);
-      return { state: draft, view: { ...view, errorMsg: '' }, undo: [] };
-    }
-    case 'nextRound': {
-      const info = rulesInfo(state);
-      if (blockReason(state, info)) return app;
-      const seed = action.seed ?? randomSeed();
-      const round = generateRound(state, rngFromSeed(seed));
-      if (!round) return { ...app, view: { ...view, errorMsg: noRoundMessage(state, info) } };
-      round.seed = seed;
-      const draft = { ...state, rounds: [...state.rounds, round] };
-      /** @type {import('./types').App} */
-      const next = {
-        state: draft,
-        view: { ...view, selected: null, screen: 'play', errorMsg: '' },
-        undo: [],
-      };
-      setFx(next.view, { kind: 'round', ri: draft.rounds.length - 1 }, true);
-      return next;
-    }
-    case 'swap': {
-      const { ri, slot } = action;
-      if (view.selected && view.selected.ri === ri && view.selected.slot !== slot) {
-        const round = state.rounds[ri];
-        if (round) {
-          const cloned = {
-            ...round,
-            matches: round.matches.map(m => ({ ...m, a: [...m.a], b: [...m.b] })),
-            bench: [...round.bench],
-          };
-          const draft = { ...state, rounds: [...state.rounds] };
-          draft.rounds[ri] = cloned;
-          if (swapRound(draft, ri, parseSlot(view.selected.slot), parseSlot(slot))) {
-            const next = { state: draft, view: { ...view, selected: null, errorMsg: '' }, undo: [] };
-            setFx(next.view, { kind: 'slot', ri, slot });
-            return next;
-          }
-        }
-      }
-      const selected = view.selected && view.selected.ri === ri && view.selected.slot === slot
-        ? null : { ri, slot };
-      const next = { ...app, view: { ...view, selected, errorMsg: '' } };
-      setFx(next.view, { kind: 'slot', ri, slot });
-      return next;
-    }
-    case 'deleteRound': {
-      const ri = action.ri;
-      if (!state.rounds[ri]) return app;
-      const draft = { ...state, rounds: state.rounds.filter((_, i) => i !== ri) };
-      const next = {
-        state: draft,
-        view: { ...view, selected: null, errorMsg: '', violationsAt: null },
-        undo: app.undo,
-      };
-      pushUndo(next, app, `delete round ${ri + 1}`, `Deleted round ${ri + 1}`);
-      if (draft.rounds.length) setFx(next.view, { kind: 'round', ri: Math.min(ri, draft.rounds.length - 1) });
-      else setFx(next.view, { kind: 'id', id: 'setup-heading' });
-      return next;
-    }
-    case 'clearRounds': {
-      if (!state.rounds.length && !state.players.some(p => p.paused)) return app;
-      /** @type {import('./types').App} */
-      const next = {
-        state: { ...state, rounds: [], players: state.players.map(p => (p.paused ? { ...p, paused: false } : p)) },
-        view: {
-          ...view, screen: 'setup', selected: null, editingId: null, addError: '', errorMsg: '',
-          playerInput: '', violationsAt: null, standingsAttr: null, standingsFilter: null,
-        },
-        undo: app.undo,
-      };
-      pushUndo(next, app, 'clear all rounds', 'Cleared all rounds and scores');
-      setFx(next.view, { kind: 'id', id: 'setup-heading' }, true);
-      return next;
-    }
-    case 'defaultsRules': {
-      const next = nextApp(app);
-      next.state.rulesText = defaultRules(state.mode);
-      next.view.errorMsg = '';
-      pushUndo(next, app, 'reset rules', 'Replaced rules with defaults');
-      setFx(next.view, { kind: 'rules' });
-      return next;
-    }
-    case 'openRulesHelp':
-      return view.rulesHelpOpen ? app : { ...app, view: { ...view, rulesHelpOpen: true } };
-    case 'closeRulesHelp': {
-      if (!view.rulesHelpOpen) return app;
-      const next = { ...app, view: { ...view, rulesHelpOpen: false } };
-      setFx(next.view, { kind: 'rules' });
-      return next;
-    }
-    case 'openViolations':
-      return { ...app, view: { ...view, violationsAt: { ri: action.ri, mi: action.mi } } };
-    case 'closeViolations':
-      return view.violationsAt ? { ...app, view: { ...view, violationsAt: null } } : app;
-    case 'standingsAttr': {
-      const open = view.standingsAttr === action.key;
-      const attr = open ? null : action.key;
-      let filter = view.standingsFilter;
-      if (!open && filter && filter.key !== action.key) filter = null;
-      return { ...app, view: { ...view, standingsAttr: attr, standingsFilter: filter } };
-    }
-    case 'standingsFilter': {
-      const on = view.standingsFilter && view.standingsFilter.key === action.key && view.standingsFilter.value === action.value;
-      const filter = on ? null : { key: action.key, value: action.value };
-      return { ...app, view: { ...view, standingsAttr: action.key, standingsFilter: filter } };
+      return { ...app, view: { ...app.view, screen, errorMsg: '' } };
     }
     case 'saveResult': {
       const failed = !!action.failed;
-      if (view.saveFailed === failed) return app;
-      return { ...app, view: { ...view, saveFailed: failed } };
-    }
-    case 'importState': {
-      const imported = action.state;
-      /** @type {import('./types').App} */
-      const next = {
-        state: imported,
-        view: sanitizeView({
-          ...initialView(), screen: started(imported) ? 'play' : 'setup', fx: view.fx,
-        }, imported),
-        undo: app.undo,
-      };
-      pushUndo(next, app, 'import tournament', 'Imported tournament');
-      setFx(next.view, null, true);
-      return next;
-    }
-    case 'externalState': {
-      const incoming = action.state;
-      /** @type {import('./types').App} */
-      const next = {
-        state: incoming,
-        view: sanitizeView({ ...view, screen: started(incoming) ? screenOf(app) : 'setup', errorMsg: '' }, incoming),
-        undo: [],
-      };
-      return next;
+      if (app.view.saveFailed === failed) return app;
+      return { ...app, view: { ...app.view, saveFailed: failed } };
     }
     case 'undo': {
       if (!app.undo.length) return app;
       const prev = app.undo[app.undo.length - 1];
-      const restored = parseState(prev.state);
-      const undo = app.undo.slice(0, -1);
-      if (restored.damaged) return { ...app, undo };
-      const nextView = sanitizeView({
-        ...view,
-        screen: started(restored) ? view.screen : 'setup',
-        selected: null, editingId: null, playerInput: '', addError: '', errorMsg: '',
-        violationsAt: null, rulesHelpOpen: false,
-      }, restored);
-      return { state: restored, view: nextView, undo };
+      return { state: prev.state, view: { ...app.view, errorMsg: '' }, undo: app.undo.slice(0, -1) };
     }
-    default:
-      return app;
+    case 'nextRound': {
+      const info = rulesInfo(app.state);
+      if (blockReason(app.state, info)) return app;
+      const seed = action.seed ?? randomSeed();
+      const round = generateRound(app.state, rngFromSeed(seed));
+      if (!round) return { ...app, view: { ...app.view, errorMsg: noRoundMessage(app.state, info) } };
+      round.seed = seed;
+      return {
+        state: { ...app.state, rounds: [...app.state.rounds, round] },
+        view: { ...app.view, screen: 'play', errorMsg: '' },
+        undo: [],
+      };
+    }
+    case 'externalState':
+      return { state: action.state, view: { ...app.view, errorMsg: '' }, undo: [] };
   }
+  const nextState = applyState(app.state, action);
+  if (!nextState) return app;
+  const undo = UNDOABLE.has(action.type)
+    ? [...app.undo, { state: app.state, ...undoInfo(action, app.state) }].slice(-UNDO_LIMIT)
+    : [];
+  const screen = action.type === 'clearRounds' ? 'setup' : app.view.screen;
+  return { state: nextState, view: { ...app.view, screen, errorMsg: '' }, undo };
 }
-
-

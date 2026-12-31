@@ -1,23 +1,10 @@
 import { parseRules, evaluateRules } from './rules.js';
-import { pairHistory, attrGetter, roundSnapshot } from './history.js';
+import { pairHistory, attrGetter, roundSnapshot, roundChargesWithHistory } from './history.js';
 import { hasScore } from './standings.js';
 
 const roundRules = round => (typeof round?.rulesText === 'string' ? parseRules(round.rulesText).rules : []);
 
-// Requested round charges, derived from the round's own rules/attribute snapshot and prior rounds.
-/**
- * @param {import('./types').Round} round
- * @param {import('./types').TournamentState} state
- * @param {any} history
- * @returns {Record<string, number>}
- */
-export function roundChargesWithHistory(round, state, history) {
-  if (typeof round?.rulesText !== 'string' || !Array.isArray(round.matches)) return {};
-  const { charges } = evaluateRules(roundRules(round), round.matches, {
-    getAttr: attrGetter(roundSnapshot(round), state), history,
-  });
-  return Object.fromEntries(charges);
-}
+export { roundChargesWithHistory };
 
 export function roundCharges(round, state, priorRounds = []) {
   return roundChargesWithHistory(round, state, pairHistory(priorRounds));

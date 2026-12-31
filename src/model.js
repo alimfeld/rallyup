@@ -87,13 +87,19 @@ export function footerState(s, info = rulesInfo(s)) {
 
 export const modeLabel = s => MODES[s?.mode]?.name || MODES.rotating.name;
 
-export function addPlayers(s, entries) {
-  const names = new Set(s.players.map(p => normName(p.name)));
+export function entriesError(s, entries, editingId = null) {
+  const names = new Set(s.players.filter(p => p.id !== editingId).map(p => normName(p.name)));
   for (const e of entries) {
     const key = normName(e.name);
     if (names.has(key)) return `A ${unit(s)} with that name already exists`;
     names.add(key);
   }
+  return '';
+}
+
+export function addPlayers(s, entries) {
+  const err = entriesError(s, entries);
+  if (err) return err;
   let n = s.players.length + 1;
   for (const e of entries) {
     while (s.players.some(p => p.id === 'p' + n)) n++;
@@ -105,9 +111,8 @@ export function addPlayers(s, entries) {
 export function editPlayer(s, id, parsed) {
   const p = s.players.find(x => x.id === id);
   if (!p) return '';
-  if (s.players.some(x => x.id !== id && normName(x.name) === normName(parsed.name))) {
-    return `A ${unit(s)} with that name already exists`;
-  }
+  const err = entriesError(s, [parsed], id);
+  if (err) return err;
   p.name = parsed.name;
   p.keys = parsed.keys;
   return '';
@@ -165,15 +170,10 @@ export function participated(s, id) {
   return (s.rounds || []).some(r => r.bench.includes(id) || r.matches.some(m => m.a.includes(id) || m.b.includes(id)));
 }
 
-// Slot keys are "match-side-index" for players and "b-index" for the bench.
-export const parseSlot = k => {
-  const [a, b, c] = k.split('-');
-  return a === 'b' ? { bench: Number(b) } : { mi: Number(a), side: b, idx: Number(c) };
-};
-const slotGroup = k => {
-  const s = parseSlot(k);
-  return s.bench !== undefined ? 'b' : `${s.mi}-${s.side}`;
-};
+// A slot addresses one position in a round: { mi, side, idx } in a match or { bench: idx }.
+export const slotKey = slot => (slot.bench !== undefined ? `b-${slot.bench}` : `${slot.mi}-${slot.side}-${slot.idx}`);
+export const sameSlot = (a, b) => !!a && !!b && slotKey(a) === slotKey(b);
+const slotGroup = slot => (slot.bench !== undefined ? 'b' : `${slot.mi}-${slot.side}`);
 
 function swapGroups(round) {
   const groups = [];
@@ -191,9 +191,9 @@ export function swapGroupsFor(round) {
 }
 
 // A slot can be swapped only with a different unscored team or the bench.
-export function swapSlotEnabled(round, selectedSlot, key) {
+export function swapSlotEnabled(round, selectedSlot, slot) {
   const groups = swapGroups(round);
-  const g = slotGroup(key);
+  const g = slotGroup(slot);
   if (groups.length < 2 || !groups.includes(g)) return false;
-  return !selectedSlot || key === selectedSlot || g !== slotGroup(selectedSlot);
+  return !selectedSlot || sameSlot(selectedSlot, slot) || g !== slotGroup(selectedSlot);
 }

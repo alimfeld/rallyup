@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { emptyState, addPlayers, parseEntryLine } from '../src/model.js';
+import { emptyState, addPlayers, parseEntryLine, entriesError } from '../src/model.js';
 import { defaultRules } from '../src/rules.js';
 import { createApp, reduce, derived, screenOf, canUndo, UNDO_LIMIT, initialView } from '../src/ui.js';
 import { roundViolationMarksAll } from '../src/derive.js';
@@ -19,9 +19,8 @@ test('screens: unstarted is always setup; started opens on play and navigates', 
   assert.equal(screenOf(app), 'setup');
   let started = reduce(app, { type: 'nextRound', seed: 7 });
   assert.equal(screenOf(started), 'play');
-  started = reduce(started, { type: 'nav', screen: 'standings', focusId: 'standings-heading' });
+  started = reduce(started, { type: 'nav', screen: 'standings' });
   assert.equal(screenOf(started), 'standings');
-  assert.deepEqual(started.view.fx.focus, { kind: 'id', id: 'standings-heading' });
   started = reduce(started, { type: 'nav', screen: 'setup' });
   assert.equal(screenOf(started), 'setup');
   started = reduce(started, { type: 'nav', screen: 'play' });
@@ -32,22 +31,20 @@ test('screens: unstarted is always setup; started opens on play and navigates', 
 
 test('players: add, duplicate error, edit, pause, remove, clear, undo', () => {
   let app = startedApp([]);
-  app = reduce(app, { type: 'playerInput', value: 'Alice gender=f' });
-  app = reduce(app, { type: 'submitPlayer' });
+  const alice = parseEntryLine('Alice gender=f');
+  app = reduce(app, { type: 'addPlayers', entries: [alice] });
   assert.equal(app.state.players.length, 1);
   assert.deepEqual(app.state.players[0].keys, { gender: 'f' });
-  assert.equal(app.view.playerInput, '');
   assert.equal(canUndo(app), false);
 
-  app = reduce(app, { type: 'playerInput', value: 'alice' });
-  app = reduce(app, { type: 'submitPlayer' });
-  assert.match(app.view.addError, /already exists/);
+  const dup = parseEntryLine('alice');
+  assert.match(entriesError(app.state, [dup]), /already exists/);
+  app = reduce(app, { type: 'addPlayers', entries: [dup] });
+  assert.equal(app.state.players.length, 1);
 
   const aliceId = app.state.players[0].id;
-  app = reduce(app, { type: 'editPlayer', id: aliceId });
-  assert.equal(app.view.playerInput, 'Alice gender=f');
-  app = reduce(app, { type: 'playerInput', value: 'Alice gender=m' });
-  app = reduce(app, { type: 'submitPlayer' });
+  assert.ok(entriesError(app.state, [parseEntryLine('Alice gender=m')], aliceId) === '');
+  app = reduce(app, { type: 'updatePlayer', id: aliceId, entry: parseEntryLine('Alice gender=m') });
   assert.equal(app.state.players[0].keys.gender, 'm');
 
   app = reduce(app, { type: 'togglePause', id: aliceId });
@@ -68,13 +65,13 @@ test('players: add, duplicate error, edit, pause, remove, clear, undo', () => {
   assert.equal(app.state.players.length, 1);
 });
 
-test('paste adds multiple players atomically and reports line errors', () => {
+test('editing another player to an existing name is rejected', () => {
   let app = startedApp([]);
-  app = reduce(app, { type: 'pastePlayers', text: 'A gender=f\nB gender=m\n' });
-  assert.deepEqual(app.state.players.map(p => p.name), ['A', 'B']);
-  app = reduce(app, { type: 'pastePlayers', text: 'C gender=f\nBad gender=!' });
-  assert.match(app.view.addError, /Line 2/);
-  assert.equal(app.state.players.length, 2);
+  app = reduce(app, { type: 'addPlayers', entries: [parseEntryLine('Alice'), parseEntryLine('Bob')] });
+  const bobId = app.state.players[1].id;
+  assert.match(entriesError(app.state, [parseEntryLine('alice')], bobId), /already exists/);
+  app = reduce(app, { type: 'updatePlayer', id: bobId, entry: parseEntryLine('alice') });
+  assert.equal(app.state.players[1].name, 'Bob');
 });
 
 test('rules input keeps canonical rules and parse errors together; blocked while invalid', () => {
@@ -115,20 +112,22 @@ test('nextRound: seed stored, reproducible, and score gating with balance object
   assert.equal(app.state.rounds.length, 2);
 });
 
-test('swap selects, clears pending undo, and is not undoable', () => {
+test('swap applies structured slots, leaves previous state untouched, and clears pending undo', () => {
   let app = startedApp();
   app = reduce(app, { type: 'nextRound', seed: 9 });
   app = reduce(app, { type: 'nextRound', seed: 10 });
+  const beforeState = app.state;
   const before = JSON.stringify(app.state.rounds[0]);
   app = reduce(app, { type: 'deleteRound', ri: 1 });
   assert.equal(app.undo.length, 1);
-  app = reduce(app, { type: 'swap', ri: 0, slot: '0-a-0' });
-  assert.deepEqual(app.view.selected, { ri: 0, slot: '0-a-0' });
-  assert.equal(app.undo.length, 1);
-  app = reduce(app, { type: 'swap', ri: 0, slot: '0-b-0' });
-  assert.equal(app.view.selected, null);
+  app = reduce(app, { type: 'swap', ri: 0, a: { mi: 0, side: 'a', idx: 0 }, b: { mi: 0, side: 'b', idx: 0 } });
   assert.notEqual(JSON.stringify(app.state.rounds[0]), before);
+  assert.equal(JSON.stringify(beforeState.rounds[0]), before, 'previous state is never mutated');
   assert.equal(app.undo.length, 0);
+  // same-group swap is a no-op
+  const snapshot = app.state;
+  app = reduce(app, { type: 'swap', ri: 0, a: { mi: 0, side: 'a', idx: 0 }, b: { mi: 0, side: 'a', idx: 1 } });
+  assert.strictEqual(app.state, snapshot);
 });
 
 test('deleteRound and clearRounds are undoable; clearRounds returns to setup', () => {
@@ -159,8 +158,6 @@ test('undo stack is capped and external state clears it', () => {
   app = reduce(app, { type: 'externalState', state: incoming });
   assert.equal(app.undo.length, 0);
   assert.equal(screenOf(app), 'setup');
-  // sanitises stale view selections
-  assert.equal(app.view.selected, null);
 });
 
 test('scores, rules and player edits clear pending undo and are not undoable', () => {
@@ -185,15 +182,13 @@ test('scores, rules and player edits clear pending undo and are not undoable', (
   app = reduce(app, { type: 'nextRound', seed: 3 });
   app = reduce(app, { type: 'deleteRound', ri: 0 });
   assert.equal(canUndo(app), true);
-  app = reduce(app, { type: 'playerInput', value: 'P1' });
-  assert.equal(canUndo(app), true);
-  app = reduce(app, { type: 'submitPlayer' });
+  app = reduce(app, { type: 'addPlayers', entries: [parseEntryLine('P1')] });
   assert.equal(canUndo(app), false);
   app = reduce(app, { type: 'undo' });
   assert.equal(app.state.players.length, 5);
 });
 
-test('destructive undo stacks, survives view actions, and clears on constructive action', () => {
+test('destructive undo stacks, survives navigation, and clears on constructive action', () => {
   let app = startedApp();
   app = reduce(app, { type: 'nextRound', seed: 2 });
   app = reduce(app, { type: 'nextRound', seed: 3 });
@@ -205,8 +200,6 @@ test('destructive undo stacks, survives view actions, and clears on constructive
   assert.equal(app.undo[app.undo.length - 1].label, 'delete round 1');
   app = reduce(app, { type: 'nav', screen: 'standings' });
   app = reduce(app, { type: 'nav', screen: 'setup' });
-  app = reduce(app, { type: 'openRulesHelp' });
-  app = reduce(app, { type: 'closeRulesHelp' });
   assert.equal(app.undo.length, 2);
   app = reduce(app, { type: 'undo' });
   assert.equal(app.state.rounds.length, 1);
@@ -243,15 +236,14 @@ test('import pushes the pre-import state onto undo instead of clearing it', () =
   assert.equal(serializeState(app.state), before);
 });
 
-test('derived snapshot matches direct derivations and is cached per state object', () => {
+test('derived snapshot matches direct derivations', () => {
   let app = startedApp();
   app = reduce(app, { type: 'nextRound', seed: 3 });
   const dv = derived(app.state);
   assert.deepEqual(dv.marksAll, roundViolationMarksAll(app.state.rounds, app.state));
   assert.equal(dv.footer.label, 'Generate next round');
-  assert.strictEqual(derived(app.state), dv);
   app = reduce(app, { type: 'score', ri: 0, mi: 0, side: 'a', raw: '11' });
-  assert.notStrictEqual(derived(app.state), dv);
+  assert.deepEqual(derived(app.state).marksAll, roundViolationMarksAll(app.state.rounds, app.state));
 });
 
 test('parseState round-trips an app state after edits', () => {
@@ -269,15 +261,9 @@ test('parseState round-trips an app state after edits', () => {
 
 test('view-only actions never touch persisted state and save failure is tracked', () => {
   const app = startedApp();
-  let next = reduce(app, { type: 'openRulesHelp' });
+  let next = reduce(app, { type: 'nav', screen: 'standings' });
   assert.strictEqual(next.state, app.state);
-  assert.equal(next.view.rulesHelpOpen, true);
-  next = reduce(next, { type: 'closeRulesHelp' });
-  assert.equal(next.view.rulesHelpOpen, false);
-  next = reduce(next, { type: 'openViolations', ri: 0, mi: 0 });
-  assert.deepEqual(next.view.violationsAt, { ri: 0, mi: 0 });
-  next = reduce(next, { type: 'standingsAttr', key: 'club' });
-  assert.equal(next.view.standingsAttr, 'club');
+  assert.equal(next.view.screen, 'standings');
   next = reduce(next, { type: 'saveResult', failed: true });
   assert.equal(next.view.saveFailed, true);
   assert.strictEqual(reduce(next, { type: 'saveResult', failed: true }), next);

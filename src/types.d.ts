@@ -40,23 +40,14 @@ export interface TournamentState {
   damaged?: boolean;
 }
 
-export interface Focus { kind: 'entry' | 'id' | 'rules' | 'round' | 'slot'; id?: string; ri?: number; slot?: string }
+export interface Slot { mi?: number; side?: 'a' | 'b'; idx?: number; bench?: number }
 
-export interface UndoEntry { state: string; label: string; message: string }
+export interface UndoEntry { state: TournamentState; label: string; message: string }
 
 export interface View {
   screen: 'setup' | 'play' | 'standings';
-  editingId: string | null;
-  selected: { ri: number; slot: string } | null;
-  addError: string;
   errorMsg: string;
-  playerInput: string;
-  rulesHelpOpen: boolean;
-  violationsAt: { ri: number; mi: number } | null;
-  standingsAttr: string | null;
-  standingsFilter: { key: string; value: string } | null;
   saveFailed: boolean;
-  fx: { seq: number; focus: Focus | null; scrollTop: boolean };
 }
 
 export interface App { state: TournamentState; view: View; undo: UndoEntry[] }
@@ -67,4 +58,5 @@ export interface AppCtx {
   app: App;
   dispatch: (action: Action) => void;
   names: Map<string, string>;
+  dv: Derived;
 }

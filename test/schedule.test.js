@@ -17,7 +17,7 @@ import {
 } from '../src/storage.js';
 import {
   footerState, modeLabel, parseEntryLine, parseEntryLines, playersText,
-  swapSlotEnabled, scoreFromInput, clampCourts, parseSlot, playSummary, sortPlayers,
+  swapSlotEnabled, scoreFromInput, clampCourts, playSummary, sortPlayers,
   emptyState, addPlayers, editPlayer, removePlayer, togglePaused, setMode, setScore, deleteRound,
 } from '../src/model.js';
 import {

@@ -17,19 +17,18 @@ import {
 } from '../src/storage.js';
 import {
   footerState, modeLabel, parseEntryLine, parseEntryLines, playersText,
-  swapSlotEnabled, scoreFromInput, clampCourts, parseSlot, playSummary, sortPlayers,
+  swapSlotEnabled, scoreFromInput, clampCourts, slotKey, playSummary, sortPlayers,
   emptyState, addPlayers, editPlayer, removePlayer, togglePaused, setMode, setScore, deleteRound,
 } from '../src/model.js';
 import {
   ids, players, gamesPlayed, allIds, seeded, pairKey, withRules,
 } from './helpers.js';
 
-test('slot keys parse consistently', () => {
-  assert.deepEqual(parseSlot('0-a-1'), { mi: 0, side: 'a', idx: 1 });
-  assert.deepEqual(parseSlot('b-2'), { bench: 2 });
-});
-
-test('swap targets: only other unscored teams or the bench', () => {
+test('slot addresses and swap targets', () => {
+  assert.equal(slotKey({ mi: 0, side: 'a', idx: 1 }), '0-a-1');
+  assert.equal(slotKey({ bench: 2 }), 'b-2');
+  const slot = (mi, side, idx) => ({ mi, side, idx });
+  const bench = idx => ({ bench: idx });
   const round = {
     matches: [
       { a: ['p1', 'p2'], b: ['p3', 'p4'] },
@@ -37,21 +36,21 @@ test('swap targets: only other unscored teams or the bench', () => {
     ],
     bench: ['p9', 'p10'],
   };
-  assert.equal(swapSlotEnabled(round, null, '1-a-0'), false);
-  assert.equal(swapSlotEnabled(round, null, '0-a-0'), true);
-  assert.equal(swapSlotEnabled(round, null, 'b-1'), true);
-  assert.equal(swapSlotEnabled(round, '0-a-0', '0-a-0'), true);
-  assert.equal(swapSlotEnabled(round, '0-a-0', '0-a-1'), false);
-  assert.equal(swapSlotEnabled(round, '0-a-0', '0-b-0'), true);
-  assert.equal(swapSlotEnabled(round, '0-a-0', 'b-0'), true);
-  assert.equal(swapSlotEnabled(round, 'b-0', 'b-1'), false);
-  assert.equal(swapSlotEnabled(round, 'b-0', '0-a-0'), true);
+  assert.equal(swapSlotEnabled(round, null, slot(1, 'a', 0)), false);
+  assert.equal(swapSlotEnabled(round, null, slot(0, 'a', 0)), true);
+  assert.equal(swapSlotEnabled(round, null, bench(1)), true);
+  assert.equal(swapSlotEnabled(round, slot(0, 'a', 0), slot(0, 'a', 0)), true);
+  assert.equal(swapSlotEnabled(round, slot(0, 'a', 0), slot(0, 'a', 1)), false);
+  assert.equal(swapSlotEnabled(round, slot(0, 'a', 0), slot(0, 'b', 0)), true);
+  assert.equal(swapSlotEnabled(round, slot(0, 'a', 0), bench(0)), true);
+  assert.equal(swapSlotEnabled(round, bench(0), bench(1)), false);
+  assert.equal(swapSlotEnabled(round, bench(0), slot(0, 'a', 0)), true);
   const solo = { matches: [{ a: ['p1'], b: ['p2'], sa: 3, sb: 1 }, { a: ['p3'], b: ['p4'], sb: 5 }], bench: [] };
-  assert.equal(swapSlotEnabled(solo, null, '1-a-0'), false);
+  assert.equal(swapSlotEnabled(solo, null, slot(1, 'a', 0)), false);
   const soloBench = { ...solo, bench: ['p5'] };
-  assert.equal(swapSlotEnabled(soloBench, null, '1-a-0'), true);
-  assert.equal(swapSlotEnabled(soloBench, null, 'b-0'), true);
-  assert.equal(swapSlotEnabled(soloBench, '1-a-0', 'b-0'), true);
+  assert.equal(swapSlotEnabled(soloBench, null, slot(1, 'a', 0)), true);
+  assert.equal(swapSlotEnabled(soloBench, null, bench(0)), true);
+  assert.equal(swapSlotEnabled(soloBench, slot(1, 'a', 0), bench(0)), true);
 });
 
 test('manual swap: unscored slots only, same-team ignored, violations are derived', () => {
