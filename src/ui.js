@@ -16,7 +16,7 @@ export const randomSeed = () => Math.floor(Math.random() * 0x100000000);
 export function initialView() {
   return {
     screen: 'setup', editingId: null, selected: null, addError: '', errorMsg: '',
-    rosterStatus: '', playerInput: '', rulesHelpOpen: false, violationsAt: null,
+    playerInput: '', rulesHelpOpen: false, violationsAt: null,
     standingsAttr: null, standingsFilter: null, saveFailed: false,
     fx: { seq: 0, focus: null, scrollTop: false },
   };
@@ -376,11 +376,6 @@ export function reduce(app, action) {
       const filter = on ? null : { key: action.key, value: action.value };
       return { ...app, view: { ...view, standingsAttr: action.key, standingsFilter: filter } };
     }
-    case 'setStatus':
-      return { ...app, view: { ...view, rosterStatus: action.text || '' } };
-    case 'clearStatus':
-      if (!view.rosterStatus || (action.text != null && view.rosterStatus !== action.text)) return app;
-      return { ...app, view: { ...view, rosterStatus: '' } };
     case 'saveResult': {
       const failed = !!action.failed;
       if (view.saveFailed === failed) return app;

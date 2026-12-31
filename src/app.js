@@ -2,7 +2,7 @@ import { h, render, Fragment, createContext } from 'preact';
 import { useState, useEffect, useRef, useContext, useMemo } from 'preact/hooks';
 import htm from 'htm';
 import {
-  MODES, entryText, playersText, unit, plural, swapGroupsFor, playSummary, scoreFromInput,
+  MODES, entryText, unit, plural, swapGroupsFor, playSummary, scoreFromInput,
   swapSlotEnabled, participated,
 } from './model.js';
 import { defaultRules } from './rules.js';
@@ -31,7 +31,9 @@ const RESUME_ICON = () => html`<svg viewBox="0 0 24 24" fill="currentColor" aria
 const REMOVE_ICON = () => html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>`;
 const HELP_ICON = svg(html`<${Fragment}><circle cx="12" cy="12" r="9" /><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6" /><circle cx="12" cy="17" r="1" fill="currentColor" stroke="none" /></${Fragment}>`);
 const SHARE_ICON = svg(html`<${Fragment}><path d="M12 3v12" /><path d="M8 7l4-4 4 4" /><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" /></${Fragment}>`);
+const IMPORT_ICON = svg(html`<${Fragment}><path d="M12 15V3" /><path d="M8 11l4 4 4-4" /><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" /></${Fragment}>`);
 const WARN_ICON = svg(html`<${Fragment}><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9.5V14" /><circle cx="12" cy="17.5" r="1" fill="currentColor" stroke="none" /></${Fragment}>`);
+const DEFAULT_ICON = svg(html`<${Fragment}><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></${Fragment}>`);
 const TRASH_ICON = svg(html`<${Fragment}><path d="M3 5h18" /><path d="M8 5V3h8v2" /><path d="M19 5l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 5" /><path d="M10 10v6M14 10v6" /></${Fragment}>`);
 const COG_ICON = svg(html`<${Fragment}><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></${Fragment}>`);
 
@@ -61,20 +63,7 @@ function standingsSummary(state) {
   return `${done}/${total} matches scored · ${state.rounds.length} round${plural(state.rounds.length)}`;
 }
 
-function exportPlayers(state, dispatch) {
-  const text = playersText(state.players);
-  if (!text) return;
-  const setStatus = msg => dispatch({ type: 'setStatus', text: msg });
-  if (typeof navigator?.share === 'function') {
-    navigator.share({ title: `RallyUp ${unit(state)}s`, text })
-      .then(() => setStatus('Shared'))
-      .catch(err => { if (err?.name !== 'AbortError') downloadText(text, `rallyup-${unit(state)}s.txt`, 'text/plain', setStatus); });
-    return;
-  }
-  downloadText(text, `rallyup-${unit(state)}s.txt`, 'text/plain', setStatus);
-}
-
-function downloadText(text, filename, type, done) {
+function downloadText(text, filename, type) {
   const url = URL.createObjectURL(new Blob([text], { type }));
   const a = document.createElement('a');
   a.href = url;
@@ -83,7 +72,6 @@ function downloadText(text, filename, type, done) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  if (done) done('Exported');
 }
 
 function exportStateFile(state) {
@@ -289,13 +277,6 @@ function SetupScreen() {
       el?.setSelectionRange?.(el.value.length, el.value.length);
     }
   }, [app.view.fx.seq]);
-  useEffect(() => {
-    const text = view.rosterStatus;
-    if (!text) return;
-    const t = setTimeout(() => dispatch({ type: 'clearStatus', text }), 2000);
-    return () => clearTimeout(t);
-  }, [view.rosterStatus]);
-  const shareLabel = view.rosterStatus || (typeof navigator?.share === 'function' ? 'Share' : 'Export');
   const cards = Object.entries(MODES).map(([id, o]) => html`
     <label class="mode-card" key=${id}>
       <input type="radio" name="mode" value=${id} checked=${state.mode === id} onChange=${() => dispatch({ type: 'setMode', mode: id })} />
@@ -323,7 +304,6 @@ function SetupScreen() {
     <section class="setup-section">
       <div class="section-head">
         <h2 class="section-title">${fixed ? 'Sides' : 'Players'} <span class="section-count">${activeCount} active${state.paused.length ? ` · ${state.paused.length} paused` : ''}</span></h2>
-        <span class="sr-only" id="roster-status" role="status" aria-live="polite">${view.rosterStatus || null}</span>
       </div>
       <form class="add-row" id="add-player" autocomplete="off" onSubmit=${e => { e.preventDefault(); dispatch({ type: 'submitPlayer' }); }}>
         <input id="player-input" ref=${playerInputEl} value=${view.playerInput}
@@ -341,16 +321,13 @@ function SetupScreen() {
       </form>
       <p class="hint error" id="add-error" role="alert">${view.addError ? html`<${Alert} text=${view.addError} />` : null}</p>
       ${state.players.length > 0 && html`<${RosterTable} />`}
-      ${state.players.length > 0 && html`
+      ${state.players.length > 0 && !isStarted && html`
       <div class="section-actions">
-        ${!isStarted && html`<button type="button" class="ghost section-btn" onClick=${() => {
+        <button type="button" class="ghost section-btn" onClick=${() => {
           const n = state.players.length;
           if (!n || !confirm(`Delete all ${n} ${unit(state)}${plural(n)}?`)) return;
           dispatch({ type: 'clearPlayers' });
-        }}><${TRASH_ICON} /><span>Delete all</span></button>`}
-        <button type="button" class="ghost section-btn" onClick=${() => exportPlayers(state, dispatch)} aria-label=${`${shareLabel} ${unit(state)}`}>
-          <${SHARE_ICON} /><span class="share-label">${shareLabel}</span>
-        </button>
+        }}><${TRASH_ICON} /><span>Delete all</span></button>
       </div>`}
     </section>
     </div>
@@ -364,7 +341,7 @@ function SetupScreen() {
       <div class="section-actions">
         <button type="button" class="ghost section-btn" id="defaults-rules" hidden=${state.rulesText === defaultRules(state.mode)} onClick=${() => {
           if (confirm('Replace rules with the defaults?')) dispatch({ type: 'defaultsRules' });
-        }}>Defaults</button>
+        }}><${DEFAULT_ICON} /><span>Defaults</span></button>
         <button type="button" class="ghost section-btn" id="clear-rules" hidden=${!state.rulesText} onClick=${() => {
           if (confirm('Clear all rules? Fairness and variety defaults are removed too.')) dispatch({ type: 'clearRules' });
         }}><${TRASH_ICON} /><span>Clear</span></button>
@@ -376,7 +353,7 @@ function SetupScreen() {
       <h2 class="section-title">Tournament data</h2>
       <div class="section-actions">
         <button type="button" class="ghost section-btn" onClick=${() => exportStateFile(state)}><${SHARE_ICON} /><span>Export</span></button>
-        <button type="button" class="ghost section-btn" onClick=${() => importStateFile(dispatch)}><${SHARE_ICON} /><span>Import</span></button>
+        <button type="button" class="ghost section-btn" onClick=${() => importStateFile(dispatch)}><${IMPORT_ICON} /><span>Import</span></button>
       </div>
     </section>
     ${isStarted && html`

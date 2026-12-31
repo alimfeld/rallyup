@@ -55,7 +55,6 @@ export interface View {
   selected: { ri: number; slot: string } | null;
   addError: string;
   errorMsg: string;
-  rosterStatus: string;
   playerInput: string;
   rulesHelpOpen: boolean;
   violationsAt: { ri: number; mi: number } | null;
