@@ -344,14 +344,6 @@ export function reduce(app, action) {
       setFx(next.view, { kind: 'rules' });
       return next;
     }
-    case 'clearRules': {
-      const next = nextApp(app);
-      setRulesText(next.state, '');
-      next.view.errorMsg = '';
-      pushUndo(next, app);
-      setFx(next.view, { kind: 'rules' });
-      return next;
-    }
     case 'openRulesHelp':
       return view.rulesHelpOpen ? app : { ...app, view: { ...view, rulesHelpOpen: true } };
     case 'closeRulesHelp': {

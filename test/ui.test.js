@@ -92,11 +92,6 @@ test('rules input keeps canonical rules and parse errors together; blocked while
 
   app = reduce(app, { type: 'rulesInput', value: defaultRules('rotating') });
   assert.equal(derived(app.state).footer.disabled, false);
-  app = reduce(app, { type: 'clearRules' });
-  assert.equal(app.state.rulesText, '');
-  assert.equal(app.state.rules.length, 0);
-  app = reduce(app, { type: 'undo' });
-  assert.equal(app.state.rulesText, defaultRules('rotating'));
 });
 
 test('nextRound: seed stored, reproducible, and score gating with balance objectives', () => {

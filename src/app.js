@@ -342,9 +342,6 @@ function SetupScreen() {
         <button type="button" class="ghost section-btn" id="defaults-rules" hidden=${state.rulesText === defaultRules(state.mode)} onClick=${() => {
           if (confirm('Replace rules with the defaults?')) dispatch({ type: 'defaultsRules' });
         }}><${DEFAULT_ICON} /><span>Defaults</span></button>
-        <button type="button" class="ghost section-btn" id="clear-rules" hidden=${!state.rulesText} onClick=${() => {
-          if (confirm('Clear all rules? Fairness and variety defaults are removed too.')) dispatch({ type: 'clearRules' });
-        }}><${TRASH_ICON} /><span>Clear</span></button>
         <button type="button" class="ghost section-btn" onClick=${() => dispatch({ type: 'openRulesHelp' })}><${HELP_ICON} /><span>Syntax</span></button>
       </div>
     </section>
