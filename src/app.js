@@ -24,7 +24,6 @@ function Alert({ text }) {
 // --- icons ---
 const svg = body => () => html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 const UNDO_ICON = svg(html`<${Fragment}><path d="M9 14 4 9l5-5" /><path d="M4 9h10a6 6 0 0 1 0 12h-3" /></${Fragment}>`);
-const SHUFFLE_ICON = svg(html`<${Fragment}><path d="M16 3h5v5" /><path d="M4 20 21 3" /><path d="M21 16v5h-5" /><path d="m15 15 6 6" /><path d="m4 4 5 5" /></${Fragment}>`);
 const STANDINGS_ICON = svg(html`<${Fragment}><path d="M4 20h16" /><path d="M7 20v-7" /><path d="M12 20V4" /><path d="M17 20v-10" /></${Fragment}>`);
 const PAUSE_ICON = svg(html`<path d="M9 5v14M15 5v14" />`);
 const RESUME_ICON = () => html`<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>`;
@@ -472,7 +471,6 @@ function RoundSection({ ri, current, marks }) {
     const slot = `b-${idx}`;
     return html`<${Fragment} key=${slot}>${idx > 0 && html`<span class="amp">,</span>`}<${Slot} ri=${ri} slot=${slot} id=${id} sel=${sel} can=${swapSlotEnabled(round, sel, slot)} /></${Fragment}>`;
   });
-  const canShuffle = current && round.matches.every(m => !hasScore(m.sa) && !hasScore(m.sb));
   return html`
   <section class=${current ? 'current-round' : 'past-round'} data-round=${ri}>
     <div class="round-head">
@@ -492,8 +490,6 @@ function RoundSection({ ri, current, marks }) {
     <div class="round-actions">
       ${swapHint}
       <div class="round-btns">
-        ${canShuffle && html`<button type="button" class="icon-btn" onClick=${() => dispatch({ type: 'shuffleRound', seed: randomSeed() })}
-          aria-label=${`Shuffle round ${ri + 1}`} title="Shuffle round"><${SHUFFLE_ICON} /></button>`}
         <button type="button" class="icon-btn danger" onClick=${() => {
           const scored = round.matches.some(isMatchDone);
           const later = ri < state.rounds.length - 1;

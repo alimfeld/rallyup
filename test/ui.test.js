@@ -5,7 +5,6 @@ import { defaultRules } from '../src/rules.js';
 import { createApp, reduce, derived, screenOf, hashFor, canUndo, UNDO_LIMIT, initialView } from '../src/ui.js';
 import { roundViolationMarksAll } from '../src/derive.js';
 import { parseState } from '../src/storage.js';
-import { generateRound, rngFromSeed } from '../src/schedule.js';
 
 const addPlayersByName = (s, names) => addPlayers(s, names.map(name => ({ name, keys: {} })));
 
@@ -115,27 +114,6 @@ test('nextRound: seed stored, reproducible, and score gating with balance object
   assert.equal(derived(app.state).footer.disabled, false);
   app = reduce(app, { type: 'nextRound', seed: 5 });
   assert.equal(app.state.rounds.length, 2);
-});
-
-test('shuffleRound regenerates the unscored latest round; locked once scored; undo restores', () => {
-  let app = startedApp();
-  app = reduce(app, { type: 'nextRound', seed: 1 });
-  const base = app.state;
-  app = reduce(app, { type: 'shuffleRound', seed: 2 });
-  assert.equal(app.state.rounds.length, 1);
-  assert.equal(app.state.rounds[0].seed, 2);
-  // same seed reproduces the shuffle from the same prior state
-  const expected = generateRound({ ...base, rounds: [] }, rngFromSeed(2));
-  expected.seed = 2;
-  assert.deepEqual(app.state.rounds[0], expected);
-
-  app = reduce(app, { type: 'undo' });
-  assert.equal(app.state.rounds[0].seed, 1);
-
-  app = reduce(app, { type: 'score', ri: 0, mi: 0, side: 'a', raw: '11' });
-  const locked = app;
-  app = reduce(app, { type: 'shuffleRound', seed: 3 });
-  assert.equal(app, locked);
 });
 
 test('swap action selects, swaps unscored slots, and undo restores', () => {

@@ -259,28 +259,6 @@ export function reduce(app, action) {
       setFx(next.view, { kind: 'round', ri: draft.rounds.length - 1 }, true);
       return next;
     }
-    case 'shuffleRound': {
-      const ri = state.rounds.length - 1;
-      const round = state.rounds[ri];
-      if (!round || round.matches.some(m => hasScore(m.sa) || hasScore(m.sb))) return app;
-      const info = rulesInfo(state);
-      if (info.errors.length) return { ...app, view: { ...view, errorMsg: 'Fix rules or players to continue.' } };
-      const base = { ...state, rounds: state.rounds.slice(0, ri) };
-      if (!canGenerate(base)) return { ...app, view: { ...view, errorMsg: minUnitsHint(state) } };
-      const seed = action.seed ?? randomSeed();
-      const generated = generateRound(base, rngFromSeed(seed));
-      if (!generated) return { ...app, view: { ...view, errorMsg: noRoundMessage(state, info) } };
-      generated.seed = seed;
-      const draft = { ...state, rounds: [...state.rounds.slice(0, ri), generated] };
-      const next = {
-        state: draft,
-        view: { ...view, selected: null, errorMsg: '' },
-        undo: app.undo,
-      };
-      pushUndo(next, app);
-      setFx(next.view, { kind: 'round', ri });
-      return next;
-    }
     case 'swap': {
       const { ri, slot } = action;
       if (view.selected && view.selected.ri === ri && view.selected.slot !== slot) {
