@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert';
 import {
   generateRound, computeStandings, canGenerate, isMatchDone, hasScore,
-  parseRules, validateRules, needsScores, swapLastRound, recheckRounds, roundViolationMarks, defaultRules,
+  parseRules, validateRules, needsScores, swapLastRound, recheckRounds, roundViolationMarks, roundViolationMarksAll, defaultRules,
 } from './algo.js';
 import { parseState, footerState, modeLabel, parseEntryLine, parseEntryLines, playersText, swapSlotEnabled, scoreFromInput, clampCourts, parseSlot, playSummary, sortPlayers, parseRoute } from './app.js';
 
@@ -274,6 +274,9 @@ test('roundViolationMarks marks repeat rules with counts', () => {
   assert.equal(marks[0].match[0].rule.type, 'repeat-opponent');
   assert.equal(marks[0].match[0].count, 4);
   assert.deepEqual(marks[0].match[0].met, [['p1', 'p3', 1], ['p1', 'p4', 1], ['p2', 'p3', 1], ['p2', 'p4', 1]]);
+  const all = roundViolationMarksAll([prior[0], round], { players: [], mode: 'rotating' });
+  assert.deepEqual(all[1], marks);
+  assert.deepEqual(all[0], [{ match: [], a: [], b: [] }]);
 });
 
 test('soft violations are reported and charged; hard rules never break', () => {

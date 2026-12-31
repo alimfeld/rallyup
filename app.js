@@ -1,4 +1,4 @@
-import { generateRound, canGenerate, minActiveUnits, computeStandings, isMatchDone, hasScore, parseRules, validateRules, needsScores, swapLastRound, recheckRounds, roundViolationMarks, defaultRules, TAG_RE } from './algo.js';
+import { generateRound, canGenerate, minActiveUnits, computeStandings, isMatchDone, hasScore, parseRules, validateRules, needsScores, swapLastRound, recheckRounds, roundViolationMarks, roundViolationMarksAll, defaultRules, TAG_RE } from './algo.js';
 
 const doc = typeof document !== 'undefined' ? document : null;
 const KEY = 'rallyup-v7';
@@ -601,7 +601,7 @@ function roundSummary(ri) {
   const done = r.matches.filter(isMatchDone).length;
   return `${done}/${r.matches.length} scored`;
 }
-function roundBodyHTML(ri) {
+function roundBodyHTML(ri, marks) {
   const round = state.rounds[ri];
   const last = ri === state.rounds.length - 1;
   const sel = selected && selected.ri === ri ? selected.slot : null;
@@ -609,7 +609,6 @@ function roundBodyHTML(ri) {
     const slot = `b-${idx}`;
     return slotHTML(ri, slot, id, sel, canSwapSlot(ri, slot), last);
   }).join('');
-  const marks = roundViolationMarks(round, state, state.rounds.slice(0, ri));
   const benchCard = bench
     ? `<div class="bench-card"><div class="court"><span class="badge">Bench</span></div><div class="bench">${bench}</div></div>`
     : '';
@@ -647,7 +646,7 @@ function standingsBodyHTML() {
 const TRASH_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18"/><path d="M8 5V3h8v2"/><path d="M19 5l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 5"/><path d="M10 10v6M14 10v6"/></svg>';
 const COG_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
 
-function roundSectionHTML(ri, current) {
+function roundSectionHTML(ri, current, marks) {
   const swapHint = current && swapGroups(state.rounds[ri]).length >= 2
     ? `<p class="hint swap-hint" data-swap-hint="${ri}">Tap two names to swap them.</p>`
     : '';
@@ -657,7 +656,7 @@ function roundSectionHTML(ri, current) {
       <h2 class="round-title" tabindex="-1">Round ${ri + 1}</h2>
       <span class="round-sum" data-sum="round:${ri}">${roundSummary(ri)}</span>
     </div>
-    <div class="round-body">${roundBodyHTML(ri)}</div>
+    <div class="round-body">${roundBodyHTML(ri, marks)}</div>
     <div class="round-actions">${swapHint}<button type="button" class="icon-btn danger" data-action="delete-round" data-round="${ri}" aria-label="Delete round ${ri + 1}" title="Delete round">${TRASH_ICON}</button></div>
   </section>`;
 }
@@ -695,8 +694,9 @@ function headerActions(back = false) {
 
 function playHTML() {
   const last = state.rounds.length - 1;
+  const marks = roundViolationMarksAll(state.rounds, state);
   const past = [];
-  for (let ri = last - 1; ri >= 0; ri--) past.push(roundSectionHTML(ri, false));
+  for (let ri = last - 1; ri >= 0; ri--) past.push(roundSectionHTML(ri, false, marks[ri]));
   const pastHTML = past.length
     ? `<details class="past-rounds"><summary class="past-head">Past rounds (${past.length})</summary><div class="past-list">${past.join('')}</div></details>`
     : '';
@@ -705,7 +705,7 @@ function playHTML() {
     <div class="title"><h1 id="play-heading">RallyUp</h1><p class="sub">${esc(playSummary(state))}</p></div>
     ${headerActions()}
   </header>
-  ${roundSectionHTML(last, true)}
+  ${roundSectionHTML(last, true, marks[last])}
   ${pastHTML}
   <dialog class="help-dialog" id="violations-dialog" aria-labelledby="violations-title"></dialog>
   ${playFooterHTML()}`;

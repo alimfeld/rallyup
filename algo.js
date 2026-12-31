@@ -186,14 +186,16 @@ function pairHistory(rounds) {
   const partner = new Map(), opp = new Map();
   const key = (a, b) => (a < b ? a + '|' + b : b + '|' + a);
   const inc = (map, a, b) => { const k = key(a, b); map.set(k, (map.get(k) || 0) + 1); };
-  for (const r of rounds) for (const m of r.matches) {
+  const addRound = r => { for (const m of r.matches) {
     if (m.a.length > 1) inc(partner, m.a[0], m.a[1]);
     if (m.b.length > 1) inc(partner, m.b[0], m.b[1]);
     for (const x of m.a) for (const y of m.b) inc(opp, x, y);
-  }
+  } };
+  for (const r of rounds) addRound(r);
   return {
     partner: (a, b) => partner.get(key(a, b)) || 0,
     opp: (a, b) => opp.get(key(a, b)) || 0,
+    addRound,
   };
 }
 
@@ -438,15 +440,28 @@ function countRuleViolations(rule, matches, getAttr, history, marks = null) {
   return { count, unitCharges };
 }
 
-// Attribute each rule break to a match (against / repeat-opponent rules) or a side
-// (with / repeat-partner rules), using the round's rules/keys snapshot and prior rounds.
-export function roundViolationMarks(round, state, priorRounds = []) {
+function marksForRound(round, state, history) {
   const matches = round?.matches || [];
   const getAttr = attrGetter(roundSnapshot(round), state);
   const marks = matches.map(() => ({ match: [], a: [], b: [] }));
-  const history = pairHistory(priorRounds);
   for (const r of parseRules(round?.rules || '').rules) countRuleViolations(r, matches, getAttr, history, marks);
   return marks;
+}
+
+// Attribute each rule break to a match (against / repeat-opponent rules) or a side
+// (with / repeat-partner rules), using the round's rules/keys snapshot and prior rounds.
+export function roundViolationMarks(round, state, priorRounds = []) {
+  return marksForRound(round, state, pairHistory(priorRounds));
+}
+
+// Marks for every round in one incremental pass so rendering stays linear.
+export function roundViolationMarksAll(rounds, state) {
+  const history = pairHistory([]);
+  return rounds.map(round => {
+    const marks = marksForRound(round, state, history);
+    history.addRound(round);
+    return marks;
+  });
 }
 
 function balanceValue(rule, strengths) {
