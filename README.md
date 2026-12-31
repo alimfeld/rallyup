@@ -65,7 +65,10 @@ Insert your own rule above `variety: partner` (Fixed sides: `variety: opponent`)
 - Every soft rule that counts violations reports them: each match card shows a single warning on the court-badge line when any rule is violated (red if hard). Click it for a human-readable list of the violations on that court.
 - Rules can be edited before Start and between rounds, applying only to future rounds. If hard rules force fewer legal matches than courts, the round simply has fewer matches.
 - In any round, players on a side with no score yet and on the bench can be hand-edited: select two of them to swap. Violations (hard rules shown in red) and charges are always derived from the round's own rules and player attribute snapshot plus the rounds before it, so deleting or editing a round needs no recalculation pass. Swapping locks for a side as soon as its score is entered. Scores remain editable in any round.
-- State is saved in localStorage (`rallyup-v7`) as versioned JSON (current schema version 1); unversioned v0 data is migrated on load by dropping its old stored charges/violations. **Tournament data → Export / Import** in Setup downloads or loads the whole tournament as a JSON file (players, rules, rounds, scores) for backup or moving devices.
+- Rounds are generated from a stored random seed, and the current round can be **shuffled** (regenerated with a new seed) while it has no scores.
+- State is saved in localStorage (`rallyup-v7`) as versioned JSON (current schema version 2). Rules are stored as the editor text (`rulesText`) plus a canonical rule list on each round snapshot, so historical rounds are judged by the rules in force when they were generated. v0/v1 saves migrate on load (old derived charges/violations are dropped; text rules become canonical rule objects).
+- Saves are debounced and flushed on page hide; another open tab's changes are adopted instead of overwritten. Structural edits (players, rounds, rules replace/clear, import, etc.) are undoable with the header undo button.
+- **Tournament data → Export / Import** in Setup downloads or loads the whole tournament as a JSON file (players, rules, rounds, scores) for backup or moving devices.
 
 ## Run
 
@@ -75,8 +78,12 @@ Any static file server, e.g.:
 python3 -m http.server 8080
 ```
 
-Open http://localhost:8080. Tests: `node test.js`.
+Open http://localhost:8080.
 
-No build step: the view layer uses Preact (MIT) and htm (Apache-2.0, copyright Google Inc.), imported as bare `preact`, `preact/hooks` and `htm` specifiers resolved by the static import map in `index.html`. `npm run vendor` wipes `vendor/` and copies exactly the files named in the `index.html` import map plus each dependency's license files from `node_modules` (stripping `sourceMappingURL` comments, since maps are not vendored); `npm run vendor:check` verifies `vendor/` matches. `core.js`/`algo.js` hold the pure logic.
+Tests: `npm test` (runs `node --test test/`). Type checking: `npm run typecheck` (JSDoc types checked by `tsc --checkJs`; needs `npm install` once for the TypeScript dev dependency).
+
+No build step: the view layer uses Preact (MIT) and htm (Apache-2.0, copyright Google Inc.), imported as bare `preact`, `preact/hooks` and `htm` specifiers resolved by the static import map in `index.html`. `npm run vendor` wipes `vendor/` and copies exactly the files named in the `index.html` import map plus each dependency's license files from `node_modules` (stripping `sourceMappingURL` comments, since maps are not vendored); `npm run vendor:check` verifies `vendor/` matches.
+
+Layout: `src/` holds the app — `rules.js` (parse/validate/evaluate rule types), `schedule.js` (round generation, seeded rng, manual swap), `derive.js` (round violations/charges), `standings.js`, `model.js` (state shapes and transitions), `storage.js` (schema, migrations, parse/serialize), `ui.js` (pure app/view reducer and derived snapshot), `app.js` (Preact view), `main.js` (bootstrap, persistence, hash routing, cross-tab sync), `types.d.ts`. `test/` holds the Node test suites and `icons/` the PWA icons. `sw.js`, `index.html` and `manifest.webmanifest` stay at the root for the service worker scope.
 
 To update the vendored files: `npm run deps:update` (bumps to the latest exact versions within the current majors — `preact@10`, `htm@3` — runs `npm run vendor`, then `npm test`). For one package: `npm install -E preact@X && npm run vendor && npm test`. For a major bump, change the major in that script first and update entry paths in the `index.html` import map if upstream renamed its dist files. Review `git diff -- package.json package-lock.json vendor/ index.html`, then commit those paths. `npm run vendor:check` verifies `vendor/` matches the lockfile (useful in CI). `vendor/` is committed; `node_modules/` is only needed for updates.

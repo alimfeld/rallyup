@@ -1,8 +1,10 @@
 const CACHE = 'rallyup';
 const ASSETS = [
-  './', './index.html', './style.css', './app.js', './algo.js', './core.js',
+  './', './index.html', './src/style.css',
+  './src/main.js', './src/app.js', './src/ui.js', './src/model.js', './src/storage.js',
+  './src/rules.js', './src/schedule.js', './src/derive.js', './src/standings.js', './src/history.js',
   './vendor/preact/dist/preact.module.js', './vendor/preact/hooks/dist/hooks.module.js', './vendor/htm/dist/htm.module.js',
-  './manifest.webmanifest', './icon.svg', './apple-touch-icon.png', './icon-192.png', './icon-512.png',
+  './manifest.webmanifest', './icons/icon.svg', './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png',
 ];
 
 self.addEventListener('install', e => {

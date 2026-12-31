@@ -1,0 +1,89 @@
+export const hasScore = v => (typeof v === 'number' || typeof v === 'string') && String(v).trim() !== '' && Number.isFinite(Number(v));
+
+export function isMatchDone(m) {
+  return hasScore(m.sa) && hasScore(m.sb);
+}
+
+// Ranked by win %, then point difference (draws count as half a win).
+function rankRows(rows) {
+  const scored = x => x.wins + x.losses + x.draws;
+  const same = (x, y) =>
+    !!scored(x) === !!scored(y) &&
+    Math.abs(x.pct - y.pct) <= 1e-9 && x.diff === y.diff;
+  const sorted = rows.sort((x, y) =>
+    (scored(y) ? 1 : 0) - (scored(x) ? 1 : 0) ||
+    y.pct - x.pct || y.diff - x.diff || x.name.localeCompare(y.name));
+  let prev = null, prevRank = 0;
+  sorted.forEach((row, i) => {
+    if (!prev || !same(row, prev)) { prevRank = i + 1; prev = row; }
+    row.rank = prevRank;
+  });
+  return sorted;
+}
+
+// Re-rank a subset (e.g. a filtered standings view) with the same rules.
+export function rankStandings(rows) {
+  return rankRows(rows);
+}
+
+export function computeStandings(players, rounds) {
+  const rows = new Map(players.map(p => [p.id, { id: p.id, name: p.name, points: 0, against: 0, wins: 0, losses: 0, draws: 0, played: 0, diff: 0, pct: 0, roundsPlayed: 0, roundsActive: 0 }]));
+  for (const r of rounds) {
+    const inMatch = new Set();
+    for (const m of r.matches) {
+      const done = isMatchDone(m);
+      const sa = done ? Number(m.sa) : 0, sb = done ? Number(m.sb) : 0;
+      const add = (x, sf, sA) => {
+        x.played++;
+        if (!done) return;
+        x.points += sf; x.against += sA;
+        if (sf > sA) x.wins++; else if (sf < sA) x.losses++; else x.draws++;
+      };
+      for (const id of m.a) { const x = rows.get(id); if (x) { add(x, sa, sb); inMatch.add(id); } }
+      for (const id of m.b) { const x = rows.get(id); if (x) { add(x, sb, sa); inMatch.add(id); } }
+    }
+    const bench = new Set(r.bench || []);
+    for (const [id, x] of rows) {
+      if (!inMatch.has(id) && !bench.has(id)) continue;
+      x.roundsActive++;
+      if (inMatch.has(id)) x.roundsPlayed++;
+    }
+  }
+  for (const x of rows.values()) {
+    x.diff = x.points - x.against;
+    const n = x.wins + x.losses + x.draws;
+    if (n) x.pct = (x.wins + x.draws / 2) / n;
+  }
+  return rankRows([...rows.values()]);
+}
+
+// Attribute values that can be filtered on standings: keys every active player
+// has a value for, with at least two distinct values. Each value aggregates the
+// game-weighted win % and point diff of all players holding it.
+export function standingsGroups(players, rounds, paused = []) {
+  const rows = computeStandings(players, rounds);
+  const byId = new Map(players.map(p => [p.id, p]));
+  const active = players.filter(p => !paused.includes(p.id));
+  const keys = [...new Set(players.flatMap(p => Object.keys(p.keys || {})))].sort((a, b) => a.localeCompare(b));
+  const groups = [];
+  for (const key of keys) {
+    if (!active.every(p => p.keys?.[key])) continue;
+    const vals = new Map();
+    for (const r of rows) {
+      const value = byId.get(r.id)?.keys?.[key];
+      if (!value) continue;
+      let g = vals.get(value);
+      if (!g) vals.set(value, g = { value, wins: 0, losses: 0, draws: 0, scored: 0, diff: 0, pct: 0 });
+      g.wins += r.wins; g.losses += r.losses; g.draws += r.draws; g.diff += r.diff;
+    }
+    if (vals.size < 2) continue;
+    const values = [...vals.values()];
+    for (const g of values) {
+      g.scored = g.wins + g.losses + g.draws;
+      if (g.scored) g.pct = (g.wins + g.draws / 2) / g.scored;
+    }
+    values.sort((x, y) => y.pct - x.pct || y.diff - x.diff || x.value.localeCompare(y.value));
+    groups.push({ key, values });
+  }
+  return groups;
+}
