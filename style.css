@@ -264,11 +264,13 @@ textarea {
   background: transparent;
   border: 1px solid transparent;
   border-radius: 8px;
-  padding: 0 2px;
+  padding: 0 .25em;
+  margin: 0 -.25em;
   cursor: default;
 }
-.slot.editable { border-style: dashed; border-color: var(--line); cursor: pointer; min-width: 24px; }
-.slot.selected { border: 1px solid var(--accent); color: var(--accent); }
+.slot.editable { cursor: pointer; min-width: 24px; }
+.slot.editable.selected { background: var(--accent); color: var(--accent-ink); }
+.slot.editable.target { background: color-mix(in srgb, var(--accent) 15%, transparent); }
 /* standings leaderboard */
 .leaderboard { list-style: none; margin: 0; padding: 0; }
 .lb-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; row-gap: 2px; align-items: baseline; padding: 10px 0; border-bottom: 1px solid var(--line); }

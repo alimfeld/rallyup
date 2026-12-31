@@ -466,7 +466,8 @@ function slotHTML(ri, slot, id, sel, can, button) {
   const name = esc(nameOf(id));
   if (!button || !can) return `<span class="slot" data-round="${ri}" data-slot="${slot}" data-id="${esc(id)}">${name}</span>`;
   const on = sel === slot;
-  return `<button class="slot editable${on ? ' selected' : ''}" type="button" data-action="swap" data-round="${ri}" data-slot="${slot}" data-id="${esc(id)}" aria-pressed="${on}" aria-label="${slotActionLabel(true, on, name)}">${name}</button>`;
+  const target = sel && can && !on;
+  return `<button class="slot editable${on ? ' selected' : ''}${target ? ' target' : ''}" type="button" data-action="swap" data-round="${ri}" data-slot="${slot}" data-id="${esc(id)}" aria-pressed="${on}" aria-label="${slotActionLabel(true, on, name)}">${name}</button>`;
 }
 
 const sideWins = (m, side) => {
@@ -805,6 +806,7 @@ function syncRound(ri) {
     if (!c) continue;
     const on = sel === s;
     slotEl.classList.toggle('selected', on);
+    slotEl.classList.toggle('target', Boolean(sel) && c && !on);
     slotEl.setAttribute('aria-pressed', String(on));
     slotEl.setAttribute('aria-label', slotActionLabel(true, on, slotEl.textContent));
   }
