@@ -4,7 +4,7 @@ Minimal single-screen PWA to run a small tournament (pickleball, etc.).
 
 1. On the Setup screen pick **Format**: **Rotating partners** (two players per side, new partners each round) or **Fixed sides** (one player or pair per side — `Alice` or `Alice & Bob`), set courts, add players and optionally add rules, then press **Start tournament**.
 2. Enter scores on the Play screen; standings update live. The footer action **Generate next round** lives on the Play screen (when scores are required by a rules objective, they must be entered first).
-3. After Start, the header shows **Play**, **Standings** and **Setup** icons with the current screen highlighted; Setup edits apply live. **Clear all rounds & scores** lives at the bottom of Setup only after Start (keeps format, players and rules; resumes paused players and returns to Setup).
+3. After Start, the Play header shows **Standings** and **Setup** icons; those screens show an **X** to return to Play (Setup edits apply live). **Clear all rounds & scores** lives at the bottom of Setup only after Start (keeps format, players and rules; resumes paused players and returns to Setup).
 4. **Play** shows the current round as cards (matches plus bench), with earlier rounds under **Past rounds**; latest first. Scores stay editable in any round.
 
 ## Players and tags

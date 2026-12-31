@@ -555,7 +555,6 @@ function standingsBodyHTML() {
 
 const TRASH_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18"/><path d="M8 5V3h8v2"/><path d="M19 5l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 5"/><path d="M10 10v6M14 10v6"/></svg>';
 const COG_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
-const PLAY_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>';
 
 function roundSectionHTML(ri, current) {
   const swapHint = current && swapGroups(state.rounds[ri]).length >= 2
@@ -593,15 +592,14 @@ function setupFooterHTML() {
   return started() ? '' : playFooterHTML();
 }
 
-function navButton(icon, label, active, action) {
-  return `<button type="button" class="icon-btn" data-action="${action}" aria-label="${label}" title="${label}"${active ? ' aria-current="page"' : ''}>${icon}</button>`;
+function navButton(icon, label, action) {
+  return `<button type="button" class="icon-btn" data-action="${action}" aria-label="${label}" title="${label}">${icon}</button>`;
 }
-function headerActions(active) {
-  return `<nav class="header-actions" aria-label="Screens">
-    ${navButton(PLAY_ICON, 'Play', active === 'play', 'open-play')}
-    ${navButton(STANDINGS_ICON, 'Standings', active === 'standings', 'open-standings')}
-    ${navButton(COG_ICON, 'Setup', active === 'setup', 'open-setup')}
-  </nav>`;
+function headerActions(back = false) {
+  const controls = back
+    ? navButton(CHIP_ICONS.remove, 'Back to Play', 'back-to-play')
+    : navButton(STANDINGS_ICON, 'Standings', 'open-standings') + navButton(COG_ICON, 'Setup', 'open-setup');
+  return `<nav class="header-actions" aria-label="Screens">${controls}</nav>`;
 }
 
 function playHTML() {
@@ -614,7 +612,7 @@ function playHTML() {
   return `
   <header>
     <div class="title"><h1 id="play-heading">RallyUp</h1><p class="sub">${esc(playSummary(state))}</p></div>
-    ${headerActions('play')}
+    ${headerActions()}
   </header>
   ${roundSectionHTML(last, true)}
   ${pastHTML}
@@ -632,7 +630,7 @@ function standingsScreenHTML() {
   return `
   <header>
     <div class="title"><h1 id="standings-heading" tabindex="-1">Standings</h1><p class="sub">${esc(standingsSummary())}</p></div>
-    ${headerActions('standings')}
+    ${headerActions(true)}
   </header>
   ${standingsBodyHTML()}`;
 }
@@ -641,7 +639,7 @@ function setupScreenHTML() {
   return `
   <header>
     <div class="title"><h1 id="setup-heading" tabindex="-1">${started() ? 'Setup' : 'RallyUp'}</h1>${started() ? `<p class="sub">${esc(modeLabel(state))}</p>` : ''}</div>
-    ${started() ? headerActions('setup') : ''}
+    ${started() ? headerActions(true) : ''}
   </header>
   ${setupHTML()}
   ${setupFooterHTML()}`;
@@ -868,7 +866,7 @@ doc?.addEventListener('click', e => {
   else if (action === 'open-setup') {
     if (screen !== 'setup') showScreen('setup', 'setup-heading');
   }
-  else if (action === 'open-play') {
+  else if (action === 'back-to-play') {
     if (screen === 'play') return;
     screen = 'play';
     errorMsg = '';
