@@ -1,7 +1,7 @@
 import {
-  emptyState, entriesError, addPlayers, editPlayer, removePlayer, togglePaused,
+  emptyState, entriesError, addPlayers, editPlayer, togglePaused, participated,
   setMode, scoreFromInput, rulesInfo, blockReason, footerState, minUnitsHint,
-  clampCourts, MODES, unit, plural,
+  clampCourts, MODES,
 } from './model.js';
 import { defaultRules, labelOf } from './rules.js';
 import { generateRound, swapRound, rngFromSeed } from './schedule.js';
@@ -47,38 +47,14 @@ function noRoundMessage(state, info) {
 
 const clonePlayers = state => state.players.map(p => ({ ...p, keys: { ...(p.keys || {}) } }));
 
-// History entries record the previously committed state; state is never mutated in place.
-const UNDOABLE = new Set(['removePlayer', 'clearPlayers', 'deleteRound', 'clearRounds', 'defaultsRules', 'importState']);
-
-function undoInfo(action, state) {
-  switch (action.type) {
-    case 'removePlayer': {
-      const name = state.players.find(x => x.id === action.id)?.name ?? '?';
-      return { label: `remove ${name}`, message: `Removed ${name}` };
-    }
-    case 'clearPlayers': {
-      const n = state.players.length;
-      const what = `${n} ${unit(state)}${plural(n)}`;
-      return { label: `delete all ${what}`, message: `Deleted all ${what}` };
-    }
-    case 'deleteRound':
-      return { label: `delete round ${action.ri + 1}`, message: `Deleted round ${action.ri + 1}` };
-    case 'clearRounds':
-      return { label: 'clear all rounds', message: 'Cleared all rounds and scores' };
-    case 'defaultsRules':
-      return { label: 'reset rules', message: 'Replaced rules with defaults' };
-    default:
-      return { label: 'import tournament', message: 'Imported tournament' };
-  }
-}
-
 // Returns the next persisted state, or null when the action changes nothing.
 function applyState(state, action) {
   switch (action.type) {
     case 'rulesInput':
-      return action.value === state.rulesText ? null : { ...state, rulesText: action.value };
+      if (state.rounds.length || action.value === state.rulesText) return null;
+      return { ...state, rulesText: action.value };
     case 'setMode': {
-      if (!Object.hasOwn(MODES, action.mode) || state.mode === action.mode) return null;
+      if (state.rounds.length || !Object.hasOwn(MODES, action.mode) || state.mode === action.mode) return null;
       const next = { ...state };
       setMode(next, action.mode);
       return next;
@@ -96,16 +72,13 @@ function applyState(state, action) {
     }
     case 'updatePlayer': {
       if (!state.players.some(x => x.id === action.id)) return null;
-      if (entriesError(state, [action.entry], action.id)) return null;
       const draft = { ...state, players: clonePlayers(state) };
-      editPlayer(draft, action.id, action.entry);
-      return draft;
+      return editPlayer(draft, action.id, action.entry) ? null : draft;
     }
     case 'removePlayer': {
-      if (!state.players.some(x => x.id === action.id)) return null;
-      const draft = { ...state, players: clonePlayers(state) };
-      removePlayer(draft, action.id);
-      return draft;
+      const p = state.players.find(x => x.id === action.id);
+      if (!p || participated(state, p.id)) return null;
+      return { ...state, players: state.players.filter(x => x.id !== p.id) };
     }
     case 'togglePause': {
       if (!state.players.some(x => x.id === action.id)) return null;
@@ -114,7 +87,7 @@ function applyState(state, action) {
       return draft;
     }
     case 'clearPlayers':
-      return state.players.length ? { ...state, players: [] } : null;
+      return state.players.length && !state.rounds.length ? { ...state, players: [] } : null;
     case 'score': {
       const round = state.rounds[action.ri];
       const m = round?.matches[action.mi];
@@ -148,7 +121,7 @@ function applyState(state, action) {
       };
     }
     case 'defaultsRules':
-      return { ...state, rulesText: defaultRules(state.mode) };
+      return state.rounds.length ? null : { ...state, rulesText: defaultRules(state.mode) };
     case 'importState':
       return action.state;
     default:
@@ -183,7 +156,6 @@ export function reduce(app, action) {
       const seed = action.seed ?? randomSeed();
       const round = generateRound(app.state, rngFromSeed(seed));
       if (!round) return { ...app, view: { ...app.view, errorMsg: noRoundMessage(app.state, info) } };
-      round.seed = seed;
       return {
         state: { ...app.state, rounds: [...app.state.rounds, round] },
         view: { ...app.view, screen: 'play', errorMsg: '' },
@@ -195,8 +167,8 @@ export function reduce(app, action) {
   }
   const nextState = applyState(app.state, action);
   if (!nextState) return app;
-  const undo = UNDOABLE.has(action.type)
-    ? [...app.undo, { state: app.state, ...undoInfo(action, app.state) }].slice(-UNDO_LIMIT)
+  const undo = action.undo
+    ? [...app.undo, { state: app.state, message: action.undo }].slice(-UNDO_LIMIT)
     : [];
   const screen = action.type === 'clearRounds' ? 'setup' : app.view.screen;
   return { state: nextState, view: { ...app.view, screen, errorMsg: '' }, undo };

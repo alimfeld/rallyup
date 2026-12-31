@@ -108,10 +108,23 @@ export function addPlayers(s, entries) {
   return '';
 }
 
+const sameKeys = (a, b) => {
+  const keys = new Set([...Object.keys(a || {}), ...Object.keys(b || {})]);
+  return [...keys].every(k => a?.[k] === b?.[k]);
+};
+
+export function playerEditError(s, id, parsed) {
+  const err = entriesError(s, [parsed], id);
+  if (err) return err;
+  const p = s.players.find(x => x.id === id);
+  if (p && participated(s, id) && !sameKeys(p.keys, parsed.keys)) return 'Attributes are fixed once played; only the name can change.';
+  return '';
+}
+
 export function editPlayer(s, id, parsed) {
   const p = s.players.find(x => x.id === id);
   if (!p) return '';
-  const err = entriesError(s, [parsed], id);
+  const err = playerEditError(s, id, parsed);
   if (err) return err;
   p.name = parsed.name;
   p.keys = parsed.keys;

@@ -51,14 +51,14 @@ test('players: add, duplicate error, edit, pause, remove, clear, undo', () => {
   assert.equal(app.state.players[0].paused, true);
   assert.equal(canUndo(app), false);
 
-  app = reduce(app, { type: 'removePlayer', id: aliceId });
+  app = reduce(app, { type: 'removePlayer', id: aliceId, undo: 'Removed Alice' });
   assert.equal(app.state.players.length, 0);
   assert.equal(canUndo(app), true);
   app = reduce(app, { type: 'undo' });
   assert.equal(app.state.players.length, 1);
   assert.equal(app.state.players[0].paused, true);
 
-  app = reduce(app, { type: 'clearPlayers' });
+  app = reduce(app, { type: 'clearPlayers', undo: 'Deleted all 1 player' });
   assert.equal(app.state.players.length, 0);
   assert.equal(canUndo(app), true);
   app = reduce(app, { type: 'undo' });
@@ -89,11 +89,40 @@ test('rules input keeps canonical rules and parse errors together; blocked while
   assert.equal(derived(app.state).footer.disabled, false);
 });
 
-test('nextRound: seed stored, reproducible, and score gating with balance objectives', () => {
+test('once started, rules, format and played attributes are frozen; the rest stays editable', () => {
+  let app = startedApp(['A', 'B', 'C', 'D']);
+  app = reduce(app, { type: 'nextRound', seed: 1 });
+  const startedState = app.state;
+  // rules, format and defaults are ignored after Start
+  assert.strictEqual(reduce(app, { type: 'rulesInput', value: 'fair: time' }).state, startedState);
+  assert.strictEqual(reduce(app, { type: 'setMode', mode: 'fixed' }).state, startedState);
+  assert.strictEqual(reduce(app, { type: 'defaultsRules' }).state, startedState);
+  // courts, new players and pauses still apply
+  assert.equal(reduce(app, { type: 'setCourts', raw: '3' }).state.courts, 3);
+  assert.equal(reduce(app, { type: 'togglePause', id: 'p1' }).state.players[0].paused, true);
+  const added = reduce(app, { type: 'addPlayers', entries: [parseEntryLine('Eve club=1')] });
+  assert.equal(added.state.players.length, 5);
+  // a played player can be renamed, not re-tagged or removed
+  const renamed = reduce(app, { type: 'updatePlayer', id: 'p1', entry: parseEntryLine('Ace') });
+  assert.equal(renamed.state.players[0].name, 'Ace');
+  assert.strictEqual(reduce(app, { type: 'updatePlayer', id: 'p1', entry: parseEntryLine('Ace club=1') }).state, startedState);
+  assert.strictEqual(reduce(app, { type: 'removePlayer', id: 'p1' }).state, startedState);
+  // unplayed players stay fully editable and removable
+  const eve = added.state.players.find(p => p.name === 'Eve');
+  const tagged = reduce(added, { type: 'updatePlayer', id: eve.id, entry: parseEntryLine('Eve club=2') });
+  assert.deepEqual(tagged.state.players.find(p => p.id === eve.id).keys, { club: '2' });
+  assert.equal(reduce(tagged, { type: 'removePlayer', id: eve.id }).state.players.length, 4);
+  // clearing all rounds resets to setup and unfreezes rules
+  const cleared = reduce(app, { type: 'clearRounds', undo: 'Cleared all rounds and scores' });
+  assert.equal(reduce(cleared, { type: 'rulesInput', value: 'fair: time' }).state.rulesText, 'fair: time');
+  assert.equal(reduce(app, { type: 'clearPlayers' }).state, startedState);
+});
+
+test('nextRound: reproducible with a seed and score gating with balance objectives', () => {
   let app = startedApp();
   app = reduce(app, { type: 'nextRound', seed: 123 });
   assert.equal(app.state.rounds.length, 1);
-  assert.equal(app.state.rounds[0].seed, 123);
+  assert.deepEqual(Object.keys(app.state.rounds[0]).sort(), ['bench', 'matches']);
   const round1 = JSON.stringify(app.state.rounds[0]);
 
   let other = startedApp();
@@ -101,15 +130,16 @@ test('nextRound: seed stored, reproducible, and score gating with balance object
   assert.equal(JSON.stringify(other.state.rounds[0]), round1);
 
   // balance objective requires all scores on the last round before the next one
-  app = reduce(app, { type: 'rulesInput', value: 'fair: time\nbalance: matches' });
-  app = reduce(app, { type: 'nextRound', seed: 5 });
-  assert.equal(app.state.rounds.length, 1);
-  assert.equal(derived(app.state).footer.disabled, true);
-  app = reduce(app, { type: 'score', ri: 0, mi: 0, side: 'a', raw: '11' });
-  app = reduce(app, { type: 'score', ri: 0, mi: 0, side: 'b', raw: '5' });
-  assert.equal(derived(app.state).footer.disabled, false);
-  app = reduce(app, { type: 'nextRound', seed: 5 });
-  assert.equal(app.state.rounds.length, 2);
+  let bal = startedApp();
+  bal = reduce(bal, { type: 'rulesInput', value: 'fair: time\nbalance: matches' });
+  bal = reduce(bal, { type: 'nextRound', seed: 5 });
+  assert.equal(bal.state.rounds.length, 1);
+  assert.equal(derived(bal.state).footer.disabled, true);
+  bal = reduce(bal, { type: 'score', ri: 0, mi: 0, side: 'a', raw: '11' });
+  bal = reduce(bal, { type: 'score', ri: 0, mi: 0, side: 'b', raw: '5' });
+  assert.equal(derived(bal.state).footer.disabled, false);
+  bal = reduce(bal, { type: 'nextRound', seed: 5 });
+  assert.equal(bal.state.rounds.length, 2);
 });
 
 test('swap applies structured slots, leaves previous state untouched, and clears pending undo', () => {
@@ -118,7 +148,7 @@ test('swap applies structured slots, leaves previous state untouched, and clears
   app = reduce(app, { type: 'nextRound', seed: 10 });
   const beforeState = app.state;
   const before = JSON.stringify(app.state.rounds[0]);
-  app = reduce(app, { type: 'deleteRound', ri: 1 });
+  app = reduce(app, { type: 'deleteRound', ri: 1, undo: 'Deleted round 2' });
   assert.equal(app.undo.length, 1);
   app = reduce(app, { type: 'swap', ri: 0, a: { mi: 0, side: 'a', idx: 0 }, b: { mi: 0, side: 'b', idx: 0 } });
   assert.notEqual(JSON.stringify(app.state.rounds[0]), before);
@@ -135,13 +165,13 @@ test('deleteRound and clearRounds are undoable; clearRounds returns to setup', (
   app = reduce(app, { type: 'nextRound', seed: 1 });
   app = reduce(app, { type: 'score', ri: 0, mi: 0, side: 'a', raw: '11' });
   app = reduce(app, { type: 'nextRound', seed: 2 });
-  app = reduce(app, { type: 'deleteRound', ri: 0 });
+  app = reduce(app, { type: 'deleteRound', ri: 0, undo: 'Deleted round 1' });
   assert.equal(app.state.rounds.length, 1);
   app = reduce(app, { type: 'undo' });
   assert.equal(app.state.rounds.length, 2);
   assert.equal(app.state.rounds[0].matches[0].sa, 11);
 
-  app = reduce(app, { type: 'clearRounds' });
+  app = reduce(app, { type: 'clearRounds', undo: 'Cleared all rounds and scores' });
   assert.equal(app.state.rounds.length, 0);
   assert.equal(screenOf(app), 'setup');
   app = reduce(app, { type: 'undo' });
@@ -151,7 +181,7 @@ test('deleteRound and clearRounds are undoable; clearRounds returns to setup', (
 test('undo stack is capped and external state clears it', () => {
   let app = startedApp(Array.from({ length: UNDO_LIMIT + 5 }, (_, i) => 'P' + i));
   for (const p of app.state.players.slice()) {
-    app = reduce(app, { type: 'removePlayer', id: p.id });
+    app = reduce(app, { type: 'removePlayer', id: p.id, undo: `Removed ${p.name}` });
   }
   assert.equal(app.undo.length, UNDO_LIMIT);
   const incoming = { ...emptyState() };
@@ -160,66 +190,68 @@ test('undo stack is capped and external state clears it', () => {
   assert.equal(screenOf(app), 'setup');
 });
 
-test('scores, rules and player edits clear pending undo and are not undoable', () => {
+test('non-destructive changes clear pending undo and are not undoable', () => {
   let app = startedApp();
   app = reduce(app, { type: 'nextRound', seed: 1 });
   app = reduce(app, { type: 'nextRound', seed: 2 });
-  app = reduce(app, { type: 'deleteRound', ri: 1 });
+  app = reduce(app, { type: 'deleteRound', ri: 1, undo: 'Deleted round 2' });
+  assert.equal(canUndo(app), true);
   app = reduce(app, { type: 'score', ri: 0, mi: 0, side: 'a', raw: '11' });
   assert.equal(canUndo(app), false);
   app = reduce(app, { type: 'undo' });
   assert.equal(app.state.rounds.length, 1);
   assert.equal(app.state.rounds[0].matches[0].sa, 11);
 
-  app = reduce(app, { type: 'deleteRound', ri: 0 });
+  app = reduce(app, { type: 'deleteRound', ri: 0, undo: 'Deleted round 1' });
   assert.equal(canUndo(app), true);
-  app = reduce(app, { type: 'rulesInput', value: 'fair: time' });
+  app = reduce(app, { type: 'addPlayers', entries: [parseEntryLine('Eve')] });
   assert.equal(canUndo(app), false);
   app = reduce(app, { type: 'undo' });
-  assert.equal(app.state.rulesText, 'fair: time');
   assert.equal(app.state.rounds.length, 0);
 
   app = reduce(app, { type: 'nextRound', seed: 3 });
-  app = reduce(app, { type: 'deleteRound', ri: 0 });
+  assert.equal(app.state.rounds.length, 1);
+  app = reduce(app, { type: 'deleteRound', ri: 0, undo: 'Deleted round 1' });
   assert.equal(canUndo(app), true);
-  app = reduce(app, { type: 'addPlayers', entries: [parseEntryLine('P1')] });
+  app = reduce(app, { type: 'togglePause', id: 'p1' });
   assert.equal(canUndo(app), false);
   app = reduce(app, { type: 'undo' });
-  assert.equal(app.state.players.length, 5);
+  assert.equal(app.state.rounds.length, 0);
+  assert.equal(app.state.players[0].paused, true);
 });
 
 test('destructive undo stacks, survives navigation, and clears on constructive action', () => {
   let app = startedApp();
   app = reduce(app, { type: 'nextRound', seed: 2 });
   app = reduce(app, { type: 'nextRound', seed: 3 });
-  app = reduce(app, { type: 'deleteRound', ri: 1 });
-  assert.equal(app.undo[app.undo.length - 1].label, 'delete round 2');
+  app = reduce(app, { type: 'deleteRound', ri: 1, undo: 'Deleted round 2' });
   assert.equal(app.undo[app.undo.length - 1].message, 'Deleted round 2');
-  app = reduce(app, { type: 'deleteRound', ri: 0 });
+  app = reduce(app, { type: 'deleteRound', ri: 0, undo: 'Deleted round 1' });
   assert.equal(app.undo.length, 2);
-  assert.equal(app.undo[app.undo.length - 1].label, 'delete round 1');
+  assert.equal(app.undo[app.undo.length - 1].message, 'Deleted round 1');
   app = reduce(app, { type: 'nav', screen: 'standings' });
   app = reduce(app, { type: 'nav', screen: 'setup' });
   assert.equal(app.undo.length, 2);
   app = reduce(app, { type: 'undo' });
   assert.equal(app.state.rounds.length, 1);
   assert.equal(app.undo.length, 1);
-  assert.equal(app.undo[app.undo.length - 1].label, 'delete round 2');
+  assert.equal(app.undo[app.undo.length - 1].message, 'Deleted round 2');
   app = reduce(app, { type: 'undo' });
   assert.equal(app.state.rounds.length, 2);
   assert.equal(app.undo.length, 0);
 
-  app = reduce(app, { type: 'deleteRound', ri: 0 });
+  app = reduce(app, { type: 'deleteRound', ri: 0, undo: 'Deleted round 1' });
   assert.equal(canUndo(app), true);
-  const pausedId = app.state.players[0].id;
-  app = reduce(app, { type: 'togglePause', id: pausedId });
+  app = reduce(app, { type: 'togglePause', id: 'p1' });
   assert.equal(canUndo(app), false);
   app = reduce(app, { type: 'undo' });
   assert.equal(app.state.rounds.length, 1);
   assert.equal(app.state.players[0].paused, true);
 
-  app = reduce(app, { type: 'removePlayer', id: app.state.players[1].id });
-  assert.equal(app.undo[app.undo.length - 1].message, 'Removed B');
+  const added = reduce(app, { type: 'addPlayers', entries: [parseEntryLine('Eve')] });
+  const eve = added.state.players.find(p => p.name === 'Eve');
+  const removed = reduce(added, { type: 'removePlayer', id: eve.id, undo: 'Removed Eve' });
+  assert.equal(removed.undo[removed.undo.length - 1].message, 'Removed Eve');
 });
 
 test('import pushes the pre-import state onto undo instead of clearing it', () => {
@@ -228,9 +260,8 @@ test('import pushes the pre-import state onto undo instead of clearing it', () =
   const before = serializeState(app.state);
   const incoming = emptyState();
   incoming.players = [{ id: 'x1', name: 'X', keys: {} }];
-  app = reduce(app, { type: 'importState', state: incoming });
+  app = reduce(app, { type: 'importState', state: incoming, undo: 'Imported tournament' });
   assert.equal(app.state.players[0].name, 'X');
-  assert.equal(app.undo[app.undo.length - 1].label, 'import tournament');
   assert.equal(app.undo[app.undo.length - 1].message, 'Imported tournament');
   app = reduce(app, { type: 'undo' });
   assert.equal(serializeState(app.state), before);
@@ -248,15 +279,13 @@ test('derived snapshot matches direct derivations', () => {
 
 test('parseState round-trips an app state after edits', () => {
   let app = startedApp();
+  app = reduce(app, { type: 'rulesInput', value: 'fair: time\nvariety: opponent' });
   app = reduce(app, { type: 'nextRound', seed: 4 });
-  app = reduce(app, { type: 'rulesInput', value: 'fair: time\nmatch: different club' });
   const parsed = parseState(JSON.stringify(app.state));
-  // players lack a club attribute, so validation blocks but saved data is intact
   assert.equal(parsed.damaged, undefined);
-  assert.equal(parsed.rulesText, 'fair: time\nmatch: different club');
+  assert.equal(parsed.rulesText, 'fair: time\nvariety: opponent');
   assert.equal(parsed.rounds.length, 1);
-  assert.equal(parsed.rounds[0].rulesText, defaultRules('rotating'), 'round keeps the rules in force when generated');
-  assert.equal(parsed.rounds[0].seed, 4);
+  assert.deepEqual(parsed.rounds[0], app.state.rounds[0]);
 });
 
 test('view-only actions never touch persisted state and save failure is tracked', () => {

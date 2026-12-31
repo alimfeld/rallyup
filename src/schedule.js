@@ -1,19 +1,14 @@
-import {
-  parseRules, validateRules, evaluateRules, hardUnitBreaks, hardPairBreaks,
-} from './rules.js';
-import { attrGetter, deriveHistory } from './history.js';
+import { parseRules, validateRules, evaluateRules } from './rules.js';
+import { attrGetter, deriveHistory } from './derive.js';
 import { hasScore } from './standings.js';
 
-// shortcut: exact enumeration below EXACT_BUDGET candidates; larger fields use
-// randomized sampling capped by SAMPLE_TRIALS, plus a backtracking feasibility
-// search capped by HARD_STEPS for hard rules. Budgets are deterministic (no wall
-// clock), so results depend only on the rng. Upgrade to a real local search if
-// soft-rule optimization on large fields matters.
-const EXACT_BUDGET = 60000;
-const SAMPLE_TRIALS = 4000;
-const HARD_STEPS = 200000;
+// shortcut: random restarts + hill climbing with swap moves; deterministic budgets so results
+// depend only on the rng. Upgrade to exact search if optimality on small fields matters.
+const RESTARTS = 8;
+const STEPS = 25;
+const NEIGHBORS = 6;
 
-// Deterministic PRNG so a generated round can be reproduced from its stored seed.
+// Deterministic PRNG so a generated round can be reproduced from its seed.
 export function rngFromSeed(seed) {
   let a = seed >>> 0;
   return () => {
@@ -26,7 +21,6 @@ export function rngFromSeed(seed) {
 }
 
 function tupleCompare(a, b) {
-  if (a.length !== b.length) throw new Error('cost vectors differ in length');
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
   return 0;
 }
@@ -55,156 +49,33 @@ function shuffle(arr, rng) {
   return arr;
 }
 
-function choose(n, k) {
-  k = Math.min(k, n - k);
-  let r = 1;
-  for (let i = 1; i <= k; i++) r = r * (n - k + i) / i;
-  return Math.round(r);
-}
-
-function pairingCount(n) {
-  let r = 1;
-  for (let x = n - 1; x > 1; x -= 2) r *= x;
-  return r;
-}
-
-function* pairings(list) {
-  if (!list.length) { yield []; return; }
-  const [first, ...rest] = list;
-  for (let i = 0; i < rest.length; i++) {
-    const next = rest[i];
-    const rem = rest.slice(0, i).concat(rest.slice(i + 1));
-    for (const p of pairings(rem)) yield [[first, next], ...p];
+// A candidate round is a flat permutation of active player ids: the first k * perMatch
+// slots are the match slots in order, the rest is the bench.
+function toMatches(arr, k, perMatch) {
+  const matches = [];
+  for (let i = 0; i < k; i++) {
+    const o = i * perMatch;
+    matches.push(perMatch === 2
+      ? { a: [arr[o]], b: [arr[o + 1]] }
+      : { a: [arr[o], arr[o + 1]], b: [arr[o + 2], arr[o + 3]] });
   }
+  return matches;
 }
 
-function* combinations(arr, k, start = 0, out = []) {
-  if (out.length === k) { yield out.slice(); return; }
-  for (let i = start; i <= arr.length - (k - out.length); i++) {
-    out.push(arr[i]);
-    yield* combinations(arr, k, i + 1, out);
-    out.pop();
-  }
-}
-
-// All size-k matchings (k disjoint pairs) from list.
-function* matchings(list, k) {
-  if (k === 0) { yield []; return; }
-  if (list.length < 2 * k) return;
-  const [first, ...rest] = list;
-  if (rest.length >= 2 * k) yield* matchings(rest, k);
-  for (let j = 0; j < rest.length; j++) {
-    const rem = rest.slice(0, j).concat(rest.slice(j + 1));
-    if (rem.length < 2 * (k - 1)) continue;
-    for (const m of matchings(rem, k - 1)) yield [[first, rest[j]], ...m];
-  }
-}
-
-function* fixedCandidates(items, k) {
-  for (const matching of matchings(items, k)) {
-    yield matching.map(([u, v]) => ({ a: [u], b: [v] }));
-  }
-}
-
-function* rotatingCandidates(items, k) {
-  for (const subset of combinations(items, 4 * k)) {
-    for (const teams of pairings(subset)) {
-      for (const matching of pairings(teams)) {
-        yield matching.map(([t1, t2]) => ({ a: t1, b: t2 }));
-      }
-    }
-  }
-}
-
-function randomPairs(items, rng) {
-  const a = shuffle(items.slice(), rng);
-  const pairs = [];
-  for (let i = 0; i < a.length; i += 2) pairs.push([a[i], a[i + 1]]);
-  return pairs;
-}
-
-function sampleCandidate(items, k, mode, counts, rng) {
-  const need = mode === 'fixed' ? 2 * k : 4 * k;
-  let chosen;
-  // Mix pure random picks with least-played picks; the small count noise keeps ties rotating.
-  if (rng() < 0.55) {
-    chosen = shuffle(items.slice(), rng).slice(0, need);
-  } else {
-    const keyed = items.map(id => ({ id, key: (counts.get(id) || 0) + rng() * 1.5 }));
-    keyed.sort((a, b) => a.key - b.key);
-    chosen = keyed.slice(0, need).map(x => x.id);
-  }
-  if (mode === 'fixed') {
-    return randomPairs(chosen, rng).map(([u, v]) => ({ a: [u], b: [v] }));
-  }
-  const teams = randomPairs(chosen, rng);
-  return randomPairs(teams, rng).map(([t1, t2]) => ({ a: t1, b: t2 }));
-}
-
-// Find a hard-feasible round for large fields when random sampling misses it.
-function makeHardFinder(activeIds, mode, hardRules, getAttr) {
-  const units = mode === 'fixed'
-    ? activeIds.map(id => [id])
-    : activeIds.flatMap((x, i) => activeIds.slice(i + 1).map(y => [x, y]))
-      .filter(team => !hardUnitBreaks(hardRules, team, getAttr));
-  const compatible = (a, b) => !hardPairBreaks(hardRules, a, b, getAttr);
-
-  return function find(k, rng) {
-    if (units.length < 2 * k) return null;
-    const order = shuffle(units.slice(), rng);
-    const used = new Set();
-    const picked = [];
-    let steps = 0;
-    const overlaps = unit => unit.some(id => used.has(id));
-    const exhausted = () => steps > HARD_STEPS;
-
-    function search(start) {
-      if (picked.length === k) return true;
-      for (let i = start; i < order.length; i++) {
-        if (++steps > HARD_STEPS) return false;
-        const a = order[i];
-        if (overlaps(a)) continue;
-        for (const id of a) used.add(id);
-        for (let j = i + 1; j < order.length; j++) {
-          if (++steps > HARD_STEPS) {
-            for (const id of a) used.delete(id);
-            return false;
-          }
-          const b = order[j];
-          if (overlaps(b) || !compatible(a, b)) continue;
-          for (const id of b) used.add(id);
-          picked.push({ a, b });
-          if (search(i + 1)) return true;
-          picked.pop();
-          for (const id of b) used.delete(id);
-          if (exhausted()) {
-            for (const id of a) used.delete(id);
-            return false;
-          }
-        }
-        for (const id of a) used.delete(id);
-      }
-      return false;
-    }
-
-    return search(0) ? picked.map(m => ({ a: m.a.slice(), b: m.b.slice() })) : null;
-  };
+function swap(arr, i, j) {
+  [arr[i], arr[j]] = [arr[j], arr[i]];
 }
 
 // Shared by generation and post-hoc rule checks so both judge rules identically.
 function buildContext(state, rounds) {
   const parsed = parseRules(state.rulesText ?? '');
   if (parsed.errors.length) return null;
-  const rules = parsed.rules;
-  if (validateRules(state, rules).errors.length) return null;
+  if (validateRules(state, parsed.rules).errors.length) return null;
   const mode = state.mode === 'fixed' ? 'fixed' : 'rotating';
   const activeIds = activeUnits(state).map(p => p.id);
-  const hardRules = rules.filter(r => r.hard);
-  const { counts, missed, lastBench, histBurden, preferPlay, history, ranks } = deriveHistory(state, rounds);
-  const getAttr = attrGetter(null, state);
-  const evalCtx = { getAttr, history, activeIds, missed, preferPlay, lastBench, histBurden, ranks };
-  const evaluate = matches => evaluateRules(rules, matches, evalCtx);
-  return { mode, activeIds, evaluate, counts, rules, hardRules, getAttr };
+  const ctx = { ...deriveHistory(state, rounds), activeIds, getAttr: attrGetter(state) };
+  const evaluate = matches => evaluateRules(parsed.rules, matches, ctx);
+  return { mode, activeIds, evaluate };
 }
 
 /**
@@ -216,60 +87,60 @@ export function generateRound(state, rng = Math.random) {
   const rounds = state.rounds || [];
   const ctx = buildContext(state, rounds);
   if (!ctx) return null;
-  const { mode, activeIds, evaluate, counts, hardRules, getAttr } = ctx;
-  const maxK = Math.floor(Math.min(state.courts ?? 2, Math.floor(activeIds.length / (mode === 'fixed' ? 2 : 4))));
+  const { mode, activeIds, evaluate } = ctx;
+  const perMatch = mode === 'fixed' ? 2 : 4;
+  const maxK = Math.floor(Math.min(state.courts ?? 2, Math.floor(activeIds.length / perMatch)));
   if (maxK < 1) return null;
-  /** @type {any} */
-  let findHard = null;
 
   for (let k = maxK; k >= 1; k--) {
-    const exactCount = mode === 'fixed'
-      ? choose(activeIds.length, 2 * k) * pairingCount(2 * k)
-      : choose(activeIds.length, 4 * k) * pairingCount(4 * k) * pairingCount(2 * k);
-    /** @type {any} */
-    let best = null;
-    let ties = 0;
-    // Reservoir-sample equally optimal arrangements so the seed varies ties while staying reproducible.
-    let feasibleSeen = false;
-    const consider = matches => {
-      const res = evaluate(matches);
-      if (res.hardBroken) return;
-      feasibleSeen = true;
-      const cmp = best ? tupleCompare(res.cost, best.cost) : -1;
-      if (cmp < 0) {
-        best = { matches, cost: res.cost };
-        ties = 1;
-      } else if (cmp === 0) {
-        ties++;
-        if (rng() < 1 / ties) best = { matches, cost: res.cost };
-      }
+    const score = arr => {
+      const res = evaluate(toMatches(arr, k, perMatch));
+      return [res.hard, ...res.cost];
     };
-    if (exactCount <= EXACT_BUDGET) {
-      const gen = mode === 'fixed' ? fixedCandidates(activeIds, k) : rotatingCandidates(activeIds, k);
-      for (const matches of gen) consider(matches);
-    } else {
-      // Rejection-sample hard-feasible arrangements, then optimize soft rules over them.
-      for (let trial = 0; trial < SAMPLE_TRIALS; trial++) {
-        consider(sampleCandidate(activeIds, k, mode, counts, rng));
-      }
-      if (!feasibleSeen && hardRules.length) {
-        if (!findHard) findHard = makeHardFinder(activeIds, mode, hardRules, getAttr);
-        for (let trial = 0; trial < SAMPLE_TRIALS; trial++) {
-          const matches = findHard(k, rng);
-          if (!matches) break;
-          consider(matches);
+    /** @type {string[] | null} */
+    let best = null;
+    /** @type {number[] | null} */
+    let bestCost = null;
+    let ties = 0;
+    const consider = (arr, cost) => {
+      if (cost[0] > 0) return;
+      // Reservoir-sample equally good arrangements so the rng varies ties.
+      const cmp = bestCost ? tupleCompare(cost, bestCost) : -1;
+      if (cmp < 0) { best = arr.slice(); bestCost = cost; ties = 1; }
+      else if (cmp === 0) { ties++; if (rng() < 1 / ties) { best = arr.slice(); bestCost = cost; } }
+    };
+    for (let restart = 0; restart < RESTARTS; restart++) {
+      const arr = shuffle(activeIds.slice(), rng);
+      let cost = score(arr);
+      consider(arr, cost);
+      for (let step = 0; step < STEPS; step++) {
+        let bi = -1, bj = -1;
+        /** @type {number[] | null} */
+        let bc = null;
+        for (let n = 0; n < NEIGHBORS; n++) {
+          const i = Math.floor(rng() * arr.length), j = Math.floor(rng() * arr.length);
+          if (i === j) continue;
+          swap(arr, i, j);
+          const c = score(arr);
+          swap(arr, i, j);
+          if (tupleCompare(c, cost) < 0 && (!bc || tupleCompare(c, bc) < 0)) { bi = i; bj = j; bc = c; }
         }
+        if (bc) { swap(arr, bi, bj); cost = bc; }
+        else {
+          // Kick: accept a random swap to leave a local minimum.
+          const i = Math.floor(rng() * arr.length), j = Math.floor(rng() * arr.length);
+          if (i === j) continue;
+          swap(arr, i, j);
+          cost = score(arr);
+        }
+        consider(arr, cost);
       }
     }
-    if (!best) continue;
+    if (!best || !bestCost) continue;
 
-    const used = new Set(best.matches.flatMap(m => [...m.a, ...m.b]));
-    return {
-      matches: best.matches.map(m => ({ a: m.a.slice(), b: m.b.slice() })),
-      bench: activeIds.filter(id => !used.has(id)),
-      rulesText: state.rulesText,
-      keys: Object.fromEntries((state.players || []).map(p => [p.id, { ...(p.keys || {}) }])),
-    };
+    const chosen = /** @type {string[]} */ (best);
+    const used = new Set(chosen.slice(0, k * perMatch));
+    return { matches: toMatches(chosen, k, perMatch), bench: activeIds.filter(id => !used.has(id)) };
   }
   return null;
 }
@@ -279,7 +150,7 @@ export function generateRound(state, rng = Math.random) {
 export function swapRound(state, ri, a, b) {
   const rounds = state.rounds || [];
   const round = rounds[ri];
-  if (!round || typeof round.rulesText !== 'string') return false;
+  if (!round) return false;
   const slot = s => {
     if (!s) return null;
     if (s.bench !== undefined) {

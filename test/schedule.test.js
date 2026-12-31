@@ -38,7 +38,7 @@ test('default rules rotating doubles: fair bench, no repeated partners', () => {
   assert.equal(new Set(partners).size, partners.length, 'no repeated partners: ' + partners);
 });
 
-test('exact-budget fields are deterministic per seed, ties vary by seed', () => {
+test('generated rounds are deterministic per seed, ties vary by seed', () => {
   const rot = { mode: 'rotating', courts: 2, players: players(10), rulesText: defaultRules('rotating'), rounds: [] };
   assert.deepEqual(generateRound(rot, rngFromSeed(1)), generateRound(rot, rngFromSeed(1)));
   assert.deepEqual(generateRound(rot, rngFromSeed(2)), generateRound(rot, rngFromSeed(2)));
@@ -186,7 +186,7 @@ test('infeasible max court count falls back to a smaller court count', () => {
     ...Array.from({ length: 22 }, (_, i) => ({ id: 'm' + i, name: 'm' + i, keys: { gender: 'm' } })),
   ];
   const state = { mode: 'rotating', courts: 2, players: ps, rulesText: 'team!: gender.m with gender.f', rounds: [] };
-  const round = generateRound(state, () => 0.5);
+  const round = generateRound(state, seeded(5));
   assert.ok(round);
   assert.equal(round.matches.length, 1);
   for (const m of round.matches) for (const team of [m.a, m.b]) {
@@ -194,18 +194,17 @@ test('infeasible max court count falls back to a smaller court count', () => {
   }
 });
 
-test('hard-rule finder runs when sampling misses at a smaller court count', () => {
+test('tight hard rules still fill a smaller court count', () => {
   const ps = [
     ...Array.from({ length: 22 }, (_, i) => ({ id: 'm' + i, name: 'm' + i, keys: { gender: 'm' } })),
     { id: 'f0', name: 'f0', keys: { gender: 'f' } }, { id: 'f1', name: 'f1', keys: { gender: 'f' } },
   ];
   const state = { mode: 'rotating', courts: 2, players: ps, rulesText: 'team!: gender.m with gender.f', rounds: [] };
-  // 0.99 makes sampling always pick the first ids (all gender=m), so only the finder can succeed.
-  const round = generateRound(state, () => 0.99);
+  const round = generateRound(state, seeded(9));
   assert.ok(round);
   assert.equal(round.matches.length, 1);
   for (const m of round.matches) for (const team of [m.a, m.b]) {
     assert.equal(team.map(id => ps.find(p => p.id === id).keys.gender).sort().join(''), 'fm');
   }
-  assert.deepEqual(generateRound(state, () => 0.99), round);
+  assert.deepEqual(generateRound(state, seeded(9)), round);
 });

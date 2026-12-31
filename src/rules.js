@@ -34,7 +34,7 @@ const ruleFactories = {
 function tokenHas(id, tok, getAttr) { return getAttr(id, tok.key) === tok.value; }
 function teamHas(team, tok, getAttr) { return team.some(id => tokenHas(id, tok, getAttr)); }
 
-export function withOffends(rule, team, getAttr) {
+function withOffends(rule, team, getAttr) {
   if (team.length < 2) return false;
   const [x, y] = team;
   const xa = tokenHas(x, rule.a, getAttr), xb = tokenHas(x, rule.b, getAttr);
@@ -44,7 +44,7 @@ export function withOffends(rule, team, getAttr) {
     : (xa && !yb) || (xb && !ya) || (ya && !xb) || (yb && !xa);
 }
 
-export function againstOffence(rule, A, B, getAttr) {
+function againstOffence(rule, A, B, getAttr) {
   if (!rule.neg) {
     const offA = (teamHas(A, rule.a, getAttr) && !teamHas(B, rule.b, getAttr)) ||
       (teamHas(A, rule.b, getAttr) && !teamHas(B, rule.a, getAttr));
@@ -58,7 +58,7 @@ export function againstOffence(rule, A, B, getAttr) {
 }
 
 // Team-scope relative rule: missing values are offences; otherwise compare the partners.
-export function teamRelOffence(rule, team, getAttr) {
+function teamRelOffence(rule, team, getAttr) {
   if (team.length < 2) return null;
   const missing = team.filter(id => getAttr(id, rule.key) === undefined);
   if (missing.length) return { missing };
@@ -68,7 +68,7 @@ export function teamRelOffence(rule, team, getAttr) {
 }
 
 // Match-scope relative rule over every opposing pair: missing values are offences.
-export function matchRelOffence(rule, A, B, getAttr) {
+function matchRelOffence(rule, A, B, getAttr) {
   const missing = [...A, ...B].filter(id => getAttr(id, rule.key) === undefined);
   if (missing.length) return { missing };
   for (const x of A) for (const y of B) {
@@ -76,24 +76,6 @@ export function matchRelOffence(rule, A, B, getAttr) {
     if (rule.type === 'same' ? !eq : eq) return {};
   }
   return null;
-}
-
-// Which teams are legal on their own (with / team same-different) and which pairings of
-// teams are legal (against / match same-different). Shared by hard-rule search and scoring.
-export function hardUnitBreaks(hardRules, unit, getAttr) {
-  return hardRules.some(r =>
-    (r.type === 'with' && withOffends(r, unit, getAttr)) ||
-    ((r.type === 'same' || r.type === 'different') && r.scope === 'team' && !!teamRelOffence(r, unit, getAttr)));
-}
-
-export function hardPairBreaks(hardRules, a, b, getAttr) {
-  return hardRules.some(r => {
-    if (r.type === 'against') {
-      const { offA, offB } = againstOffence(r, a, b, getAttr);
-      return offA || offB;
-    }
-    return (r.type === 'same' || r.type === 'different') && r.scope === 'match' && !!matchRelOffence(r, a, b, getAttr);
-  });
 }
 
 function balanceValue(rule, strengths) {
@@ -321,9 +303,9 @@ function relationEvaluate(rule, { matches, getAttr, mark, charge, out }) {
 
 /**
  * Single evaluation path shared by the scheduler and the violation display.
- * Hard rules only report violations (hardBroken); soft rules contribute their cost
- * block in rule order and accumulate charges. ctx may omit scheduling-only fields.
- * @returns {{ marks: any[] | null, charges: Map<string, number>, cost: number[], hardBroken: boolean }}
+ * Hard rules only count violations; soft rules contribute their cost block in rule
+ * order and accumulate charges. ctx may omit scheduling-only fields.
+ * @returns {{ marks: any[] | null, charges: Map<string, number>, cost: number[], hard: number }}
  */
 export function evaluateRules(rules, matches, ctx, opts = {}) {
   const c = {
@@ -344,7 +326,7 @@ export function evaluateRules(rules, matches, ctx, opts = {}) {
   const charges = new Map();
   const blocks = [];
   let burdenBlock = -1;
-  let hardBroken = false;
+  let hard = 0;
   for (const rule of rules) {
     const desc = RULE_TYPES[rule.type];
     if (!desc) continue;
@@ -357,10 +339,7 @@ export function evaluateRules(rules, matches, ctx, opts = {}) {
       : () => {};
     if (desc.deferred) { burdenBlock = blocks.length; blocks.push(null); continue; }
     const res = desc.evaluate(rule, { ...c, mark, charge, out });
-    if (rule.hard) {
-      if (out.count) hardBroken = true;
-      continue;
-    }
+    if (rule.hard) { hard += out.count; continue; }
     blocks.push(res ?? [out.count]);
   }
   if (burdenBlock >= 0) {
@@ -369,7 +348,7 @@ export function evaluateRules(rules, matches, ctx, opts = {}) {
       .sort((a, b) => b - a);
     blocks[burdenBlock] = burdens;
   }
-  return { marks, charges, cost: blocks.flat(), hardBroken };
+  return { marks, charges, cost: blocks.flat(), hard };
 }
 
 // --- parsing ---

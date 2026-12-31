@@ -18,9 +18,6 @@ export interface Match { a: string[]; b: string[]; sa?: number | null; sb?: numb
 export interface Round {
   matches: Match[];
   bench: string[];
-  rulesText: string;
-  keys?: Record<string, Record<string, string>>;
-  seed?: number;
 }
 
 export interface RuleIssue { line?: number; message: string }
@@ -42,7 +39,7 @@ export interface TournamentState {
 
 export interface Slot { mi?: number; side?: 'a' | 'b'; idx?: number; bench?: number }
 
-export interface UndoEntry { state: TournamentState; label: string; message: string }
+export interface UndoEntry { state: TournamentState; message: string }
 
 export interface View {
   screen: 'setup' | 'play' | 'standings';

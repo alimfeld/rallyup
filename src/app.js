@@ -3,13 +3,13 @@ import { useState, useEffect, useRef, useContext, useMemo } from 'preact/hooks';
 import htm from 'htm';
 import {
   MODES, entryText, unit, plural, swapGroupsFor, playSummary, scoreFromInput,
-  swapSlotEnabled, participated, parseEntryLine, parseEntryLines, entriesError,
+  swapSlotEnabled, participated, parseEntryLine, parseEntryLines, entriesError, playerEditError,
   slotKey, sameSlot,
 } from './model.js';
 import { defaultRules, describeViolation } from './rules.js';
 import { computeStandings, rankStandings, standingsGroups, isMatchDone, hasScore } from './standings.js';
 import { serializeState, importState } from './storage.js';
-import { screenOf, derived, randomSeed } from './ui.js';
+import { screenOf, derived } from './ui.js';
 
 const html = htm.bind(h);
 /** @type {import('preact').Context<import('./types').AppCtx>} */
@@ -87,7 +87,7 @@ function importStateFile(dispatch) {
     if (!file) return;
     const res = importState(await file.text());
     if (res.error) { alert(res.error); return; }
-    dispatch({ type: 'importState', state: res.state });
+    dispatch({ type: 'importState', state: res.state, undo: 'Imported tournament' });
   });
   input.click();
 }
@@ -282,7 +282,7 @@ function SetupScreen() {
   const submit = () => {
     const parsed = parseEntryLine(playerInput);
     if (parsed.error) { setAddError(parsed.error); return; }
-    const err = entriesError(state, [parsed], editingId);
+    const err = editingId ? playerEditError(state, editingId, parsed) : entriesError(state, [parsed]);
     if (err) { setAddError(err); return; }
     if (editingId) dispatch({ type: 'updatePlayer', id: editingId, entry: parsed });
     else dispatch({ type: 'addPlayers', entries: [parsed] });
@@ -307,7 +307,7 @@ function SetupScreen() {
   };
   const onRosterAction = (p, canPause) => {
     if (canPause) { dispatch({ type: 'togglePause', id: p.id }); return; }
-    dispatch({ type: 'removePlayer', id: p.id });
+    dispatch({ type: 'removePlayer', id: p.id, undo: `Removed ${p.name}` });
     if (editingId === p.id) clearEdit();
   };
 
@@ -324,7 +324,7 @@ function SetupScreen() {
     </header>
     <div class="setup-grid">
     <div class="setup-col">
-    ${isStarted && html`<p class="hint">Changes apply to future rounds.</p>`}
+    ${isStarted && html`<p class="hint" id="locked-hint">Rules and played players' attributes are fixed. Delete all rounds to edit them.</p>`}
     ${!isStarted && html`
     <section class="setup-section">
       <h2 class="section-title">Format</h2>
@@ -351,19 +351,22 @@ function SetupScreen() {
       ${state.players.length > 0 && html`<${RosterTable} editingId=${editingId} onEdit=${startEdit} onAction=${onRosterAction} />`}
       ${state.players.length > 0 && !isStarted && html`
       <div class="section-actions">
-        <button type="button" class="ghost section-btn" onClick=${() => { dispatch({ type: 'clearPlayers' }); clearEdit(); }}><${TRASH_ICON} /><span>Delete all</span></button>
+        <button type="button" class="ghost section-btn" onClick=${() => {
+          dispatch({ type: 'clearPlayers', undo: `Deleted all ${state.players.length} ${unit(state)}${plural(state.players.length)}` });
+          clearEdit();
+        }}><${TRASH_ICON} /><span>Delete all</span></button>
       </div>`}
     </section>
     </div>
     <div class="setup-col">
     <section class="setup-section">
       <h2 class="section-title"><label for="rules">Rules</label> <span class="section-count" id="rules-count">${info.rules.length} rule${plural(info.rules.length)}</span></h2>
-      <textarea id="rules" spellcheck="false" aria-describedby="rules-msg" aria-invalid=${info.errors.length ? 'true' : 'false'}
-        value=${state.rulesText} onInput=${e => dispatch({ type: 'rulesInput', value: e.target.value })}></textarea>
+      <textarea id="rules" spellcheck="false" aria-describedby=${isStarted ? 'rules-msg locked-hint' : 'rules-msg'} aria-invalid=${info.errors.length ? 'true' : 'false'}
+        readOnly=${isStarted} value=${state.rulesText} onInput=${e => dispatch({ type: 'rulesInput', value: e.target.value })}></textarea>
       <div class="rules-msg" id="rules-msg"><${RulesMsg} /></div>
       ${rulesHelpOpen && html`<${HelpDialog} onClose=${() => setRulesHelpOpen(false)} />`}
       <div class="section-actions">
-        <button type="button" class="ghost section-btn" id="defaults-rules" hidden=${state.rulesText === defaultRules(state.mode)} onClick=${() => dispatch({ type: 'defaultsRules' })}><${DEFAULT_ICON} /><span>Defaults</span></button>
+        ${!isStarted && html`<button type="button" class="ghost section-btn" id="defaults-rules" hidden=${state.rulesText === defaultRules(state.mode)} onClick=${() => dispatch({ type: 'defaultsRules', undo: 'Replaced rules with defaults' })}><${DEFAULT_ICON} /><span>Defaults</span></button>`}
         <button type="button" class="ghost section-btn" onClick=${() => setRulesHelpOpen(true)}><${HELP_ICON} /><span>Syntax</span></button>
       </div>
     </section>
@@ -373,7 +376,7 @@ function SetupScreen() {
       <div class="section-actions">
         <button type="button" class="ghost section-btn" onClick=${() => exportStateFile(state)}><${SHARE_ICON} /><span>Export</span></button>
         <button type="button" class="ghost section-btn" onClick=${() => importStateFile(dispatch)}><${IMPORT_ICON} /><span>Import</span></button>
-        ${isStarted && html`<button type="button" class="ghost section-btn" onClick=${() => dispatch({ type: 'clearRounds' })} aria-label="Delete all rounds & scores"><${TRASH_ICON} /><span>Delete</span></button>`}
+        ${isStarted && html`<button type="button" class="ghost section-btn" onClick=${() => dispatch({ type: 'clearRounds', undo: 'Cleared all rounds and scores' })} aria-label="Delete all rounds & scores"><${TRASH_ICON} /><span>Delete</span></button>`}
       </div>
     </section>
     </div>
@@ -495,7 +498,7 @@ function PlayFooter() {
   const { label, disabled, hint } = dv.footer;
   const err = !!app.view.errorMsg || dv.info.errors.length > 0;
   const text = app.view.errorMsg || hint || '';
-  const onNext = () => dispatch({ type: 'nextRound', seed: randomSeed() });
+  const onNext = () => dispatch({ type: 'nextRound' });
   return html`
   <footer class="bar"><div class="inner">
     <p class=${`hint${err ? ' error' : ''}`} id="next-hint" role="status" aria-live="polite">${text ? (err ? html`<${Alert} text=${text} />` : text) : null}</p>
@@ -529,7 +532,7 @@ function PlayScreen() {
     setSelected({ ri, slot });
     return;
   };
-  const onDelete = ri => { setSelected(null); dispatch({ type: 'deleteRound', ri }); };
+  const onDelete = ri => { setSelected(null); dispatch({ type: 'deleteRound', ri, undo: `Deleted round ${ri + 1}` }); };
   const past = [];
   for (let ri = last - 1; ri >= 0; ri--) past.push(ri);
   return html`
@@ -650,7 +653,7 @@ function UndoSnackbar() {
   return html`
   <div class="toast" role="status" aria-live="polite">
     <span>${entry.message}</span>
-    <button type="button" class="toast-undo" aria-label=${`Undo: ${entry.label}`} onClick=${() => dispatch({ type: 'undo' })}>Undo</button>
+    <button type="button" class="toast-undo" aria-label="Undo" onClick=${() => dispatch({ type: 'undo' })}>Undo</button>
   </div>`;
 }
 

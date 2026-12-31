@@ -18,7 +18,7 @@ import {
 import {
   footerState, modeLabel, parseEntryLine, parseEntryLines, playersText,
   swapSlotEnabled, scoreFromInput, clampCourts, playSummary, sortPlayers,
-  emptyState, addPlayers, editPlayer, removePlayer, togglePaused, setMode, setScore, deleteRound,
+  emptyState, addPlayers, editPlayer, playerEditError, removePlayer, togglePaused, setMode, setScore, deleteRound,
 } from '../src/model.js';
 import {
   ids, players, gamesPlayed, allIds, seeded, pairKey, withRules,
@@ -121,7 +121,7 @@ test('state transitions: players, pause, mode, score, delete', () => {
   setMode(st, 'fixed');
   assert.equal(st.mode, 'fixed');
   assert.ok(!st.rulesText.includes('variety: partner'), 'mode switch swaps default rules before start');
-  st.rounds.push({ matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'] }], bench: [], rulesText: '' });
+  st.rounds.push({ matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'] }], bench: [] });
   assert.equal(setScore(st, 0, 0, 'a', '11'), null);
   assert.equal(st.rounds[0].matches[0].sa, 11);
   assert.equal(setScore(st, 0, 0, 'b', '-3'), '0');
@@ -130,4 +130,15 @@ test('state transitions: players, pause, mode, score, delete', () => {
   assert.equal(st.rounds[0].matches[0].sb, null);
   assert.equal(deleteRound(st, 0), true);
   assert.equal(deleteRound(st, 0), false);
+});
+
+test('played players can be renamed but not re-tagged', () => {
+  const s = emptyState();
+  addPlayers(s, [{ name: 'Alice', keys: { club: '1' } }, { name: 'Bob', keys: { club: '2' } }]);
+  s.rounds.push({ matches: [{ a: ['p1'], b: ['p2'] }], bench: [] });
+  assert.equal(playerEditError(s, 'p1', { name: 'Alice B', keys: { club: '1' } }), '');
+  assert.equal(editPlayer(s, 'p1', { name: 'Alice B', keys: { club: '1' } }), '');
+  assert.equal(s.players[0].name, 'Alice B');
+  assert.match(editPlayer(s, 'p1', { name: 'Alice B', keys: { club: '2' } }), /Attributes are fixed/);
+  assert.deepEqual(s.players[0].keys, { club: '1' });
 });

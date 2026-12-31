@@ -40,6 +40,7 @@ function* randomCases(rng, count) {
     if (rng() < 0.25) rules.push('balance: matches');
     // Hard rule on same/different only if the key exists on everyone (it does here).
     if (rng() < 0.2) rules.push(`match!: different club`);
+    if (!fixed && rng() < 0.2) rules.push(`team!: different gender`);
 
     const rulesText = rules.join('\n');
     const parsed = parseRules(rulesText);
@@ -81,10 +82,9 @@ test('fuzz: generated rounds partition active units and satisfy hard rules', () 
       assert.equal(m.b.length, sideSize);
     }
     assert.ok(round.matches.length <= state.courts);
-    assert.equal(round.rulesText, state.rulesText);
-    assert.deepEqual(round.keys, Object.fromEntries(state.players.map(p => [p.id, p.keys])));
+    assert.deepEqual(Object.keys(round).sort(), ['bench', 'matches']);
 
-    // hard rules never break
+    // hard rules never break (checked through the same evaluator the UI marks use)
     const viols = roundViolations(round, state, state.rounds);
     assert.ok(!viols.some(v => v.hard), 'hard violation: ' + JSON.stringify(viols));
 

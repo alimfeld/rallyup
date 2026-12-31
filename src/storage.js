@@ -3,11 +3,7 @@ import { cleanTag } from './rules.js';
 import { hasScore } from './standings.js';
 
 export const STORE_KEY = 'rallyup';
-export const LEGACY_STORE_KEYS = ['rallyup-v8'];
 export const BACKUP_KEY = `${STORE_KEY}-damaged`;
-export const SCHEMA_VERSION = 2;
-
-// --- persisted schema: { mode, courts, players, rulesText, rounds } ---
 
 const isObj = v => v != null && typeof v === 'object' && !Array.isArray(v);
 const ID_RE = /^[\w-]+$/;
@@ -67,7 +63,6 @@ function readRounds(raw, ids, sideSize) {
     [...m.a, ...m.b].every(id => ids.has(id)) && validScore(m.sa) && validScore(m.sb);
   const validRound = r => {
     if (!r || !Array.isArray(r.matches) || !Array.isArray(r.bench)) return false;
-    if (typeof r.rulesText !== 'string') return false;
     if (!r.matches.every(validMatch) || !r.bench.every(id => ids.has(id))) return false;
     const used = [...r.bench, ...r.matches.flatMap(m => [...m.a, ...m.b])];
     return new Set(used).size === used.length;
@@ -76,48 +71,9 @@ function readRounds(raw, ids, sideSize) {
   const rounds = [];
   for (const r of Array.isArray(raw) ? raw : []) {
     if (!validRound(r)) { damaged = true; continue; }
-    let keys;
-    if (r.keys != null) {
-      if (!isObj(r.keys)) damaged = true;
-      else {
-        keys = {};
-        for (const [id, obj] of Object.entries(r.keys)) {
-          if (!isObj(obj)) { damaged = true; continue; }
-          if (!ids.has(id)) continue; // removed player: stale snapshot entry
-          const clean = {};
-          for (const [rawKey, rawVal] of Object.entries(obj)) {
-            const key = cleanTag(rawKey), val = cleanTag(rawVal);
-            if (!key || !val) { damaged = true; continue; }
-            clean[key] = val;
-          }
-          keys[id] = clean;
-        }
-      }
-    }
-    const out = { matches: r.matches.map(copyMatch), bench: [...r.bench], rulesText: r.rulesText };
-    if (keys) out.keys = keys;
-    if (r.seed != null) {
-      if (Number.isFinite(r.seed)) out.seed = r.seed;
-      else damaged = true;
-    }
-    rounds.push(out);
+    rounds.push({ matches: r.matches.map(copyMatch), bench: [...r.bench] });
   }
   return { rounds, damaged };
-}
-
-// Each entry migrates version N to N+1; add steps here when the shape changes.
-const MIGRATIONS = {};
-
-function migrate(saved) {
-  let version = saved.version == null ? 1 : saved.version;
-  if (!Number.isInteger(version) || version < 1 || version > SCHEMA_VERSION) return null;
-  let cur = saved;
-  while (version < SCHEMA_VERSION) {
-    const step = MIGRATIONS[version];
-    cur = step ? step(cur) : cur;
-    version++;
-  }
-  return cur;
 }
 
 /**
@@ -130,8 +86,6 @@ export function parseState(raw) {
   let saved;
   try { saved = JSON.parse(raw); } catch { return damagedState(); }
   if (!isObj(saved)) return damagedState();
-  saved = migrate(saved);
-  if (!saved) return damagedState();
   let damaged = false;
 
   const s = emptyState();
@@ -159,7 +113,6 @@ export function parseState(raw) {
 
 export function serializeState(s) {
   return JSON.stringify({
-    version: SCHEMA_VERSION,
     mode: s.mode, courts: s.courts, players: s.players, rulesText: s.rulesText, rounds: s.rounds,
   });
 }
