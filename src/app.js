@@ -8,7 +8,7 @@ import {
 import { defaultRules } from './rules.js';
 import { computeStandings, rankStandings, standingsGroups, isMatchDone, hasScore } from './standings.js';
 import { serializeState, importState } from './storage.js';
-import { screenOf, canUndo, derived, randomSeed } from './ui.js';
+import { screenOf, derived, randomSeed } from './ui.js';
 
 const html = htm.bind(h);
 /** @type {import('preact').Context<import('./types').AppCtx>} */
@@ -23,7 +23,6 @@ function Alert({ text }) {
 
 // --- icons ---
 const svg = body => () => html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
-const UNDO_ICON = svg(html`<${Fragment}><path d="M9 14 4 9l5-5" /><path d="M4 9h10a6 6 0 0 1 0 12h-3" /></${Fragment}>`);
 const STANDINGS_ICON = svg(html`<${Fragment}><path d="M4 20h16" /><path d="M7 20v-7" /><path d="M12 20V4" /><path d="M17 20v-10" /></${Fragment}>`);
 const PAUSE_ICON = svg(html`<path d="M9 5v14M15 5v14" />`);
 const RESUME_ICON = () => html`<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>`;
@@ -331,8 +330,7 @@ function SetupScreen() {
     <section class="setup-section">
       <h2 class="section-title"><label for="rules">Rules</label> <span class="section-count" id="rules-count">${info.rules.length} rule${plural(info.rules.length)}</span></h2>
       <textarea id="rules" spellcheck="false" aria-describedby="rules-msg" aria-invalid=${info.errors.length ? 'true' : 'false'}
-        value=${state.rulesText} onInput=${e => dispatch({ type: 'rulesInput', value: e.target.value })}
-        onBlur=${() => dispatch({ type: 'endEdit' })}></textarea>
+        value=${state.rulesText} onInput=${e => dispatch({ type: 'rulesInput', value: e.target.value })}></textarea>
       <div class="rules-msg" id="rules-msg"><${RulesMsg} /></div>
       ${view.rulesHelpOpen && html`<${HelpDialog} onClose=${() => dispatch({ type: 'closeRulesHelp' })} />`}
       <div class="section-actions">
@@ -400,7 +398,6 @@ function MatchCard({ m, mi, ri, marks }) {
           const target = score == null ? '' : String(score);
           if (e.target.value !== target) e.target.value = target;
         }}
-        onBlur=${() => dispatch({ type: 'endEdit' })}
         aria-label=${`Court ${mi + 1}, side ${side === 'a' ? 1 : 2}, score for ${nameList}`} />
     </div>`;
   };
@@ -485,26 +482,17 @@ function RoundSection({ ri, current, marks }) {
   </section>`;
 }
 
-function UndoButton() {
-  const { app, dispatch } = useCtx();
-  if (!canUndo(app)) return null;
-  const label = `Undo: ${app.undo[app.undo.length - 1].label}`;
-  return html`<button type="button" class="icon-btn" onClick=${() => dispatch({ type: 'undo' })} aria-label=${label} title=${label}><${UNDO_ICON} /></button>`;
-}
-
 function HeaderActions({ back = false }) {
   const { app, dispatch } = useCtx();
   if (back) {
     return html`
     <nav class="header-actions" aria-label="Screens">
-      <${UndoButton} />
       <button type="button" class="icon-btn" onClick=${() => dispatch({ type: 'nav', screen: 'play' })} aria-label="Back to Play" title="Back to Play"><${REMOVE_ICON} /></button>
     </nav>`;
   }
-  if (!started(app.state) && !canUndo(app)) return null;
+  if (!started(app.state)) return null;
   return html`
   <nav class="header-actions" aria-label="Screens">
-    <${UndoButton} />
     <button type="button" class="icon-btn" onClick=${() => { if (screenOf(app) !== 'standings') dispatch({ type: 'nav', screen: 'standings', focusId: 'standings-heading' }); }} aria-label="Standings" title="Standings"><${STANDINGS_ICON} /></button>
     <button type="button" class="icon-btn" onClick=${() => { if (screenOf(app) !== 'setup') dispatch({ type: 'nav', screen: 'setup', focusId: 'setup-heading' }); }} aria-label="Setup" title="Setup"><${COG_ICON} /></button>
   </nav>`;
@@ -634,19 +622,14 @@ function StandingsScreen() {
   </${Fragment}>`;
 }
 
-function ToastBar() {
+function UndoSnackbar() {
   const { app, dispatch } = useCtx();
-  const toast = app.view.toast;
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => dispatch({ type: 'dismissToast', seq: toast.seq }), 5000);
-    return () => clearTimeout(t);
-  }, [toast?.seq]);
-  if (!toast) return null;
+  const entry = app.undo[app.undo.length - 1];
+  if (!entry) return null;
   return html`
   <div class="toast" role="status" aria-live="polite">
-    <span>${toast.text}</span>
-    ${toast.undoable && html`<button type="button" class="toast-undo" onClick=${() => dispatch({ type: 'undo' })}>Undo</button>`}
+    <span>${entry.message}</span>
+    <button type="button" class="toast-undo" aria-label=${`Undo: ${entry.label}`} onClick=${() => dispatch({ type: 'undo' })}>Undo</button>
   </div>`;
 }
 
@@ -693,7 +676,7 @@ export function mountApp(store) {
     const names = useMemo(() => new Map(app.state.players.map(p => [p.id, p.name])), [app.state.players]);
     const ctx = useMemo(() => ({ app, dispatch: store.dispatch, names }), [app, names]);
     useEffect(() => { applyFx(app); }, [app.view.fx]);
-    return html`<${Ctx.Provider} value=${ctx}><${Banner} /><${ToastBar} /><${Body} /></${Ctx.Provider}>`;
+    return html`<${Ctx.Provider} value=${ctx}><${Banner} /><${UndoSnackbar} /><${Body} /></${Ctx.Provider}>`;
   }
   const container = document.getElementById('app');
   if (container) render(html`<${Root} />`, container);

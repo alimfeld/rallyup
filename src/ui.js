@@ -17,7 +17,6 @@ export function initialView() {
     screen: 'play', editingId: null, selected: null, addError: '', errorMsg: '',
     playerInput: '', rulesHelpOpen: false, violationsAt: null,
     standingsAttr: null, standingsFilter: null, saveFailed: false,
-    editKey: null, toast: null,
     fx: { seq: 0, focus: null, scrollTop: false },
   };
 }
@@ -71,12 +70,8 @@ function nextApp(app) {
   return { state: { ...app.state }, view: { ...app.view }, undo: app.undo };
 }
 
-function pushUndo(next, app, label) {
-  next.undo = [...app.undo, { state: serializeState(app.state), label }].slice(-UNDO_LIMIT);
-}
-
-function showToast(next, text, undoable = false) {
-  next.view.toast = { seq: (next.view.toast?.seq || 0) + 1, text, undoable };
+function pushUndo(next, app, label, message) {
+  next.undo = [...app.undo, { state: serializeState(app.state), label, message }].slice(-UNDO_LIMIT);
 }
 
 const clonePlayers = state => state.players.map(p => ({ ...p, keys: { ...(p.keys || {}) } }));
@@ -105,7 +100,7 @@ function sanitizeView(v, s) {
  * @param {import('./types').Action} action
  * @returns {import('./types').App}
  */
-function applyAction(app, action) {
+export function reduce(app, action) {
   const { state, view } = app;
   switch (action.type) {
     case 'nav': {
@@ -120,8 +115,7 @@ function applyAction(app, action) {
       const next = nextApp(app);
       next.state.rulesText = action.value;
       next.view.errorMsg = '';
-      if (view.editKey !== 'rules') pushUndo(next, app, 'edit rules');
-      next.view.editKey = 'rules';
+      next.undo = [];
       return next;
     }
     case 'playerInput': {
@@ -150,9 +144,8 @@ function applyAction(app, action) {
       const next = {
         state: draft,
         view: { ...view, editingId: null, addError: '', errorMsg: '', playerInput: '' },
-        undo: app.undo,
+        undo: [],
       };
-      pushUndo(next, app, view.editingId ? `edit ${parsed.name}` : `add ${parsed.name}`);
       setFx(next.view, { kind: 'entry' });
       return next;
     }
@@ -167,9 +160,8 @@ function applyAction(app, action) {
       const next = {
         state: draft,
         view: { ...view, editingId: null, addError: '', errorMsg: '', playerInput: '' },
-        undo: app.undo,
+        undo: [],
       };
-      pushUndo(next, app, `paste ${entries.length} ${unit(state)}${plural(entries.length)}`);
       setFx(next.view, { kind: 'entry' });
       return next;
     }
@@ -181,8 +173,7 @@ function applyAction(app, action) {
         view: { ...view, editingId: null, addError: '', errorMsg: '', playerInput: '' },
         undo: app.undo,
       };
-      pushUndo(next, app, `delete all ${n} ${unit(state)}${plural(n)}`);
-      showToast(next, `Deleted all ${n} ${unit(state)}${plural(n)}`, true);
+      pushUndo(next, app, `delete all ${n} ${unit(state)}${plural(n)}`, `Deleted all ${n} ${unit(state)}${plural(n)}`);
       setFx(next.view, { kind: 'id', id: 'setup-heading' });
       return next;
     }
@@ -199,50 +190,37 @@ function applyAction(app, action) {
         },
         undo: app.undo,
       };
-      pushUndo(next, app, `remove ${p.name}`);
-      showToast(next, `Removed ${p.name}`, true);
+      pushUndo(next, app, `remove ${p.name}`, `Removed ${p.name}`);
       setFx(next.view, { kind: 'id', id: 'setup-heading' });
       return next;
     }
     case 'togglePause': {
       const p = state.players.find(x => x.id === action.id);
       if (!p) return app;
-      const wasPaused = !!p.paused;
       const draft = { ...state, players: clonePlayers(state) };
       togglePaused(draft, action.id);
-      const next = {
+      return {
         state: draft,
         view: { ...view, editingId: null, addError: '', errorMsg: '' },
-        undo: app.undo,
+        undo: [],
       };
-      pushUndo(next, app, `${wasPaused ? 'resume' : 'pause'} ${p.name}`);
-      return next;
     }
     case 'setMode': {
       if (!Object.hasOwn(MODES, action.mode) || state.mode === action.mode) return app;
       const draft = { ...state };
       setMode(draft, action.mode);
-      const next = { state: draft, view: { ...view, errorMsg: '' }, undo: app.undo };
-      pushUndo(next, app, 'change format');
-      return next;
+      return { state: draft, view: { ...view, errorMsg: '' }, undo: [] };
     }
     case 'setCourts': {
       const courts = clampCourts(action.raw, 1);
       if (courts === state.courts) return { ...app, view: { ...view, errorMsg: '' } };
-      const next = {
-        state: { ...state, courts }, view: { ...view, errorMsg: '' }, undo: app.undo,
-      };
-      pushUndo(next, app, 'change courts');
-      return next;
+      return { state: { ...state, courts }, view: { ...view, errorMsg: '' }, undo: [] };
     }
     case 'score': {
       if (!state.rounds[action.ri]?.matches[action.mi]) return app;
-      const key = `score:${action.ri}:${action.mi}:${action.side}`;
       const draft = { ...state };
-      const next = { state: draft, view: { ...view, errorMsg: '', editKey: key }, undo: app.undo };
-      if (view.editKey !== key) pushUndo(next, app, 'change score');
       setScore(draft, action.ri, action.mi, action.side, action.raw);
-      return next;
+      return { state: draft, view: { ...view, errorMsg: '' }, undo: [] };
     }
     case 'nextRound': {
       const info = rulesInfo(state);
@@ -256,9 +234,8 @@ function applyAction(app, action) {
       const next = {
         state: draft,
         view: { ...view, selected: null, screen: 'play', errorMsg: '' },
-        undo: app.undo,
+        undo: [],
       };
-      pushUndo(next, app, `generate round ${draft.rounds.length}`);
       setFx(next.view, { kind: 'round', ri: draft.rounds.length - 1 }, true);
       return next;
     }
@@ -275,8 +252,7 @@ function applyAction(app, action) {
           const draft = { ...state, rounds: [...state.rounds] };
           draft.rounds[ri] = cloned;
           if (swapRound(draft, ri, parseSlot(view.selected.slot), parseSlot(slot))) {
-            const next = { state: draft, view: { ...view, selected: null, errorMsg: '' }, undo: app.undo };
-            pushUndo(next, app, 'swap players');
+            const next = { state: draft, view: { ...view, selected: null, errorMsg: '' }, undo: [] };
             setFx(next.view, { kind: 'slot', ri, slot });
             return next;
           }
@@ -297,8 +273,7 @@ function applyAction(app, action) {
         view: { ...view, selected: null, errorMsg: '', violationsAt: null },
         undo: app.undo,
       };
-      pushUndo(next, app, `delete round ${ri + 1}`);
-      showToast(next, `Deleted round ${ri + 1}`, true);
+      pushUndo(next, app, `delete round ${ri + 1}`, `Deleted round ${ri + 1}`);
       if (draft.rounds.length) setFx(next.view, { kind: 'round', ri: Math.min(ri, draft.rounds.length - 1) });
       else setFx(next.view, { kind: 'id', id: 'setup-heading' });
       return next;
@@ -314,8 +289,7 @@ function applyAction(app, action) {
         },
         undo: app.undo,
       };
-      pushUndo(next, app, 'clear all rounds');
-      showToast(next, 'Cleared all rounds and scores', true);
+      pushUndo(next, app, 'clear all rounds', 'Cleared all rounds and scores');
       setFx(next.view, { kind: 'id', id: 'setup-heading' }, true);
       return next;
     }
@@ -323,8 +297,7 @@ function applyAction(app, action) {
       const next = nextApp(app);
       next.state.rulesText = defaultRules(state.mode);
       next.view.errorMsg = '';
-      pushUndo(next, app, 'reset rules');
-      showToast(next, 'Replaced rules with defaults', true);
+      pushUndo(next, app, 'reset rules', 'Replaced rules with defaults');
       setFx(next.view, { kind: 'rules' });
       return next;
     }
@@ -367,8 +340,7 @@ function applyAction(app, action) {
         }, imported),
         undo: app.undo,
       };
-      pushUndo(next, app, 'import tournament');
-      showToast(next, 'Imported tournament', true);
+      pushUndo(next, app, 'import tournament', 'Imported tournament');
       setFx(next.view, null, true);
       return next;
     }
@@ -377,16 +349,10 @@ function applyAction(app, action) {
       /** @type {import('./types').App} */
       const next = {
         state: incoming,
-        view: sanitizeView({ ...view, screen: started(incoming) ? screenOf(app) : 'setup', errorMsg: '', toast: null }, incoming),
+        view: sanitizeView({ ...view, screen: started(incoming) ? screenOf(app) : 'setup', errorMsg: '' }, incoming),
         undo: [],
       };
       return next;
-    }
-    case 'endEdit':
-      return view.editKey ? { ...app, view: { ...view, editKey: null } } : app;
-    case 'dismissToast': {
-      if (!view.toast || (action.seq != null && view.toast.seq !== action.seq)) return app;
-      return { ...app, view: { ...view, toast: null } };
     }
     case 'undo': {
       if (!app.undo.length) return app;
@@ -398,8 +364,7 @@ function applyAction(app, action) {
         ...view,
         screen: started(restored) ? view.screen : 'setup',
         selected: null, editingId: null, playerInput: '', addError: '', errorMsg: '',
-        violationsAt: null, rulesHelpOpen: false, editKey: null,
-        toast: { seq: (view.toast?.seq || 0) + 1, text: `Undid: ${prev.label}`, undoable: false },
+        violationsAt: null, rulesHelpOpen: false,
       }, restored);
       return { state: restored, view: nextView, undo };
     }
@@ -408,20 +373,4 @@ function applyAction(app, action) {
   }
 }
 
-/**
- * @param {import('./types').App} app
- * @param {import('./types').Action} action
- * @returns {import('./types').App}
- */
-export function reduce(app, action) {
-  let next = applyAction(app, action);
-  if (next === app) return app;
-  if (action.type === 'rulesInput' || action.type === 'score') return next;
-  const stateChanged = next.state !== app.state;
-  if (stateChanged && next.view.toast && next.view.toast === app.view.toast) {
-    next = { ...next, view: { ...next.view, toast: null } };
-  }
-  const leftField = stateChanged || action.type === 'route' || action.type === 'nav' || action.type === 'undo';
-  if (leftField && next.view.editKey) next = { ...next, view: { ...next.view, editKey: null } };
-  return next;
-}
+
