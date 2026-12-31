@@ -191,6 +191,7 @@ textarea {
 .round-actions .hint { margin: 0 auto 0 0; }
 .court { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: clamp(.82rem, .76rem + .2vw, .95rem); text-transform: uppercase; letter-spacing: .05em; }
 .badge { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; background: var(--chip-bg); font-weight: 600; white-space: nowrap; }
+.bench-card { align-self: start; }
 .team { display: flex; align-items: center; gap: 10px; padding: 2px 0; }
 .team .names, .bench {
   font-weight: 700;
@@ -393,7 +394,7 @@ header .sub { margin: 0; font-size: clamp(.9rem, .8rem + .3vw, 1.1rem); color: v
   .standings .st-pct { font-size: 1.3rem; }
   .standings .st-rounds, .standings .st-wld, .standings .st-diff { font-size: 1rem; }
   /* equal card heights only matter once the grid has multiple columns */
-  .match, .bench-card { min-height: clamp(140px, 21vh, 230px); }
+  .match { min-height: clamp(140px, 21vh, 230px); }
   .team .names, .bench { min-height: 2.4em; }
 }
 
