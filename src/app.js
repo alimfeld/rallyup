@@ -473,7 +473,7 @@ function RoundSection({ ri, current, marks }) {
   const sel = view.selected && view.selected.ri === ri ? view.selected.slot : null;
   const bench = round.bench.map((id, idx) => {
     const slot = `b-${idx}`;
-    return html`<${Slot} key=${slot} ri=${ri} slot=${slot} id=${id} sel=${sel} can=${swapSlotEnabled(round, sel, slot)} />`;
+    return html`<${Fragment} key=${slot}>${idx > 0 && html`<span class="amp">,</span>`}<${Slot} ri=${ri} slot=${slot} id=${id} sel=${sel} can=${swapSlotEnabled(round, sel, slot)} /></${Fragment}>`;
   });
   const canShuffle = current && round.matches.every(m => !hasScore(m.sa) && !hasScore(m.sb));
   return html`
