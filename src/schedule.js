@@ -1,5 +1,5 @@
 import {
-  RULE_TYPES, validateRules, countRuleViolations, cloneRule,
+  parseRules, validateRules, evaluateRules,
   withOffends, againstOffence, teamRelOffence, matchRelOffence,
 } from './rules.js';
 import { pairHistory, attrGetter } from './history.js';
@@ -34,8 +34,7 @@ function tupleCompare(a, b) {
 }
 
 function activeUnits(state) {
-  const paused = state.paused || [];
-  return (state.players || []).filter(p => !paused.includes(p.id));
+  return (state.players || []).filter(p => !p.paused);
 }
 
 const modeSpec = state => (state.mode === 'fixed'
@@ -144,43 +143,6 @@ function sampleCandidate(items, k, mode, counts, rng) {
   return randomPairs(teams, rng).map(([t1, t2]) => ({ a: t1, b: t2 }));
 }
 
-function makeEvaluator(ctx) {
-  const { rules, getAttr, history, ranks, activeIds, missed, preferPlay, lastBench, histBurden } = ctx;
-  const strength = team => team.reduce((s, id) => s + (ranks.get(id) || 0), 0);
-
-  // Each soft rule contributes one block of cost entries, blocks compared in rule order.
-  // Hard feasibility is checked separately before a candidate is scored.
-  return function evaluate(matches) {
-    const selected = new Set();
-    for (const m of matches) {
-      for (const id of m.a) selected.add(id);
-      for (const id of m.b) selected.add(id);
-    }
-    const charges = new Map();
-    const chargeTeam = (team, n = 1) => { for (const id of team) charges.set(id, (charges.get(id) || 0) + n); };
-    /** @type {number[] | null} */
-    let strengths = null;
-    const getStrengths = () => {
-      if (!strengths) {
-        strengths = [];
-        for (const m of matches) { strengths.push(strength(m.a)); strengths.push(strength(m.b)); }
-      }
-      return strengths;
-    };
-    const ec = { matches, activeIds, selected, missed, preferPlay, lastBench, ranks, getAttr, history, chargeTeam, getStrengths };
-    const blocks = [];
-    for (const r of rules) {
-      const desc = RULE_TYPES[r.type];
-      blocks.push(desc?.score ? desc.score(r, ec) : [0]);
-    }
-    const burdens = activeIds.map(id => (histBurden.get(id) || 0) + (charges.get(id) || 0));
-    burdens.sort((a, b) => b - a);
-    const cost = [];
-    for (const block of blocks) cost.push(...(block || burdens));
-    return { cost, charges, selected };
-  };
-}
-
 // Find a hard-feasible round for large fields when random sampling misses it.
 function makeHardFinder(activeIds, mode, hardRules, getAttr) {
   const withRules = hardRules.filter(r => r.type === 'with');
@@ -251,14 +213,14 @@ function makeHardFinder(activeIds, mode, hardRules, getAttr) {
 
 // Shared by generation and post-hoc rule checks so both judge rules identically.
 function buildContext(state, rounds) {
-  const rules = state.rules || [];
-  if ((state.rulesErrors || []).length) return null;
+  const parsed = parseRules(state.rulesText ?? '');
+  if (parsed.errors.length) return null;
+  const rules = parsed.rules;
   if (validateRules(state, rules).errors.length) return null;
   const mode = state.mode === 'fixed' ? 'fixed' : 'rotating';
   const active = activeUnits(state);
   const activeIds = active.map(p => p.id);
   const hardRules = rules.filter(r => r.hard);
-  const softRules = rules.filter(r => !r.hard);
 
   const counts = new Map();
   const lastBench = new Map();
@@ -304,13 +266,9 @@ function buildContext(state, rounds) {
   const getAttr = attrGetter(null, state);
   const standings = computeStandings(active, rounds);
   const ranks = new Map(standings.map(row => [row.id, row.rank]));
-  const evaluate = makeEvaluator({
-    rules: softRules, getAttr, history, ranks, activeIds, missed, preferPlay, lastBench, histBurden,
-  });
-  return {
-    mode, activeIds, evaluate, counts, rules, hardRules, getAttr, history,
-    hardOk: matches => hardRules.every(r => !countRuleViolations(r, matches, getAttr, history).count),
-  };
+  const evalCtx = { getAttr, history, activeIds, missed, preferPlay, lastBench, histBurden, ranks };
+  const evaluate = matches => evaluateRules(rules, matches, evalCtx);
+  return { mode, activeIds, evaluate, counts, rules, hardRules, getAttr };
 }
 
 /**
@@ -322,7 +280,7 @@ export function generateRound(state, rng = Math.random) {
   const rounds = state.rounds || [];
   const ctx = buildContext(state, rounds);
   if (!ctx) return null;
-  const { mode, activeIds, evaluate, counts, rules, hardRules, hardOk, getAttr } = ctx;
+  const { mode, activeIds, evaluate, counts, hardRules, getAttr } = ctx;
   const maxK = Math.floor(Math.min(state.courts ?? 2, Math.floor(activeIds.length / (mode === 'fixed' ? 2 : 4))));
   if (maxK < 1) return null;
   /** @type {any} */
@@ -336,28 +294,27 @@ export function generateRound(state, rng = Math.random) {
     let best = null;
     let ties = 0;
     // Reservoir-sample equally optimal arrangements so the seed varies ties while staying reproducible.
+    let feasibleSeen = false;
     const consider = matches => {
       const res = evaluate(matches);
+      if (res.hardBroken) return;
+      feasibleSeen = true;
       const cmp = best ? tupleCompare(res.cost, best.cost) : -1;
       if (cmp < 0) {
-        best = { matches, cost: res.cost, selected: res.selected, charges: res.charges };
+        best = { matches, cost: res.cost };
         ties = 1;
       } else if (cmp === 0) {
         ties++;
-        if (rng() < 1 / ties) best = { matches, cost: res.cost, selected: res.selected, charges: res.charges };
+        if (rng() < 1 / ties) best = { matches, cost: res.cost };
       }
     };
     if (exactCount <= EXACT_BUDGET) {
       const gen = mode === 'fixed' ? fixedCandidates(activeIds, k) : rotatingCandidates(activeIds, k);
-      for (const matches of gen) if (hardOk(matches)) consider(matches);
+      for (const matches of gen) consider(matches);
     } else {
-      let feasibleSeen = false;
       // Rejection-sample hard-feasible arrangements, then optimize soft rules over them.
       for (let trial = 0; trial < SAMPLE_TRIALS; trial++) {
-        const matches = sampleCandidate(activeIds, k, mode, counts, rng);
-        if (!hardOk(matches)) continue;
-        feasibleSeen = true;
-        consider(matches);
+        consider(sampleCandidate(activeIds, k, mode, counts, rng));
       }
       if (!feasibleSeen && hardRules.length) {
         if (!findHard) findHard = makeHardFinder(activeIds, mode, hardRules, getAttr);
@@ -370,10 +327,11 @@ export function generateRound(state, rng = Math.random) {
     }
     if (!best) continue;
 
+    const used = new Set(best.matches.flatMap(m => [...m.a, ...m.b]));
     return {
       matches: best.matches.map(m => ({ a: m.a.slice(), b: m.b.slice() })),
-      bench: activeIds.filter(id => !best.selected.has(id)),
-      rules: rules.map(cloneRule),
+      bench: activeIds.filter(id => !used.has(id)),
+      rulesText: state.rulesText,
       keys: Object.fromEntries((state.players || []).map(p => [p.id, { ...(p.keys || {}) }])),
     };
   }
@@ -385,7 +343,7 @@ export function generateRound(state, rng = Math.random) {
 export function swapRound(state, ri, a, b) {
   const rounds = state.rounds || [];
   const round = rounds[ri];
-  if (!round || !Array.isArray(round.rules)) return false;
+  if (!round || typeof round.rulesText !== 'string') return false;
   const slot = s => {
     if (!s) return null;
     if (s.bench !== undefined) {

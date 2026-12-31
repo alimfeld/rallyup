@@ -1,13 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { emptyState, setRulesText, addPlayers, setScore } from '../src/model.js';
+import { emptyState, addPlayers, setScore } from '../src/model.js';
 import { RULE_TYPES, labelOf, parseRules } from '../src/rules.js';
 import { generateRound, rngFromSeed } from '../src/schedule.js';
 import {
   roundViolationMarks, roundViolationMarksAll, roundViolations, roundCharges,
 } from '../src/derive.js';
 import { parseState, serializeState } from '../src/storage.js';
-import { R } from './helpers.js';
 
 // Deterministic fuzz over random rosters/rules/rounds: the solver and derivation
 // contracts are universal, so check invariants rather than hand-picked cases.
@@ -49,7 +48,7 @@ function* randomCases(rng, count) {
     state.mode = fixed ? 'fixed' : 'rotating';
     state.courts = 1 + Math.floor(rng() * 3);
     addPlayers(state, players);
-    setRulesText(state, rulesText);
+    state.rulesText = rulesText;
 
     const priorCount = 1 + Math.floor(rng() * 3);
     for (let i = 0; i < priorCount; i++) {
@@ -72,7 +71,7 @@ test('fuzz: generated rounds partition active units and satisfy hard rules', () 
     const round = generateRound(state, rngFromSeed(seed));
     if (!round) continue;
     generated++;
-    const active = state.players.filter(p => !state.paused.includes(p.id)).map(p => p.id);
+    const active = state.players.filter(p => !p.paused).map(p => p.id);
     const sideSize = state.mode === 'fixed' ? 1 : 2;
     const used = [...round.bench, ...round.matches.flatMap(m => [...m.a, ...m.b])];
     assert.equal(new Set(used).size, used.length, 'no unit appears twice');
@@ -82,7 +81,7 @@ test('fuzz: generated rounds partition active units and satisfy hard rules', () 
       assert.equal(m.b.length, sideSize);
     }
     assert.ok(round.matches.length <= state.courts);
-    assert.deepEqual(round.rules.map(labelOf), state.rules.map(labelOf));
+    assert.equal(round.rulesText, state.rulesText);
     assert.deepEqual(round.keys, Object.fromEntries(state.players.map(p => [p.id, p.keys])));
 
     // hard rules never break
@@ -113,7 +112,7 @@ test('fuzz: serialized state round-trips and survives arbitrary corruption witho
     const parsed = parseState(json);
     assert.equal(parsed.damaged, undefined, 'clean round-trip flagged damaged');
     assert.equal(parsed.rulesText, state.rulesText);
-    assert.deepEqual(parsed.rules.map(labelOf), state.rules.map(labelOf));
+    assert.deepEqual(parseRules(parsed.rulesText).rules.map(labelOf), parseRules(state.rulesText).rules.map(labelOf));
     assert.equal(serializeState(parsed), json, 'round-trip is stable');
   }
 

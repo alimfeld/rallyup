@@ -1,10 +1,8 @@
-import { RULE_TYPES, countRuleViolations } from './rules.js';
+import { parseRules, evaluateRules } from './rules.js';
 import { pairHistory, attrGetter, roundSnapshot } from './history.js';
 import { hasScore } from './standings.js';
 
-function roundRules(round) {
-  return Array.isArray(round?.rules) ? round.rules : [];
-}
+const roundRules = round => (typeof round?.rulesText === 'string' ? parseRules(round.rulesText).rules : []);
 
 // Requested round charges, derived from the round's own rules/attribute snapshot and prior rounds.
 /**
@@ -14,19 +12,11 @@ function roundRules(round) {
  * @returns {Record<string, number>}
  */
 export function roundChargesWithHistory(round, state, history) {
-  /** @type {Record<string, number>} */
-  const charges = {};
-  if (!Array.isArray(round?.rules)) return charges;
-  const getAttr = attrGetter(roundSnapshot(round), state);
-  const inRound = new Set([...(round.bench || []), ...(round.matches || []).flatMap(m => [...m.a, ...m.b])]);
-  for (const rule of round.rules) {
-    if (rule.hard || !RULE_TYPES[rule.type]?.evaluate) continue;
-    const { unitCharges } = countRuleViolations(rule, round.matches || [], getAttr, history);
-    for (const [team, n] of unitCharges) {
-      for (const id of team) if (inRound.has(id)) charges[id] = (charges[id] || 0) + n;
-    }
-  }
-  return charges;
+  if (typeof round?.rulesText !== 'string' || !Array.isArray(round.matches)) return {};
+  const { charges } = evaluateRules(roundRules(round), round.matches, {
+    getAttr: attrGetter(roundSnapshot(round), state), history,
+  });
+  return Object.fromEntries(charges);
 }
 
 export function roundCharges(round, state, priorRounds = []) {
@@ -35,10 +25,9 @@ export function roundCharges(round, state, priorRounds = []) {
 
 function marksForRound(round, state, history) {
   const matches = round?.matches || [];
-  const getAttr = attrGetter(roundSnapshot(round), state);
-  const marks = matches.map(() => ({ match: [], a: [], b: [] }));
-  for (const r of roundRules(round)) countRuleViolations(r, matches, getAttr, history, marks);
-  return marks;
+  return evaluateRules(roundRules(round), matches, {
+    getAttr: attrGetter(roundSnapshot(round), state), history,
+  }, { marks: true }).marks || [];
 }
 
 // Attribute each rule break to a match (against / repeat-opponent rules) or a side

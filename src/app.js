@@ -234,7 +234,7 @@ function RosterTable() {
     </tr></thead>
     <tbody>
       ${list.map(p => {
-        const paused = state.paused.includes(p.id);
+        const paused = !!p.paused;
         const editing = view.editingId === p.id;
         const canPause = participated(state, p.id);
         const label = canPause ? `${paused ? 'Resume' : 'Pause'} ${p.name}` : `Remove ${p.name}`;
@@ -267,7 +267,8 @@ function SetupScreen() {
   const label = fixed ? 'Side' : 'Player';
   const placeholder = fixed ? 'e.g. Alice & Bob club=a' : 'e.g. Alice gender=f club=a';
   const info = derived(state).info;
-  const activeCount = state.players.length - state.paused.length;
+  const pausedCount = state.players.filter(p => p.paused).length;
+  const activeCount = state.players.length - pausedCount;
   const playerInputEl = useRef(/** @type {HTMLInputElement | null} */ (null));
   useEffect(() => {
     if (app.view.fx.focus?.kind === 'entry') {
@@ -302,7 +303,7 @@ function SetupScreen() {
     </section>
     <section class="setup-section">
       <div class="section-head">
-        <h2 class="section-title">${fixed ? 'Sides' : 'Players'} <span class="section-count">${activeCount} active${state.paused.length ? ` · ${state.paused.length} paused` : ''}</span></h2>
+        <h2 class="section-title">${fixed ? 'Sides' : 'Players'} <span class="section-count">${activeCount} active${pausedCount ? ` · ${pausedCount} paused` : ''}</span></h2>
       </div>
       <form class="add-row" id="add-player" autocomplete="off" onSubmit=${e => { e.preventDefault(); dispatch({ type: 'submitPlayer' }); }}>
         <input id="player-input" ref=${playerInputEl} value=${view.playerInput}
@@ -557,7 +558,7 @@ function StandingsPills() {
   const { app, dispatch } = useCtx();
   const state = app.state;
   const view = app.view;
-  const groups = standingsGroups(state.players, state.rounds, state.paused);
+  const groups = standingsGroups(state.players, state.rounds);
   if (!groups.length) return null;
   return html`
   <div class="filters" role="group" aria-label="Filter standings by attribute">
@@ -591,7 +592,7 @@ function StandingsScreen() {
   const { app } = useCtx();
   const state = app.state;
   const view = app.view;
-  const paused = new Set(state.paused);
+  const paused = new Set(state.players.filter(p => p.paused).map(p => p.id));
   const all = computeStandings(state.players, state.rounds);
   let rows = all;
   if (view.standingsFilter) {

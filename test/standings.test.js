@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
 import {
-  parseRules, validateRules, needsScores, defaultRules, rulesToText, formatRule, normalizeStoredRule,
+  parseRules, validateRules, needsScores, defaultRules,
 } from '../src/rules.js';
 import {
   generateRound, canGenerate, swapRound, rngFromSeed,
@@ -17,21 +17,20 @@ import {
 } from '../src/storage.js';
 import {
   footerState, modeLabel, parseEntryLine, parseEntryLines, playersText,
-  swapSlotEnabled, scoreFromInput, clampCourts, parseSlot, playSummary, sortPlayers, parseRoute,
+  swapSlotEnabled, scoreFromInput, clampCourts, parseSlot, playSummary, sortPlayers,
   emptyState, addPlayers, editPlayer, removePlayer, togglePaused, setMode, setScore, deleteRound,
-  setRulesText,
 } from '../src/model.js';
 import {
-  ids, players, gamesPlayed, allIds, seeded, pairKey, R, withRules,
+  ids, players, gamesPlayed, allIds, seeded, pairKey, withRules,
 } from './helpers.js';
 
 test('standings, match done, canGenerate, modeLabel', () => {
   const ps = players(12);
-  assert.equal(canGenerate({ mode: 'rotating', courts: 1, players: ps.slice(0, 4), paused: [], rounds: [] }), true);
-  assert.equal(canGenerate({ mode: 'rotating', courts: 1, players: ps.slice(0, 3), paused: [], rounds: [] }), false);
-  assert.equal(canGenerate({ mode: 'fixed', courts: 1, players: ps.slice(0, 2), paused: [], rounds: [] }), true);
-  assert.equal(canGenerate({ mode: 'rotating', courts: 1, players: ps.slice(0, 4), paused: ps.slice(0, 2).map(p => p.id), rounds: [] }), false);
-  const fresh = generateRound({ mode: 'rotating', courts: 1, players: ps.slice(0, 4), paused: [], rules: R(''), rounds: [] }, seeded(1));
+  assert.equal(canGenerate({ mode: 'rotating', courts: 1, players: ps.slice(0, 4), rounds: [] }), true);
+  assert.equal(canGenerate({ mode: 'rotating', courts: 1, players: ps.slice(0, 3), rounds: [] }), false);
+  assert.equal(canGenerate({ mode: 'fixed', courts: 1, players: ps.slice(0, 2), rounds: [] }), true);
+  assert.equal(canGenerate({ mode: 'rotating', courts: 1, players: ps.slice(0, 4).map((p, i) => ({ ...p, paused: i < 2 })), rounds: [] }), false);
+  const fresh = generateRound({ mode: 'rotating', courts: 1, players: ps.slice(0, 4), rulesText: '', rounds: [] }, seeded(1));
   assert.equal(isMatchDone(fresh.matches[0]), false);
   fresh.matches[0].sa = 0; fresh.matches[0].sb = 0;
   assert.equal(isMatchDone(fresh.matches[0]), true);
@@ -87,7 +86,7 @@ test('standings round counts, attribute groups, subset re-rank', () => {
   const unp = computeStandings(ps, [{ matches: [{ a: ['a', 'b'], b: ['c', 'd'] }], bench: ['e'] }]);
   assert.deepEqual([unp.find(r => r.id === 'a').roundsActive, unp.find(r => r.id === 'a').roundsPlayed], [1, 1]);
   // groups: game-weighted win %, summed diff, sorted win% then diff then value
-  const groups = standingsGroups(ps, rounds, []);
+  const groups = standingsGroups(ps, rounds);
   assert.deepEqual(groups.map(g => g.key), ['club', 'gender']);
   const club = groups[0].values;
   assert.deepEqual(club.map(v => [v.value, v.wins, v.losses, v.scored, v.diff, v.pct]), [
@@ -102,16 +101,17 @@ test('standings round counts, attribute groups, subset re-rank', () => {
   ]);
   // qualification: missing on an active player hides the key; missing only on a paused player keeps it
   const withNoClub = [...ps, { id: 'f', name: 'F', keys: { gender: 'm' } }];
-  assert.deepEqual(standingsGroups(withNoClub, rounds, []).map(g => g.key), ['gender']);
-  assert.deepEqual(standingsGroups(withNoClub, rounds, ['f']).map(g => g.key), ['club', 'gender']);
+  assert.deepEqual(standingsGroups(withNoClub, rounds).map(g => g.key), ['gender']);
+  const pausedF = withNoClub.map(p => (p.id === 'f' ? { ...p, paused: true } : p));
+  assert.deepEqual(standingsGroups(pausedF, rounds).map(g => g.key), ['club', 'gender']);
   // single-value attribute is hidden
   const oneGender = ps.map(p => ({ ...p, keys: { ...p.keys, gender: 'f' } }));
-  assert.deepEqual(standingsGroups(oneGender, rounds, []).map(g => g.key), ['club']);
+  assert.deepEqual(standingsGroups(oneGender, rounds).map(g => g.key), ['club']);
   // paused players' games still count toward their value
-  const club2Paused = standingsGroups(ps, rounds, ['c', 'd', 'e']).find(g => g.key === 'club');
+  const club2Paused = standingsGroups(ps.map(p => (['c', 'd', 'e'].includes(p.id) ? { ...p, paused: true } : p)), rounds).find(g => g.key === 'club');
   assert.deepEqual(club2Paused.values.map(v => [v.value, v.scored, v.diff]), [['1', 4, 12], ['2', 4, -12]]);
   // no scored games: scored 0, pct 0
-  const unscored = standingsGroups(ps, [{ matches: [{ a: ['a', 'b'], b: ['c', 'd'] }], bench: ['e'] }], [])[0];
+  const unscored = standingsGroups(ps, [{ matches: [{ a: ['a', 'b'], b: ['c', 'd'] }], bench: ['e'] }])[0];
   assert.ok(unscored.values.every(v => v.scored === 0 && v.pct === 0 && v.diff === 0));
   // filtered subset re-ranks 1..n independently of global rank
   const subset = rankStandings(rows.filter(r => ['c', 'd', 'e'].includes(r.id)));

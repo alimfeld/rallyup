@@ -7,18 +7,11 @@
 //   variety: partner | opponent
 
 export const TAG_RE = /^[\p{L}\p{N}_-]+$/u;
-const cleanAttr = v => (typeof v === 'string' && TAG_RE.test(v) ? v.toLowerCase() : null);
+export const cleanTag = v => (typeof v === 'string' && TAG_RE.test(v) ? v.toLowerCase() : null);
 const dotText = t => `${t.key}.${t.value}`;
-
-const cleanDot = obj => {
-  if (!obj || typeof obj !== 'object') return null;
-  const key = cleanAttr(obj.key), value = cleanAttr(obj.value);
-  return key && value ? { key, value } : null;
-};
 
 /** @type {Record<string, (...args: any[]) => any>} */
 const ruleFactories = {
-
   builtin: (type, line) => {
     const d = RULE_TYPES[type];
     return { type, category: d.category, hard: false, line, label: d.label };
@@ -36,7 +29,7 @@ const ruleFactories = {
   },
 };
 
-// --- rule-type table: one definition per type covers formatting, validation, scoring and violation marks ---
+// --- rule-type table: one definition per type covers validation, scoring and violation marks ---
 
 function tokenHas(id, tok, getAttr) { return getAttr(id, tok.key) === tok.value; }
 function teamHas(team, tok, getAttr) { return team.some(id => tokenHas(id, tok, getAttr)); }
@@ -97,21 +90,18 @@ function balanceValue(rule, strengths) {
   return spread;
 }
 
-function violationScore(rule, ctx) {
-  const { count, unitCharges } = countRuleViolations(rule, ctx.matches, ctx.getAttr, ctx.history);
-  if (count) for (const [team, n] of unitCharges) ctx.chargeTeam(team, n);
-  return [count];
-}
-
+// evaluate(rule, ctx) either records violations on ctx (marks/charges/out.count) and returns
+// nothing (cost = [violation count]), or returns a numeric cost block. Returning null marks a
+// placeholder filled with per-player burdens once every rule's charges are known.
 /** @type {Record<string, any>} */
 export const RULE_TYPES = {
   'equal-games': {
-    category: 'fair', builtin: true, label: 'fair: time',
-    score: (rule, ctx) => ctx.activeIds.map(id => (ctx.missed.get(id) || 0) + (ctx.selected.has(id) ? 0 : 1)).sort((a, b) => b - a),
+    category: 'fair', label: 'fair: time',
+    evaluate: (rule, ctx) => ctx.activeIds.map(id => (ctx.missed.get(id) || 0) + (ctx.selected.has(id) ? 0 : 1)).sort((a, b) => b - a),
   },
   'bench-fairly': {
-    category: 'fair', builtin: true, label: 'fair: bench',
-    score: (rule, ctx) => {
+    category: 'fair', label: 'fair: bench',
+    evaluate: (rule, ctx) => {
       let pref = 0;
       for (const id of ctx.preferPlay) if (ctx.selected.has(id)) pref++;
       let benchSum = 0;
@@ -120,20 +110,20 @@ export const RULE_TYPES = {
     },
   },
   'spread-breaks': {
-    category: 'fair', builtin: true, label: 'fair: burden',
-    score: () => null, // filled with per-unit burdens once every rule's charges are known
+    category: 'fair', label: 'fair: burden',
+    evaluate: () => null, // filled with per-unit burdens once every rule's charges are known
   },
   'balance-teams': {
-    category: 'balance', builtin: true, label: 'balance: teams', doublesOnly: true,
-    score: (rule, ctx) => [balanceValue(rule, ctx.getStrengths())],
+    category: 'balance', label: 'balance: teams', doublesOnly: true,
+    evaluate: (rule, ctx) => [balanceValue(rule, ctx.getStrengths())],
   },
   'balance-matches': {
-    category: 'balance', builtin: true, label: 'balance: matches',
-    score: (rule, ctx) => [balanceValue(rule, ctx.getStrengths())],
+    category: 'balance', label: 'balance: matches',
+    evaluate: (rule, ctx) => [balanceValue(rule, ctx.getStrengths())],
   },
   'balance-partners': {
-    category: 'balance', builtin: true, label: 'balance: partners', doublesOnly: true,
-    score: (rule, ctx) => {
+    category: 'balance', label: 'balance: partners', doublesOnly: true,
+    evaluate: (rule, ctx) => {
       let value = 0;
       for (const m of ctx.matches) for (const team of [m.a, m.b]) {
         const rs = team.map(id => ctx.ranks.get(id) || 0);
@@ -143,8 +133,7 @@ export const RULE_TYPES = {
     },
   },
   'repeat-partner': {
-    category: 'variety', builtin: true, label: 'variety: partner', doublesOnly: true,
-    score: violationScore,
+    category: 'variety', label: 'variety: partner', doublesOnly: true,
     evaluate(rule, { matches, history, mark, charge, out }) {
       matches.forEach((m, mi) => {
         for (const side of ['a', 'b']) {
@@ -156,8 +145,7 @@ export const RULE_TYPES = {
     },
   },
   'repeat-opponent': {
-    category: 'variety', builtin: true, label: 'variety: opponent',
-    score: violationScore,
+    category: 'variety', label: 'variety: opponent',
     evaluate(rule, { matches, history, mark, charge, out }) {
       matches.forEach((m, mi) => {
         let n = 0;
@@ -173,7 +161,6 @@ export const RULE_TYPES = {
   },
   'with': {
     category: 'team', doublesOnly: true,
-    score: violationScore,
     validate: ['warn-tokens'],
     evaluate(rule, { matches, getAttr, mark, charge, out }) {
       matches.forEach((m, mi) => {
@@ -189,7 +176,6 @@ export const RULE_TYPES = {
   },
   'against': {
     category: 'match',
-    score: violationScore,
     validate: ['warn-tokens'],
     evaluate(rule, { matches, getAttr, mark, charge, out }) {
       matches.forEach((m, mi) => {
@@ -208,15 +194,13 @@ export const RULE_TYPES = {
   },
   'same': {
     category: 'team', doublesOnly: r => r.scope === 'team',
-    score: violationScore,
     validate: ['require-key'],
-    evaluate(rule, ctx) { relationEvaluate(rule, ctx); },
+    evaluate: (rule, ctx) => relationEvaluate(rule, ctx),
   },
   'different': {
     category: 'team', doublesOnly: r => r.scope === 'team',
-    score: violationScore,
     validate: ['require-key'],
-    evaluate(rule, ctx) { relationEvaluate(rule, ctx); },
+    evaluate: (rule, ctx) => relationEvaluate(rule, ctx),
   },
 };
 
@@ -249,26 +233,57 @@ function relationEvaluate(rule, { matches, getAttr, mark, charge, out }) {
   }
 }
 
-// marks, when given, collects per-match/per-side { rule, count, ... } entries for roundViolationMarks.
 /**
- * @param {import('./types').Rule} rule
- * @param {any[]} matches
- * @param {(id: string, key: string) => string | undefined} getAttr
- * @param {any} history
- * @param {any[] | null} [marks]
- * @returns {import('./types').ViolationResult}
+ * Single evaluation path shared by the scheduler and the violation display.
+ * Hard rules only report violations (hardBroken); soft rules contribute their cost
+ * block in rule order and accumulate charges. ctx may omit scheduling-only fields.
+ * @returns {{ marks: any[] | null, charges: Map<string, number>, cost: number[], hardBroken: boolean }}
  */
-export function countRuleViolations(rule, matches, getAttr, history, marks = null) {
-  const desc = RULE_TYPES[rule?.type];
-  /** @type {import('./types').ViolationResult} */
-  const out = { count: 0, unitCharges: [] };
-  if (!desc?.evaluate) return out;
-  const mark = (mi, where, n = 1, extra = null) => {
-    if (marks) marks[mi][where].push({ rule, count: n, ...(extra || {}) });
+export function evaluateRules(rules, matches, ctx, opts = {}) {
+  const c = {
+    activeIds: [], missed: new Map(), preferPlay: new Set(), lastBench: new Map(),
+    ranks: new Map(), histBurden: new Map(),
+    ...ctx, matches,
   };
-  const charge = (team, n = 1) => { out.unitCharges.push([team, n]); };
-  desc.evaluate(rule, { matches, getAttr, history, mark, charge, out });
-  return out;
+  const selected = new Set();
+  for (const m of matches) for (const id of [...m.a, ...m.b]) selected.add(id);
+  c.selected = selected;
+  if (!c.getStrengths) c.getStrengths = () => {
+    const strength = team => team.reduce((s, id) => s + (c.ranks.get(id) || 0), 0);
+    const out = [];
+    for (const m of matches) { out.push(strength(m.a)); out.push(strength(m.b)); }
+    return out;
+  };
+  const marks = opts.marks ? matches.map(() => ({ match: [], a: [], b: [] })) : null;
+  const charges = new Map();
+  const blocks = [];
+  let burdenBlock = -1;
+  let hardBroken = false;
+  for (const rule of rules) {
+    const desc = RULE_TYPES[rule.type];
+    if (!desc) continue;
+    const out = { count: 0 };
+    const charge = rule.hard ? () => {} : (team, n = 1) => {
+      for (const id of team) charges.set(id, (charges.get(id) || 0) + n);
+    };
+    const mark = marks
+      ? (mi, where, n = 1, extra = null) => marks[mi][where].push({ rule, count: n, ...(extra || {}) })
+      : () => {};
+    const res = desc.evaluate(rule, { ...c, mark, charge, out });
+    if (rule.hard) {
+      if (out.count) hardBroken = true;
+      continue;
+    }
+    if (res === null) { burdenBlock = blocks.length; blocks.push(null); }
+    else blocks.push(res ?? [out.count]);
+  }
+  if (burdenBlock >= 0) {
+    const burdens = c.activeIds
+      .map(id => (c.histBurden.get(id) || 0) + (charges.get(id) || 0))
+      .sort((a, b) => b - a);
+    blocks[burdenBlock] = burdens;
+  }
+  return { marks, charges, cost: blocks.flat(), hardBroken };
 }
 
 // --- parsing ---
@@ -283,13 +298,6 @@ const BUILTIN_TEXT = {
   'variety: partner': 'repeat-partner',
   'variety: opponent': 'repeat-opponent',
 };
-// Old saved rules and round snapshots keep parsing.
-const LEGACY_TEXT = {
-  'team: balance': 'balance-teams',
-  'match: balance': 'balance-matches',
-  'team: not repeat partner': 'repeat-partner',
-  'match: not repeat opponent': 'repeat-opponent',
-};
 
 const DEFAULT_RULES = ['fair: time', 'fair: bench', 'variety: partner', 'variety: opponent', 'fair: burden'];
 export function defaultRules(mode = 'rotating') {
@@ -299,7 +307,7 @@ export function defaultRules(mode = 'rotating') {
 function parseDot(token) {
   const i = token.indexOf('.');
   if (i < 1 || i !== token.lastIndexOf('.')) return null;
-  const key = cleanAttr(token.slice(0, i)), value = cleanAttr(token.slice(i + 1));
+  const key = cleanTag(token.slice(0, i)), value = cleanTag(token.slice(i + 1));
   return key && value ? { key, value } : null;
 }
 
@@ -321,8 +329,7 @@ export function parseRules(text) {
     if (!body) { errors.push({ line, message: 'Missing rule' }); return; }
     if (hard && category !== 'team' && category !== 'match') { errors.push({ line, message: 'Only team and match rules can be hard' }); return; }
     const norm = body.toLowerCase().replace(/\s+/g, ' ');
-    const key = `${category}: ${norm}`;
-    const type = BUILTIN_TEXT[key] || LEGACY_TEXT[key];
+    const type = BUILTIN_TEXT[`${category}: ${norm}`];
     if (type) {
       if (hard) { errors.push({ line, message: 'Only team and match rules can be hard' }); return; }
       rules.push(ruleFactories.builtin(type, line));
@@ -331,7 +338,7 @@ export function parseRules(text) {
     const rel = body.match(/^(same|different)\s+(\S+)$/i);
     if (rel) {
       if (category !== 'team' && category !== 'match') { errors.push({ line, message: 'Unknown rule' }); return; }
-      const attrKey = cleanAttr(rel[2]);
+      const attrKey = cleanTag(rel[2]);
       if (!attrKey) { errors.push({ line, message: 'Keys use letters, digits, _ or -' }); return; }
       const kind = rel[1].toLowerCase();
       rules.push(ruleFactories.relation(kind, category, attrKey, hard, line));
@@ -356,41 +363,7 @@ export function parseRules(text) {
   return { rules, errors };
 }
 
-// Validate a stored rule object (import/localStorage) and rebuild its derived label.
-export function normalizeStoredRule(obj, line = 1) {
-  if (!obj || typeof obj !== 'object') return null;
-  const desc = RULE_TYPES[obj.type];
-  if (!desc || !desc.builtin && obj.type !== 'same' && obj.type !== 'different' && obj.type !== 'with' && obj.type !== 'against') return null;
-  if (desc.builtin) return obj.hard ? null : ruleFactories.builtin(obj.type, line);
-  const hard = !!obj.hard;
-  if (obj.type === 'same' || obj.type === 'different') {
-    if (obj.scope !== 'team' && obj.scope !== 'match') return null;
-    const key = cleanAttr(obj.key);
-    return key ? ruleFactories.relation(obj.type, obj.scope, key, hard, line) : null;
-  }
-  if (typeof obj.neg !== 'boolean') return null;
-  const a = cleanDot(obj.a), b = cleanDot(obj.b);
-  return a && b ? ruleFactories.values(obj.type, obj.neg, a, b, hard, line) : null;
-}
-
-export function cloneRule(r) {
-  const out = { ...r };
-  if (r.a) out.a = { ...r.a };
-  if (r.b) out.b = { ...r.b };
-  return out;
-}
-
-export function labelOf(rule) {
-  const desc = RULE_TYPES[rule?.type];
-  if (!desc) return '';
-  if (desc.builtin) return desc.label;
-  return rule.label || ruleFactories[rule.type === 'with' || rule.type === 'against' ? 'values' : 'relation'](
-    rule.type, rule.neg, rule.a, rule.b, !!rule.hard, rule.line,
-  ).label;
-}
-
-export const formatRule = labelOf;
-export const rulesToText = rules => (rules || []).map(labelOf).join('\n');
+export const labelOf = rule => rule?.label || '';
 
 export const doublesOnlyRule = r => {
   const d = RULE_TYPES[r?.type]?.doublesOnly;
@@ -425,21 +398,20 @@ function validateRule(rule, ctx) {
   return { errors, warnings };
 }
 
-export function validateRules(state, rules = state.rules || [], opts = {}) {
+export function validateRules(state, rules = parseRules(state?.rulesText ?? '').rules, opts = {}) {
   const mode = state.mode === 'fixed' ? 'fixed' : 'rotating';
   /** @type {import('./types').RuleIssue[]} */
   const errors = [];
   for (const r of rules) {
     if (mode === 'fixed' && doublesOnlyRule(r)) errors.push({ line: r.line, message: 'Rule requires Doubles' });
   }
-  const paused = state.paused || [];
-  const active = (state.players || []).filter(p => !paused.includes(p.id));
+  const active = (state.players || []).filter(p => !p.paused);
   const unit = mode === 'fixed' ? 'side' : 'player';
   /** @type {import('./types').RuleIssue[]} */
   const warnings = [];
-  const namesOf = list => {
-    const shown = list.slice(0, 3).join(', ');
-    return list.length > 3 ? `${shown} and ${list.length - 3} more` : shown;
+  const namesOf = names => {
+    const shown = names.slice(0, 3).join(', ');
+    return names.length > 3 ? `${shown} and ${names.length - 3} more` : shown;
   };
   const ctx = { active, unit, names: namesOf, skipRoster: !!opts.skipRoster, seenKey: new Set(), seenVal: new Set() };
   for (const r of rules) {
@@ -451,6 +423,6 @@ export function validateRules(state, rules = state.rules || [], opts = {}) {
   return { errors, warnings };
 }
 
-export function needsScores(state, rules = state.rules || []) {
+export function needsScores(state, rules = parseRules(state?.rulesText ?? '').rules) {
   return rules.some(r => r.type === 'balance-teams' || r.type === 'balance-matches' || r.type === 'balance-partners');
 }

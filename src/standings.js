@@ -60,10 +60,10 @@ export function computeStandings(players, rounds) {
 // Attribute values that can be filtered on standings: keys every active player
 // has a value for, with at least two distinct values. Each value aggregates the
 // game-weighted win % and point diff of all players holding it.
-export function standingsGroups(players, rounds, paused = []) {
+export function standingsGroups(players, rounds) {
   const rows = computeStandings(players, rounds);
   const byId = new Map(players.map(p => [p.id, p]));
-  const active = players.filter(p => !paused.includes(p.id));
+  const active = players.filter(p => !p.paused);
   const keys = [...new Set(players.flatMap(p => Object.keys(p.keys || {})))].sort((a, b) => a.localeCompare(b));
   const groups = [];
   for (const key of keys) {

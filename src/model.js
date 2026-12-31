@@ -1,8 +1,6 @@
-import { parseRules, validateRules, needsScores, defaultRules, TAG_RE } from './rules.js';
+import { parseRules, validateRules, needsScores, defaultRules, cleanTag } from './rules.js';
 import { hasScore } from './standings.js';
 import { canGenerate, minActiveUnits } from './schedule.js';
-
-export const SAVE_VERSION = 2;
 
 export const MODES = {
   rotating: { name: 'Doubles', desc: 'Two players per side, teams picked each round' },
@@ -11,12 +9,7 @@ export const MODES = {
 
 /** @returns {import('./types').TournamentState} */
 export function emptyState() {
-  const rulesText = defaultRules('rotating');
-  const { rules, errors } = parseRules(rulesText);
-  return {
-    version: SAVE_VERSION, mode: 'rotating', courts: 2, players: [], paused: [],
-    rulesText, rules, rulesErrors: errors, rounds: [],
-  };
+  return { mode: 'rotating', courts: 2, players: [], rulesText: defaultRules('rotating'), rounds: [] };
 }
 
 export const clampCourts = (v, fallback = 2) => {
@@ -24,9 +17,8 @@ export const clampCourts = (v, fallback = 2) => {
   return Math.min(10, Math.max(1, Math.round(Number.isFinite(n) ? n : fallback)));
 };
 
-const cleanName = s => String(s || '').trim().replace(/\s+/g, ' ');
-const normName = s => cleanName(s).toLowerCase();
-const cleanTag = t => (typeof t === 'string' && TAG_RE.test(t) ? t.toLowerCase() : null);
+export const cleanName = s => String(s || '').trim().replace(/\s+/g, ' ');
+export const normName = s => cleanName(s).toLowerCase();
 export const unit = s => (s.mode === 'fixed' ? 'side' : 'player');
 export const plural = n => (n === 1 ? '' : 's');
 export const entryText = p => [p.name, ...Object.entries(p.keys || {}).map(([k, v]) => `${k}=${v}`)].join(' ');
@@ -64,24 +56,10 @@ export function parseEntryLines(text) {
   return { entries, errors };
 }
 
-// --- rules editing surface: text is parsed once on load/edit into canonical rule objects ---
-
-export function setRulesText(s, text) {
-  const parsed = parseRules(text);
-  s.rulesText = String(text ?? '');
-  s.rules = parsed.rules;
-  s.rulesErrors = parsed.errors;
-  return s;
-}
-
 export function rulesInfo(s) {
-  const rules = s.rules || [];
-  const validation = validateRules(s, rules);
-  return {
-    rules,
-    errors: [...(s.rulesErrors || []), ...validation.errors],
-    warnings: validation.warnings,
-  };
+  const parsed = parseRules(s.rulesText ?? '');
+  const validation = validateRules(s, parsed.rules);
+  return { rules: parsed.rules, errors: [...parsed.errors, ...validation.errors], warnings: validation.warnings };
 }
 
 export const minUnitsHint = s => {
@@ -119,7 +97,7 @@ export function addPlayers(s, entries) {
   let n = s.players.length + 1;
   for (const e of entries) {
     while (s.players.some(p => p.id === 'p' + n)) n++;
-    s.players.push({ id: 'p' + n, name: e.name, keys: e.keys });
+    s.players.push({ id: 'p' + n, name: e.name, keys: e.keys, paused: false });
   }
   return '';
 }
@@ -137,17 +115,17 @@ export function editPlayer(s, id, parsed) {
 
 export function removePlayer(s, id) {
   s.players = s.players.filter(x => x.id !== id);
-  s.paused = s.paused.filter(x => x !== id);
 }
 
 export function togglePaused(s, id) {
-  s.paused = s.paused.includes(id) ? s.paused.filter(x => x !== id) : [...s.paused, id];
+  const p = s.players.find(x => x.id === id);
+  if (p) p.paused = !p.paused;
 }
 
 export function setMode(s, mode) {
   const old = s.mode;
   s.mode = mode;
-  if (!s.rounds.length && s.rulesText === defaultRules(old)) setRulesText(s, defaultRules(mode));
+  if (!s.rounds.length && s.rulesText === defaultRules(old)) s.rulesText = defaultRules(mode);
 }
 
 export function setScore(s, ri, mi, side, raw) {
@@ -166,7 +144,7 @@ export function deleteRound(s, ri) {
 
 export function clearRounds(s) {
   s.rounds = [];
-  s.paused = [];
+  s.players = s.players.map(p => (p.paused ? { ...p, paused: false } : p));
 }
 
 export const scoreFromInput = v => {
@@ -179,7 +157,7 @@ export const sortPlayers = list => [...list].sort((a, b) => a.name.localeCompare
 
 export function playSummary(s) {
   const n = s.players.length;
-  const paused = s.paused.length;
+  const paused = s.players.filter(p => p.paused).length;
   return `${modeLabel(s)} · ${s.courts} court${plural(s.courts)} · ${n} ${unit(s)}${plural(n)}${paused ? ` · ${paused} paused` : ''}`;
 }
 
@@ -218,16 +196,4 @@ export function swapSlotEnabled(round, selectedSlot, key) {
   const g = slotGroup(key);
   if (groups.length < 2 || !groups.includes(g)) return false;
   return !selectedSlot || key === selectedSlot || g !== slotGroup(selectedSlot);
-}
-
-/**
- * @param {string} hash
- * @param {boolean} [canPlay]
- * @returns {'setup' | 'play' | 'standings'}
- */
-export function parseRoute(hash, canPlay = true) {
-  if (!canPlay) return 'setup';
-  const r = String(hash || '').replace(/^#/, '').toLowerCase();
-  // Only #standings and #setup are routes; Play is the hash-less default.
-  return r === 'standings' || r === 'setup' ? r : 'play';
 }

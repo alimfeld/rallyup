@@ -1,6 +1,6 @@
 import {
   emptyState, parseEntryLine, parseEntryLines, addPlayers, editPlayer, removePlayer, togglePaused,
-  setMode, setScore, setRulesText, rulesInfo, blockReason, footerState, minUnitsHint, parseRoute,
+  setMode, setScore, rulesInfo, blockReason, footerState, minUnitsHint,
   parseSlot, entryText, clampCourts, MODES, unit, plural,
 } from './model.js';
 import { defaultRules, labelOf } from './rules.js';
@@ -14,7 +14,7 @@ export const randomSeed = () => Math.floor(Math.random() * 0x100000000);
 /** @returns {import('./types').View} */
 export function initialView() {
   return {
-    screen: 'setup', editingId: null, selected: null, addError: '', errorMsg: '',
+    screen: 'play', editingId: null, selected: null, addError: '', errorMsg: '',
     playerInput: '', rulesHelpOpen: false, violationsAt: null,
     standingsAttr: null, standingsFilter: null, saveFailed: false,
     editKey: null, toast: null,
@@ -34,12 +34,6 @@ export function createApp(state = emptyState(), view = initialView()) {
 const started = s => s.rounds.length > 0;
 export const screenOf = app => (!started(app.state) ? 'setup' : app.view.screen);
 export const canUndo = app => app.undo.length > 0;
-
-export function hashFor(app) {
-  if (!started(app.state)) return '';
-  const screen = screenOf(app);
-  return screen === 'standings' ? '#standings' : screen === 'setup' ? '#setup' : '';
-}
 
 // One derived snapshot per state object; assumes every state change returns a new top-level object.
 /** @type {{ state: import('./types').TournamentState | null, value: any }} */
@@ -114,13 +108,6 @@ function sanitizeView(v, s) {
 function applyAction(app, action) {
   const { state, view } = app;
   switch (action.type) {
-    case 'route': {
-      const screen = parseRoute(action.hash, started(state));
-      const next = { ...app, view: { ...view, screen, errorMsg: '' } };
-      if (screen !== 'standings') { next.view.standingsAttr = null; next.view.standingsFilter = null; }
-      setFx(next.view, null, true);
-      return next;
-    }
     case 'nav': {
       const screen = action.screen === 'standings' || action.screen === 'setup' ? action.screen : 'play';
       const next = { ...app, view: { ...view, screen, errorMsg: '' } };
@@ -131,7 +118,7 @@ function applyAction(app, action) {
     case 'rulesInput': {
       if (action.value === state.rulesText) return app;
       const next = nextApp(app);
-      setRulesText(next.state, action.value);
+      next.state.rulesText = action.value;
       next.view.errorMsg = '';
       if (view.editKey !== 'rules') pushUndo(next, app, 'edit rules');
       next.view.editKey = 'rules';
@@ -190,7 +177,7 @@ function applyAction(app, action) {
       if (!state.players.length) return app;
       const n = state.players.length;
       const next = {
-        state: { ...state, players: [], paused: [] },
+        state: { ...state, players: [] },
         view: { ...view, editingId: null, addError: '', errorMsg: '', playerInput: '' },
         undo: app.undo,
       };
@@ -220,8 +207,8 @@ function applyAction(app, action) {
     case 'togglePause': {
       const p = state.players.find(x => x.id === action.id);
       if (!p) return app;
-      const wasPaused = state.paused.includes(action.id);
-      const draft = { ...state, paused: [...state.paused] };
+      const wasPaused = !!p.paused;
+      const draft = { ...state, players: clonePlayers(state) };
       togglePaused(draft, action.id);
       const next = {
         state: draft,
@@ -317,10 +304,10 @@ function applyAction(app, action) {
       return next;
     }
     case 'clearRounds': {
-      if (!state.rounds.length && !state.paused.length) return app;
+      if (!state.rounds.length && !state.players.some(p => p.paused)) return app;
       /** @type {import('./types').App} */
       const next = {
-        state: { ...state, rounds: [], paused: [] },
+        state: { ...state, rounds: [], players: state.players.map(p => (p.paused ? { ...p, paused: false } : p)) },
         view: {
           ...view, screen: 'setup', selected: null, editingId: null, addError: '', errorMsg: '',
           playerInput: '', violationsAt: null, standingsAttr: null, standingsFilter: null,
@@ -334,7 +321,7 @@ function applyAction(app, action) {
     }
     case 'defaultsRules': {
       const next = nextApp(app);
-      setRulesText(next.state, defaultRules(state.mode));
+      next.state.rulesText = defaultRules(state.mode);
       next.view.errorMsg = '';
       pushUndo(next, app, 'reset rules');
       showToast(next, 'Replaced rules with defaults', true);

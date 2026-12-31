@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
 import {
-  parseRules, validateRules, needsScores, defaultRules, rulesToText, formatRule, normalizeStoredRule,
+  parseRules, validateRules, needsScores, defaultRules,
 } from '../src/rules.js';
 import {
   generateRound, canGenerate, swapRound, rngFromSeed,
@@ -17,16 +17,15 @@ import {
 } from '../src/storage.js';
 import {
   footerState, modeLabel, parseEntryLine, parseEntryLines, playersText,
-  swapSlotEnabled, scoreFromInput, clampCourts, parseSlot, playSummary, sortPlayers, parseRoute,
+  swapSlotEnabled, scoreFromInput, clampCourts, parseSlot, playSummary, sortPlayers,
   emptyState, addPlayers, editPlayer, removePlayer, togglePaused, setMode, setScore, deleteRound,
-  setRulesText,
 } from '../src/model.js';
 import {
-  ids, players, gamesPlayed, allIds, seeded, pairKey, R, withRules,
+  ids, players, gamesPlayed, allIds, seeded, pairKey, withRules,
 } from './helpers.js';
 
 test('default rules rotating doubles: fair bench, no repeated partners', () => {
-  const state = { mode: 'rotating', courts: 2, players: players(10), paused: [], rules: R(defaultRules('rotating')), rounds: [] };
+  const state = { mode: 'rotating', courts: 2, players: players(10), rulesText: defaultRules('rotating'), rounds: [] };
   for (let i = 0; i < 4; i++) state.rounds.push(generateRound(state, seeded(i + 1)));
   for (const r of state.rounds) {
     assert.equal(r.matches.length, 2);
@@ -40,17 +39,17 @@ test('default rules rotating doubles: fair bench, no repeated partners', () => {
 });
 
 test('exact-budget fields are deterministic per seed, ties vary by seed', () => {
-  const rot = { mode: 'rotating', courts: 2, players: players(10), paused: [], rules: R(defaultRules('rotating')), rounds: [] };
+  const rot = { mode: 'rotating', courts: 2, players: players(10), rulesText: defaultRules('rotating'), rounds: [] };
   assert.deepEqual(generateRound(rot, rngFromSeed(1)), generateRound(rot, rngFromSeed(1)));
   assert.deepEqual(generateRound(rot, rngFromSeed(2)), generateRound(rot, rngFromSeed(2)));
   assert.notDeepEqual(generateRound(rot, rngFromSeed(1)), generateRound(rot, rngFromSeed(2)));
-  const fix = { mode: 'fixed', courts: 4, players: players(12), paused: [], rules: R(defaultRules('fixed')), rounds: [] };
+  const fix = { mode: 'fixed', courts: 4, players: players(12), rulesText: defaultRules('fixed'), rounds: [] };
   assert.deepEqual(generateRound(fix, rngFromSeed(1)), generateRound(fix, rngFromSeed(1)));
   assert.notDeepEqual(generateRound(fix, rngFromSeed(1)), generateRound(fix, rngFromSeed(2)));
 });
 
 test('fairness counts only eligible rounds: late joiners and returning players are on equal footing', () => {
-  const s = { mode: 'rotating', courts: 1, players: players(4), paused: [], rules: R('fair: time\nfair: bench'), rounds: [] };
+  const s = { mode: 'rotating', courts: 1, players: players(4), rulesText: 'fair: time\nfair: bench', rounds: [] };
   s.rounds.push(generateRound(s, seeded(1)));
   s.rounds.push(generateRound(s, seeded(2)));
   s.players.push({ id: 'p5', name: 'p5', keys: {} });
@@ -65,17 +64,17 @@ test('fairness counts only eligible rounds: late joiners and returning players a
   const counts = s.players.map(p => gamesPlayed(since, p.id));
   assert.ok(Math.max(...counts) - Math.min(...counts) <= 1, 'newcomer is then on equal footing with everyone: ' + counts);
 
-  const t = { mode: 'rotating', courts: 1, players: players(5), paused: [], rules: R('fair: time\nfair: bench'), rounds: [] };
+  const t = { mode: 'rotating', courts: 1, players: players(5), rulesText: 'fair: time\nfair: bench', rounds: [] };
   for (let i = 0; i < 2; i++) t.rounds.push(generateRound(t, seeded(10 + i)));
-  t.paused = ['p5'];
+  t.players.find(p => p.id === 'p5').paused = true;
   for (let i = 0; i < 2; i++) t.rounds.push(generateRound(t, seeded(20 + i)));
-  t.paused = [];
+  t.players.find(p => p.id === 'p5').paused = false;
   const back = generateRound(t, seeded(30));
   assert.ok(!back.bench.includes('p5'), 'returning player plays first round back');
 });
 
 test('newcomers start level and rotate in after many rounds', () => {
-  const st = { mode: 'rotating', courts: 1, players: players(6), paused: [], rules: R(defaultRules('rotating')), rounds: [] };
+  const st = { mode: 'rotating', courts: 1, players: players(6), rulesText: defaultRules('rotating'), rounds: [] };
   for (let i = 0; i < 40; i++) st.rounds.push(generateRound(st, seeded(i + 1)));
   st.players.push({ id: 'p7', name: 'p7', keys: {} });
   const first = generateRound(st, seeded(100));
@@ -92,7 +91,7 @@ test('newcomers start level and rotate in after many rounds', () => {
 
 test('unavoidable repeats spread over pairings instead of sticking to one', () => {
   const ps = ['A', 'B', 'C', 'D'].map((n, i) => ({ id: 'p' + (i + 1), name: n, keys: {} }));
-  const rot = { mode: 'rotating', courts: 1, players: ps, paused: [], rules: R(defaultRules('rotating')), rounds: [] };
+  const rot = { mode: 'rotating', courts: 1, players: ps, rulesText: defaultRules('rotating'), rounds: [] };
   for (let i = 0; i < 6; i++) rot.rounds.push(generateRound(rot, seeded(i + 1)));
   const partners = new Map();
   const matchings = new Set();
@@ -105,7 +104,7 @@ test('unavoidable repeats spread over pairings instead of sticking to one', () =
   assert.equal(partners.size, 6);
   for (const n of partners.values()) assert.equal(n, 2);
 
-  const fix = { mode: 'fixed', courts: 2, players: ps, paused: [], rules: R(defaultRules('fixed')), rounds: [] };
+  const fix = { mode: 'fixed', courts: 2, players: ps, rulesText: defaultRules('fixed'), rounds: [] };
   for (let i = 0; i < 6; i++) fix.rounds.push(generateRound(fix, seeded(i + 1)));
   const opps = new Map();
   for (const r of fix.rounds) for (const m of r.matches) {
@@ -117,7 +116,7 @@ test('unavoidable repeats spread over pairings instead of sticking to one', () =
 });
 
 test('default rules fixed sides: one side per line, bench fairness, avoids repeat opponents', () => {
-  const state = { mode: 'fixed', courts: 2, players: players(6), paused: [], rules: R(defaultRules('fixed')), rounds: [] };
+  const state = { mode: 'fixed', courts: 2, players: players(6), rulesText: defaultRules('fixed'), rounds: [] };
   for (let i = 0; i < 3; i++) state.rounds.push(generateRound(state, seeded(i + 2)));
   for (const r of state.rounds) {
     assert.equal(r.matches.length, 2);
@@ -134,7 +133,7 @@ test('hard team rule makes mixed teams; impossible hard rule returns null', () =
     ...Array.from({ length: 4 }, (_, i) => ({ id: 'm' + i, name: 'm' + i, keys: { gender: 'm' } })),
     ...Array.from({ length: 4 }, (_, i) => ({ id: 'f' + i, name: 'f' + i, keys: { gender: 'f' } })),
   ];
-  const state = { mode: 'rotating', courts: 2, players: ps, paused: [], rules: R('team!: gender.m with gender.f'), rounds: [] };
+  const state = { mode: 'rotating', courts: 2, players: ps, rulesText: 'team!: gender.m with gender.f', rounds: [] };
   const r = generateRound(state, seeded(4));
   assert.equal(r.matches.length, 2);
   for (const m of r.matches) for (const team of [m.a, m.b]) {
@@ -143,7 +142,7 @@ test('hard team rule makes mixed teams; impossible hard rule returns null', () =
   }
   assert.deepEqual(roundViolations(r, state, []), []);
 
-  const impossible = { ...state, courts: 1, players: ps.slice(0, 3).concat(ps[4]), rules: R('team!: gender.m with gender.f') };
+  const impossible = { ...state, courts: 1, players: ps.slice(0, 3).concat(ps[4]), rulesText: 'team!: gender.m with gender.f' };
   assert.equal(generateRound(impossible, seeded(4)), null);
 });
 
@@ -153,7 +152,7 @@ test('large fields fall back to bounded randomized search and still satisfy hard
     ps.push({ id: 'm' + i, name: 'm' + i, keys: { gender: 'm' } });
     ps.push({ id: 'f' + i, name: 'f' + i, keys: { gender: 'f' } });
   }
-  const state = { mode: 'rotating', courts: 2, players: ps, paused: [], rules: R('team!: gender.m with gender.f'), rounds: [] };
+  const state = { mode: 'rotating', courts: 2, players: ps, rulesText: 'team!: gender.m with gender.f', rounds: [] };
   const r = generateRound(state, seeded(9));
   assert.ok(r);
   assert.equal(r.matches.length, 2);
@@ -170,7 +169,7 @@ test('large constrained fields still fill every court when feasible', () => {
     ps.push({ id: 'b' + i, name: 'b' + i, keys: { pair: 'b' + i } });
     rules.push(`team!: pair.a${i} with pair.b${i}`);
   }
-  const state = { mode: 'rotating', courts: 2, players: ps, paused: [], rules: R(rules.join('\n')), rounds: [] };
+  const state = { mode: 'rotating', courts: 2, players: ps, rulesText: rules.join('\n'), rounds: [] };
   for (let seed = 1; seed <= 10; seed++) {
     const r = generateRound(state, seeded(seed));
     assert.ok(r);
@@ -186,7 +185,7 @@ test('infeasible max court count falls back to a smaller court count', () => {
     { id: 'f0', name: 'f0', keys: { gender: 'f' } }, { id: 'f1', name: 'f1', keys: { gender: 'f' } },
     ...Array.from({ length: 22 }, (_, i) => ({ id: 'm' + i, name: 'm' + i, keys: { gender: 'm' } })),
   ];
-  const state = { mode: 'rotating', courts: 2, players: ps, paused: [], rules: R('team!: gender.m with gender.f'), rounds: [] };
+  const state = { mode: 'rotating', courts: 2, players: ps, rulesText: 'team!: gender.m with gender.f', rounds: [] };
   const round = generateRound(state, () => 0.5);
   assert.ok(round);
   assert.equal(round.matches.length, 1);
@@ -200,7 +199,7 @@ test('hard-rule finder runs when sampling misses at a smaller court count', () =
     ...Array.from({ length: 22 }, (_, i) => ({ id: 'm' + i, name: 'm' + i, keys: { gender: 'm' } })),
     { id: 'f0', name: 'f0', keys: { gender: 'f' } }, { id: 'f1', name: 'f1', keys: { gender: 'f' } },
   ];
-  const state = { mode: 'rotating', courts: 2, players: ps, paused: [], rules: R('team!: gender.m with gender.f'), rounds: [] };
+  const state = { mode: 'rotating', courts: 2, players: ps, rulesText: 'team!: gender.m with gender.f', rounds: [] };
   // 0.99 makes sampling always pick the first ids (all gender=m), so only the finder can succeed.
   const round = generateRound(state, () => 0.99);
   assert.ok(round);

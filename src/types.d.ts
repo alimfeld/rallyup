@@ -1,6 +1,4 @@
-export interface Player { id: string; name: string; keys: Record<string, string> }
-
-export interface RuleToken { key: string; value: string }
+export interface Player { id: string; name: string; keys: Record<string, string>; paused?: boolean }
 
 export interface Rule {
   type: string;
@@ -11,8 +9,8 @@ export interface Rule {
   scope?: 'team' | 'match';
   key?: string;
   neg?: boolean;
-  a?: RuleToken;
-  b?: RuleToken;
+  a?: { key: string; value: string };
+  b?: { key: string; value: string };
 }
 
 export interface Match { a: string[]; b: string[]; sa?: number | null; sb?: number | null }
@@ -20,14 +18,13 @@ export interface Match { a: string[]; b: string[]; sa?: number | null; sb?: numb
 export interface Round {
   matches: Match[];
   bench: string[];
-  rules?: Rule[];
+  rulesText: string;
   keys?: Record<string, Record<string, string>>;
   seed?: number;
 }
 
 export interface RuleIssue { line?: number; message: string }
 export interface ParsedRules { rules: Rule[]; errors: RuleIssue[] }
-export interface ViolationResult { count: number; unitCharges: Array<[string[], number]> }
 export interface Derived {
   info: { rules: Rule[]; errors: RuleIssue[]; warnings: RuleIssue[] };
   marksAll: any[];
@@ -35,14 +32,10 @@ export interface Derived {
 }
 
 export interface TournamentState {
-  version: number;
   mode: 'rotating' | 'fixed';
   courts: number;
   players: Player[];
-  paused: string[];
   rulesText: string;
-  rules: Rule[];
-  rulesErrors: RuleIssue[];
   rounds: Round[];
   damaged?: boolean;
 }

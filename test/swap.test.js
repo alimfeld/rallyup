@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
 import {
-  parseRules, validateRules, needsScores, defaultRules, rulesToText, formatRule, normalizeStoredRule,
+  parseRules, validateRules, needsScores, defaultRules,
 } from '../src/rules.js';
 import {
   generateRound, canGenerate, swapRound, rngFromSeed,
@@ -17,12 +17,11 @@ import {
 } from '../src/storage.js';
 import {
   footerState, modeLabel, parseEntryLine, parseEntryLines, playersText,
-  swapSlotEnabled, scoreFromInput, clampCourts, parseSlot, playSummary, sortPlayers, parseRoute,
+  swapSlotEnabled, scoreFromInput, clampCourts, parseSlot, playSummary, sortPlayers,
   emptyState, addPlayers, editPlayer, removePlayer, togglePaused, setMode, setScore, deleteRound,
-  setRulesText,
 } from '../src/model.js';
 import {
-  ids, players, gamesPlayed, allIds, seeded, pairKey, R, withRules,
+  ids, players, gamesPlayed, allIds, seeded, pairKey, withRules,
 } from './helpers.js';
 
 test('slot keys parse consistently', () => {
@@ -57,7 +56,7 @@ test('swap targets: only other unscored teams or the bench', () => {
 
 test('manual swap: unscored slots only, same-team ignored, violations are derived', () => {
   const state = {
-    mode: 'rotating', courts: 1, paused: [], rules: R('team: role.a not with role.a'),
+    mode: 'rotating', courts: 1, rulesText: 'team: role.a not with role.a',
     players: [
       { id: 'a1', name: 'a1', keys: { role: 'a' } }, { id: 'a2', name: 'a2', keys: { role: 'a' } },
       { id: 'b1', name: 'b1', keys: {} }, { id: 'b2', name: 'b2', keys: {} },
@@ -66,7 +65,7 @@ test('manual swap: unscored slots only, same-team ignored, violations are derive
     rounds: [{
       matches: [{ a: ['a1', 'b1'], b: ['a2', 'b2'] }],
       bench: ['b3', 'b4'],
-      rules: R('team: role.a not with role.a'),
+      rulesText: 'team: role.a not with role.a',
     }],
   };
   const round = state.rounds[0];
@@ -102,7 +101,7 @@ test('manual swap: unscored slots only, same-team ignored, violations are derive
 
 test('manual swap: hard violations are flagged, snapshot rules are used', () => {
   const state = {
-    mode: 'rotating', courts: 1, paused: [], rules: R('team!: role.a with role.b'),
+    mode: 'rotating', courts: 1, rulesText: 'team!: role.a with role.b',
     players: [
       { id: 'a1', name: 'a1', keys: { role: 'a' } }, { id: 'a2', name: 'a2', keys: { role: 'a' } },
       { id: 'b1', name: 'b1', keys: { role: 'b' } }, { id: 'b2', name: 'b2', keys: { role: 'b' } },
@@ -110,11 +109,11 @@ test('manual swap: hard violations are flagged, snapshot rules are used', () => 
     rounds: [{
       matches: [{ a: ['a1', 'b1'], b: ['a2', 'b2'] }],
       bench: [],
-      rules: R('team!: role.a with role.b'),
+      rulesText: 'team!: role.a with role.b',
     }],
   };
   // rules edited after generation must not change what this round is judged against
-  setRulesText(state, 'team!: role.a not with role.b');
+  state.rulesText = 'team!: role.a not with role.b';
   const round = state.rounds[0];
   assert.equal(swapRound(state, 0, { mi: 0, side: 'a', idx: 0 }, { mi: 0, side: 'b', idx: 1 }), true);
   assert.deepEqual(round.matches[0], { a: ['b2', 'b1'], b: ['a2', 'a1'] });
@@ -127,7 +126,7 @@ test('manual swap: hard violations are flagged, snapshot rules are used', () => 
 
 test('manual swap: refused when the round has no rules snapshot', () => {
   const state = {
-    mode: 'rotating', courts: 1, paused: [], rules: R(''),
+    mode: 'rotating', courts: 1, rulesText: '',
     players: [
       { id: 'a1', name: 'a1', keys: {} }, { id: 'a2', name: 'a2', keys: {} },
       { id: 'b1', name: 'b1', keys: {} }, { id: 'b2', name: 'b2', keys: {} },
@@ -145,22 +144,21 @@ test('manual swap: refused when the round has no rules snapshot', () => {
 
 test('manual swap works in any round, and derived violations follow edits', () => {
   const rulesText = 'team: role.a not with role.a';
-  const rules = R(rulesText);
   const state = {
-    mode: 'rotating', courts: 1, paused: [], rules,
+    mode: 'rotating', courts: 1, rulesText,
     players: [
       { id: 'a1', name: 'a1', keys: { role: 'a' } }, { id: 'a2', name: 'a2', keys: { role: 'a' } },
       { id: 'b1', name: 'b1', keys: {} }, { id: 'b2', name: 'b2', keys: {} },
     ],
     rounds: [
-      { matches: [{ a: ['a1', 'b1'], b: ['a2', 'b2'], sa: 11, sb: 5 }], bench: [], rules },
-      { matches: [{ a: ['a1', 'b1'], b: ['a2', 'b2'] }], bench: [], rules },
+      { matches: [{ a: ['a1', 'b1'], b: ['a2', 'b2'], sa: 11, sb: 5 }], bench: [], rulesText },
+      { matches: [{ a: ['a1', 'b1'], b: ['a2', 'b2'] }], bench: [], rulesText },
     ],
   };
   // round 0 is scored, so its sides are locked
   assert.equal(swapRound(state, 0, { mi: 0, side: 'a', idx: 0 }, { mi: 0, side: 'b', idx: 0 }), false);
   // round 1 is unscored and editable even though it is not the last round after appending
-  state.rounds.push({ matches: [{ a: ['a1', 'b1'], b: ['a2', 'b2'] }], bench: [], rules });
+  state.rounds.push({ matches: [{ a: ['a1', 'b1'], b: ['a2', 'b2'] }], bench: [], rulesText });
   assert.equal(swapRound(state, 1, { mi: 0, side: 'a', idx: 1 }, { mi: 0, side: 'b', idx: 0 }), true);
   assert.deepEqual(state.rounds[1].matches[0], { a: ['a1', 'a2'], b: ['b1', 'b2'] });
   assert.deepEqual(roundViolations(state.rounds[1], state, state.rounds.slice(0, 1)).map(v => v.rule), [rulesText]);

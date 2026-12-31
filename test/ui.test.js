@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { emptyState, addPlayers, setRulesText, parseEntryLine } from '../src/model.js';
+import { emptyState, addPlayers, parseEntryLine } from '../src/model.js';
 import { defaultRules } from '../src/rules.js';
-import { createApp, reduce, derived, screenOf, hashFor, canUndo, UNDO_LIMIT, initialView } from '../src/ui.js';
+import { createApp, reduce, derived, screenOf, canUndo, UNDO_LIMIT, initialView } from '../src/ui.js';
 import { roundViolationMarksAll } from '../src/derive.js';
 import { parseState, serializeState } from '../src/storage.js';
 
@@ -14,26 +14,20 @@ function startedApp(names = ['A', 'B', 'C', 'D']) {
   return createApp(s);
 }
 
-test('route: unstarted is always setup; started routes by hash', () => {
+test('screens: unstarted is always setup; started opens on play and navigates', () => {
   let app = startedApp();
-  app = reduce(app, { type: 'route', hash: '#standings' });
   assert.equal(screenOf(app), 'setup');
-  assert.equal(hashFor(app), '');
-
-  let started = reduce(startedApp(), { type: 'nextRound', seed: 7 });
-  assert.equal(screenOf(started), 'play');
-  assert.equal(hashFor(started), '');
-  started = reduce(started, { type: 'route', hash: '#standings' });
-  assert.equal(screenOf(started), 'standings');
-  assert.equal(hashFor(started), '#standings');
-  started = reduce(started, { type: 'route', hash: '#setup' });
-  assert.equal(screenOf(started), 'setup');
-  assert.equal(hashFor(started), '#setup');
-  started = reduce(started, { type: 'route', hash: '' });
+  let started = reduce(app, { type: 'nextRound', seed: 7 });
   assert.equal(screenOf(started), 'play');
   started = reduce(started, { type: 'nav', screen: 'standings', focusId: 'standings-heading' });
   assert.equal(screenOf(started), 'standings');
   assert.deepEqual(started.view.fx.focus, { kind: 'id', id: 'standings-heading' });
+  started = reduce(started, { type: 'nav', screen: 'setup' });
+  assert.equal(screenOf(started), 'setup');
+  started = reduce(started, { type: 'nav', screen: 'play' });
+  assert.equal(screenOf(started), 'play');
+  // a reloaded app (fresh view) shows play once a tournament has started
+  assert.equal(screenOf(createApp(started.state)), 'play');
 });
 
 test('players: add, duplicate error, edit, pause, remove, clear, undo', () => {
@@ -57,9 +51,9 @@ test('players: add, duplicate error, edit, pause, remove, clear, undo', () => {
   assert.equal(app.state.players[0].keys.gender, 'm');
 
   app = reduce(app, { type: 'togglePause', id: aliceId });
-  assert.deepEqual(app.state.paused, [aliceId]);
+  assert.equal(app.state.players[0].paused, true);
   app = reduce(app, { type: 'undo' });
-  assert.deepEqual(app.state.paused, []);
+  assert.equal(app.state.players[0].paused, false);
 
   app = reduce(app, { type: 'removePlayer', id: aliceId });
   assert.equal(app.state.players.length, 0);
@@ -82,8 +76,8 @@ test('rules input keeps canonical rules and parse errors together; blocked while
   let app = startedApp();
   app = reduce(app, { type: 'rulesInput', value: 'fair: time\nwat' });
   assert.equal(app.state.rulesText, 'fair: time\nwat');
-  assert.deepEqual(app.state.rules.map(r => r.type), ['equal-games']);
-  assert.equal(app.state.rulesErrors.length, 1);
+  assert.deepEqual(derived(app.state).info.rules.map(r => r.type), ['equal-games']);
+  assert.equal(derived(app.state).info.errors.length, 1);
   assert.equal(derived(app.state).footer.disabled, true);
 
   app = reduce(app, { type: 'nextRound', seed: 1 });
@@ -244,14 +238,12 @@ test('parseState round-trips an app state after edits', () => {
   let app = startedApp();
   app = reduce(app, { type: 'nextRound', seed: 4 });
   app = reduce(app, { type: 'rulesInput', value: 'fair: time\nmatch: different club' });
-  const parsed = parseState(JSON.stringify({
-    ...app.state, version: 2, rules: undefined, rulesErrors: undefined,
-  }));
+  const parsed = parseState(JSON.stringify(app.state));
   // players lack a club attribute, so validation blocks but saved data is intact
   assert.equal(parsed.damaged, undefined);
   assert.equal(parsed.rulesText, 'fair: time\nmatch: different club');
-  assert.deepEqual(parsed.rules.map(r => r.type), ['equal-games', 'different']);
   assert.equal(parsed.rounds.length, 1);
+  assert.equal(parsed.rounds[0].rulesText, defaultRules('rotating'), 'round keeps the rules in force when generated');
   assert.equal(parsed.rounds[0].seed, 4);
 });
 
@@ -269,7 +261,7 @@ test('view-only actions never touch persisted state and save failure is tracked'
   next = reduce(next, { type: 'saveResult', failed: true });
   assert.equal(next.view.saveFailed, true);
   assert.strictEqual(reduce(next, { type: 'saveResult', failed: true }), next);
-  assert.equal(initialView().screen, 'setup');
+  assert.equal(initialView().screen, 'play');
 });
 
 test('app view module loads without a DOM (module-level smoke)', async () => {
