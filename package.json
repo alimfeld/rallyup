@@ -6,14 +6,10 @@
     "test": "node --test test/",
     "vendor": "node scripts/vendor.mjs",
     "vendor:check": "node scripts/vendor.mjs --check",
-    "deps:update": "npm install -E preact@10 htm@3 && npm run vendor && npm test",
-    "typecheck": "tsc --noEmit"
+    "deps:update": "npm install -E preact@10 htm@3 && npm run vendor && npm test"
   },
   "dependencies": {
     "htm": "3.1.1",
     "preact": "10.29.8"
-  },
-  "devDependencies": {
-    "typescript": "7.1.2"
   }
 }

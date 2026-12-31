@@ -1,9 +1,8 @@
-import { parseRulesCached, validateRules, needsScores, cleanTag } from './rules.js';
+import { compileRules, needsScores, cleanTag } from './rules.js';
 import { hasScore } from './standings.js';
 import { canGenerate, minActiveUnits } from './schedule.js';
-import { MODES, modeOf, defaultRules } from './modes.js';
+import { MODES, defaultRules } from './modes.js';
 
-/** @returns {import('./types').TournamentState} */
 export function emptyState() {
   return { mode: 'doubles', courts: 2, players: [], rulesText: defaultRules('doubles'), rounds: [] };
 }
@@ -15,7 +14,7 @@ export const clampCourts = (v, fallback = 2) => {
 
 export const cleanName = s => String(s || '').trim().replace(/\s+/g, ' ');
 export const normName = s => cleanName(s).toLowerCase();
-export const unit = s => modeOf(s?.mode).unit;
+export const unit = s => MODES[s.mode].unit;
 export const plural = n => (n === 1 ? '' : 's');
 export const entryText = p => [p.name, ...Object.entries(p.keys || {}).map(([k, v]) => `${k}=${v}`)].join(' ');
 export const playersText = players => players.map(entryText).join('\n');
@@ -26,10 +25,6 @@ export function parseAttr(token) {
   return key && value ? { key, value } : null;
 }
 
-/**
- * @param {string} line
- * @returns {import('./types').Entry | { error: string }}
- */
 export function parseEntryLine(line) {
   const s = cleanName(line);
   if (!s) return { error: 'Enter a name' };
@@ -49,14 +44,8 @@ export function parseEntryLine(line) {
   return { name, keys };
 }
 
-/**
- * @param {string} text
- * @returns {{ entries: import('./types').Entry[], errors: string[] }}
- */
 export function parseEntryLines(text) {
-  /** @type {import('./types').Entry[]} */
   const entries = [];
-  /** @type {string[]} */
   const errors = [];
   String(text).split(/\r?\n/).forEach((line, i) => {
     if (!cleanName(line)) return;
@@ -67,12 +56,6 @@ export function parseEntryLines(text) {
   return { entries, errors };
 }
 
-export function rulesInfo(s) {
-  const parsed = parseRulesCached(s.rulesText ?? '');
-  const validation = validateRules(s, parsed.rules);
-  return { rules: parsed.rules, errors: [...parsed.errors, ...validation.errors], warnings: validation.warnings };
-}
-
 export const minUnitsHint = s => {
   const need = minActiveUnits(s);
   return `Need at least ${need} ${unit(s)}${plural(need)} (not paused).`;
@@ -80,7 +63,7 @@ export const minUnitsHint = s => {
 
 const RULE_ERROR_HINT = 'Fix rules or players to continue.';
 
-export function blockReason(s, info = rulesInfo(s)) {
+export function blockReason(s, info = compileRules(s)) {
   if (info.errors.length) return RULE_ERROR_HINT;
   const last = s.rounds[s.rounds.length - 1];
   if (last && needsScores(s, info.rules) && !last.matches.every(m => hasScore(m.sa) && hasScore(m.sb))) {
@@ -91,12 +74,12 @@ export function blockReason(s, info = rulesInfo(s)) {
   return null;
 }
 
-export function footerState(s, info = rulesInfo(s)) {
+export function footerState(s, info = compileRules(s)) {
   const hint = blockReason(s, info);
   return { label: isStarted(s) ? 'Generate next round' : 'Start tournament', disabled: !!hint, hint };
 }
 
-export const modeLabel = s => modeOf(s?.mode).name;
+export const modeLabel = s => MODES[s.mode].name;
 
 export function entriesError(s, entries, editingId = null) {
   const names = new Set(s.players.filter(p => p.id !== editingId).map(p => normName(p.name)));

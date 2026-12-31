@@ -1,5 +1,5 @@
 import { emptyState, clampCourts, cleanName, normName, parseAttr, scoreFromInput } from './model.js';
-import { MODES, modeOf } from './modes.js';
+import { MODES } from './modes.js';
 import { hasScore } from './standings.js';
 
 export const STORE_VERSION = 1;
@@ -11,13 +11,8 @@ const ID_RE = /^[\w-]+$/;
 // A stored score is absent (unscored) or exactly what scoreFromInput produces: a rounded score >= 0.
 const validScore = v => v === undefined || (hasScore(v) && scoreFromInput(v) === v);
 
-/**
- * @param {any} raw
- * @returns {{ players: import('./types').Player[], damaged: boolean }}
- */
 function readPlayers(raw) {
   let damaged = false;
-  /** @type {import('./types').Player[]} */
   const players = [];
   const seen = new Set(), seenIds = new Set();
   if (raw != null && !Array.isArray(raw)) damaged = true;
@@ -46,12 +41,6 @@ function readPlayers(raw) {
   return { players, damaged };
 }
 
-/**
- * @param {any} raw
- * @param {Set<string>} ids
- * @param {number} sideSize
- * @returns {{ rounds: import('./types').Round[], damaged: boolean }}
- */
 function readRounds(raw, ids, sideSize) {
   let damaged = false;
   if (raw != null && !Array.isArray(raw)) damaged = true;
@@ -70,7 +59,6 @@ function readRounds(raw, ids, sideSize) {
     const used = [...r.bench, ...r.matches.flatMap(m => [...m.a, ...m.b])];
     return new Set(used).size === used.length;
   };
-  /** @type {import('./types').Round[]} */
   const rounds = [];
   for (const r of Array.isArray(raw) ? raw : []) {
     if (!validRound(r)) { damaged = true; continue; }
@@ -79,10 +67,6 @@ function readRounds(raw, ids, sideSize) {
   return { rounds, damaged };
 }
 
-/**
- * @param {string | null | undefined} raw
- * @returns {{ state: import('./types').TournamentState, damaged: boolean }}
- */
 export function parseState(raw) {
   const clean = () => ({ state: emptyState(), damaged: false });
   const damagedState = () => ({ state: emptyState(), damaged: true });
@@ -106,7 +90,7 @@ export function parseState(raw) {
   s.players = players.players;
   damaged = damaged || players.damaged;
   const ids = new Set(s.players.map(p => p.id));
-  const rounds = readRounds(saved.rounds, ids, modeOf(s.mode).sideSize);
+  const rounds = readRounds(saved.rounds, ids, MODES[s.mode].sideSize);
   s.rounds = rounds.rounds;
   damaged = damaged || rounds.damaged;
   if (!validMode) {

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert';
 import {
   parseRules, validateRules, needsScores, ruleHelp, ruleHelpPage,
-  RULE_KINDS, evaluateRules, describeViolation,
+  RULE_KINDS, evaluateRules,
 } from '../src/rules.js';
 import { defaultRules } from '../src/modes.js';
 import {
@@ -177,7 +177,8 @@ test('roundViolationMarks marks repeat rules with counts', () => {
   assert.equal(marks[0].b[0].rule.kind, 'partner');
   assert.equal(marks[0].match[0].rule.kind, 'opponent');
   assert.equal(marks[0].match[0].count, 4);
-  assert.deepEqual(marks[0].match[0].met, [['p1', 'p3', 1], ['p1', 'p4', 1], ['p2', 'p3', 1], ['p2', 'p4', 1]]);
+  assert.equal(marks[0].match[0].text, 'p1 and p3 have met before; p1 and p4 have met before; p2 and p3 have met before; p2 and p4 have met before');
+  assert.equal(marks[0].a[0].text, 'p1 & p2 have partnered before');
   const all = roundViolationMarksAll([prior[0], round], state);
   assert.deepEqual(all[1], marks);
   assert.deepEqual(all[0], [{ match: [], a: [], b: [] }]);
@@ -253,8 +254,7 @@ test('relative team rules: same/different and missing key', () => {
   const round = { matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'] }], bench: [] };
   const marks = roundViolationMarks(round, state);
   assert.equal(marks[0].a.length, 1);
-  assert.equal(marks[0].a[0].kind, 'missing');
-  assert.deepEqual(marks[0].a[0].missing, ['p2']);
+  assert.equal(marks[0].a[0].text, 'p1 & p2: p2 has no gender');
   assert.deepEqual(marks[0].b, []);
 });
 
@@ -313,8 +313,7 @@ test('relative match rules compare every opposing pair', () => {
   };
   const marks = roundViolationMarks({ matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'] }], bench: [] }, missing);
   assert.equal(marks[0].match.length, 1);
-  assert.equal(marks[0].match[0].kind, 'missing');
-  assert.deepEqual(marks[0].match[0].missing, ['p2']);
+  assert.equal(marks[0].match[0].text, 'p1 & p2 vs p3 & p4: p2 has no club');
 });
 
 test('balance teams checks Doubles only; pairs strong with weak', () => {
@@ -475,7 +474,8 @@ test('every rule kind parses, validates, evaluates and describes through the sha
   for (const [kind, line] of Object.entries(samples)) {
     const def = RULE_KINDS[kind];
     assert.ok(def.validate === undefined || typeof def.validate === 'function', `${kind}.validate`);
-    assert.ok(def.deferred || typeof def.evaluate === 'function', `${kind}.evaluate`);
+    assert.equal(typeof def.evaluate, 'function', `${kind}.evaluate`);
+    assert.equal(!!def.objective, ['teams', 'matches', 'partners', 'bench', 'time', 'burden'].includes(kind), `${kind}.objective`);
     const { rules, errors } = parseRules(line);
     assert.deepEqual(errors, [], line);
     assert.equal(rules[0].kind, kind, line);
@@ -486,8 +486,8 @@ test('every rule kind parses, validates, evaluates and describes through the sha
     const marks = res.marks[0];
     for (const where of ['match', 'a', 'b']) {
       for (const entry of marks[where]) {
-        const texts = describeViolation(entry.rule, entry, match, where, id => id);
-        assert.ok(texts.length > 0 && texts.every(t => typeof t === 'string' && t.length > 0), `${kind} violation wording`);
+        assert.ok(typeof entry.text === 'string' && entry.text.length > 0, `${kind} violation wording: ${entry.text}`);
+        assert.ok(entry.rule && entry.count > 0, `${kind} violation record`);
       }
     }
   }

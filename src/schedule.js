@@ -1,9 +1,9 @@
-import { parseRulesCached, validateRules, evaluateRules } from './rules.js';
-import { modeOf } from './modes.js';
-import { attrGetter, deriveHistory } from './derive.js';
+import { compileRules, evaluateRules } from './rules.js';
+import { MODES } from './modes.js';
+import { attrGetter, deriveHistory, nameGetter } from './derive.js';
 
-// shortcut: random restarts + hill climbing with swap moves; deterministic budgets so results
-// depend only on the rng. Upgrade to exact search if optimality on small fields matters.
+// shortcut: random restarts + downhill hill climbing with swap moves; deterministic budgets so
+// results depend only on the rng. Upgrade to exact search if optimality on small fields matters.
 const RESTARTS = 8;
 const STEPS = 25;
 const NEIGHBORS = 6;
@@ -38,7 +38,7 @@ function activeUnits(state) {
 }
 
 export function minActiveUnits(state) {
-  return modeOf(state?.mode).minUnits;
+  return (MODES[state.mode] ?? MODES.doubles).sideSize * 2;
 }
 
 export function canGenerate(state) {
@@ -55,13 +55,12 @@ function shuffle(arr, rng) {
 
 // A candidate round is a flat permutation of active player ids: the first k * perMatch
 // slots are the match slots in order, the rest is the bench.
-function toMatches(arr, k, perMatch) {
+function toMatches(arr, k, sideSize) {
+  const perMatch = sideSize * 2;
   const matches = [];
   for (let i = 0; i < k; i++) {
     const o = i * perMatch;
-    matches.push(perMatch === 2
-      ? { a: [arr[o]], b: [arr[o + 1]] }
-      : { a: [arr[o], arr[o + 1]], b: [arr[o + 2], arr[o + 3]] });
+    matches.push({ a: arr.slice(o, o + sideSize), b: arr.slice(o + sideSize, o + perMatch) });
   }
   return matches;
 }
@@ -71,24 +70,18 @@ function swap(arr, i, j) {
 }
 
 // Shared by generation and post-hoc rule checks so both judge rules identically.
-function buildContext(state, rounds) {
-  const parsed = parseRulesCached(state.rulesText ?? '');
-  if (parsed.errors.length) return null;
-  if (validateRules(state, parsed.rules).errors.length) return null;
+function buildContext(state, rounds, compiled) {
+  if (compiled.errors.length) return null;
   const activeIds = activeUnits(state).map(p => p.id);
-  const ctx = { ...deriveHistory(state, rounds), activeIds, getAttr: attrGetter(state) };
-  const evaluate = matches => evaluateRules(parsed.rules, matches, ctx);
-  return { sideSize: modeOf(state.mode).sideSize, activeIds, evaluate };
+  const history = deriveHistory(state, rounds, compiled.rules);
+  const ctx = { ...history, activeIds, getAttr: attrGetter(state), nameOf: nameGetter(state) };
+  const evaluate = matches => evaluateRules(compiled.rules, matches, ctx);
+  return { sideSize: MODES[state.mode].sideSize, activeIds, evaluate };
 }
 
-/**
- * @param {import('./types').TournamentState} state
- * @param {() => number} rng
- * @returns {import('./types').Round | null}
- */
-export function generateRound(state, rng = Math.random) {
+export function generateRound(state, rng = Math.random, compiled = compileRules(state)) {
   const rounds = state.rounds || [];
-  const ctx = buildContext(state, rounds);
+  const ctx = buildContext(state, rounds, compiled);
   if (!ctx) return null;
   const { sideSize, activeIds, evaluate } = ctx;
   const perMatch = sideSize * 2;
@@ -97,54 +90,47 @@ export function generateRound(state, rng = Math.random) {
 
   for (let k = maxK; k >= 1; k--) {
     const score = arr => {
-      const res = evaluate(toMatches(arr, k, perMatch));
+      const res = evaluate(toMatches(arr, k, sideSize));
       return { hard: res.hard, blocks: res.blocks };
     };
-    /** @type {string[] | null} */
     let best = null;
-    /** @type {{ hard: number, blocks: number[][] } | null} */
     let bestCost = null;
-    let ties = 0;
-    const consider = (arr, cost) => {
-      if (cost.hard > 0) return;
-      // Reservoir-sample equally good arrangements so the rng varies ties.
-      const cmp = bestCost ? compareCosts(cost, bestCost) : -1;
-      if (cmp < 0) { best = arr.slice(); bestCost = cost; ties = 1; }
-      else if (cmp === 0) { ties++; if (rng() < 1 / ties) { best = arr.slice(); bestCost = cost; } }
-    };
     for (let restart = 0; restart < RESTARTS; restart++) {
       const arr = shuffle(activeIds.slice(), rng);
       let cost = score(arr);
-      consider(arr, cost);
+      const keep = () => {
+        if (cost.hard === 0 && (!bestCost || compareCosts(cost, bestCost) < 0)) {
+          best = arr.slice();
+          bestCost = cost;
+        }
+      };
+      keep();
       for (let step = 0; step < STEPS; step++) {
-        let bi = -1, bj = -1;
-        /** @type {{ hard: number, blocks: number[][] } | null} */
-        let bc = null;
+        let bi = -1, bj = -1, bc = cost;
         for (let n = 0; n < NEIGHBORS; n++) {
           const i = Math.floor(rng() * arr.length), j = Math.floor(rng() * arr.length);
           if (i === j) continue;
           swap(arr, i, j);
           const c = score(arr);
           swap(arr, i, j);
-          if (compareCosts(c, cost) < 0 && (!bc || compareCosts(c, bc) < 0)) { bi = i; bj = j; bc = c; }
+          if (compareCosts(c, bc) < 0) { bi = i; bj = j; bc = c; }
         }
-        if (bc) { swap(arr, bi, bj); cost = bc; }
-        else {
+        if (bi >= 0) {
+          swap(arr, bi, bj);
+          cost = bc;
+        } else {
           // Kick: accept a random swap to leave a local minimum.
           const i = Math.floor(rng() * arr.length), j = Math.floor(rng() * arr.length);
           if (i === j) continue;
           swap(arr, i, j);
           cost = score(arr);
         }
-        consider(arr, cost);
+        keep();
       }
     }
-    if (!best || !bestCost) continue;
-
-    const chosen = /** @type {string[]} */ (best);
-    const used = new Set(chosen.slice(0, k * perMatch));
-    return { matches: toMatches(chosen, k, perMatch), bench: activeIds.filter(id => !used.has(id)) };
+    if (!best) continue;
+    const used = new Set(best.slice(0, k * perMatch));
+    return { matches: toMatches(best, k, sideSize), bench: activeIds.filter(id => !used.has(id)) };
   }
   return null;
 }
-

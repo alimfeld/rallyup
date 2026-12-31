@@ -285,6 +285,9 @@ test('derived snapshot matches direct derivations', () => {
   const dv = derived(app.state);
   assert.deepEqual(dv.marksAll, roundViolationMarksAll(app.state.rounds, app.state));
   assert.equal(dv.footer.label, 'Generate next round');
+  assert.deepEqual(dv.summaries, ['0/1 scored']);
+  assert.equal(dv.standings.summary, 'No scores yet');
+  assert.ok(dv.help.sections.length > 0);
   app.dispatch({ type: 'score', ri: 0, mi: 0, side: 'a', raw: '11' });
   assert.deepEqual(derived(app.state).marksAll, roundViolationMarksAll(app.state.rounds, app.state));
 });

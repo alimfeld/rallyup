@@ -1,48 +1,48 @@
 import {
-  emptyState, isStarted, rulesInfo, blockReason, footerState, minUnitsHint,
+  emptyState, isStarted, blockReason, footerState, minUnitsHint,
   rulesInput, setMode, setCourts, defaultsRules, addPlayers, updatePlayer, removePlayer,
   clearPlayers, togglePaused, setScore, deleteRound, clearRounds, swapRound,
 } from './model.js';
-import { labelOf } from './rules.js';
+import { compileRules, labelOf, ruleHelpPage } from './rules.js';
 import { generateRound, rngFromSeed } from './schedule.js';
-import { roundViolationMarksAll } from './derive.js';
+import { roundViolationMarksAll, roundSummary } from './derive.js';
+import { standingsView } from './standings.js';
 
 export const UNDO_LIMIT = 20;
 export const randomSeed = () => Math.floor(Math.random() * 0x100000000);
 
 export const screenOf = (state, screen = 'play') => (!isStarted(state) ? 'setup' : screen);
 
-/** @param {import('./types').TournamentState} state */
+// Everything the views read, derived once per state change.
 export function derived(state) {
-  const info = rulesInfo(state);
+  const info = compileRules(state);
+  const rounds = state.rounds || [];
   return {
     info,
-    marksAll: roundViolationMarksAll(state.rounds || [], state),
+    marksAll: roundViolationMarksAll(rounds, state, info.rules),
     footer: footerState(state, info),
+    standings: standingsView(state.players || [], rounds),
+    summaries: rounds.map((_, ri) => roundSummary(state, ri)),
+    help: ruleHelpPage(state.mode),
   };
 }
 
 export function noRoundMessage(state) {
-  const info = rulesInfo(state);
+  const info = compileRules(state);
   const hard = info.rules.filter(r => r.hard);
   return hard.length
     ? `No round satisfies hard rules: ${hard.map(labelOf).join('; ')}.`
     : minUnitsHint(state);
 }
 
-/**
- * Pure tournament state reducer. Returns the next state, or null when nothing changes.
- * @param {import('./types').TournamentState} state
- * @param {import('./types').Action} action
- * @returns {import('./types').TournamentState | null}
- */
+// Pure tournament state reducer. Returns the next state, or null when nothing changes.
 export function reduce(state, action) {
   switch (action.type) {
     case 'nextRound': {
-      const info = rulesInfo(state);
+      const info = compileRules(state);
       if (blockReason(state, info)) return null;
       const seed = action.seed ?? randomSeed();
-      const round = generateRound(state, rngFromSeed(seed));
+      const round = generateRound(state, rngFromSeed(seed), info);
       return round ? { ...state, rounds: [...state.rounds, round] } : null;
     }
     case 'importState': return action.state;
@@ -63,15 +63,10 @@ export function reduce(state, action) {
   }
 }
 
-/**
- * Tournament state plus the in-memory undo stack for destructive actions.
- * Persistence and saving live in main.js.
- * @param {import('./types').TournamentState} [initialState]
- * @returns {import('./types').Store}
- */
+// Tournament state plus the in-memory undo stack for destructive actions.
+// Persistence and saving live in main.js.
 export function createStore(initialState = emptyState()) {
   let state = initialState;
-  /** @type {import('./types').UndoEntry[]} */
   let undo = [];
   return {
     get state() { return state; },

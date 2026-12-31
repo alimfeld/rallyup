@@ -6,16 +6,13 @@ import {
   swapSlotEnabled, participated, parseEntryLine, parseEntryLines, entriesError, playerEditError,
   slotKey, sameSlot, slotActionLabel, rosterActionLabel, isStarted,
 } from './model.js';
-import { MODES, modeOf, defaultRules } from './modes.js';
-import { describeViolation, ruleHelpPage } from './rules.js';
-import { hasScore, standingsView, fmtPct, fmtDiff } from './standings.js';
-import { roundSummary } from './derive.js';
+import { MODES, defaultRules } from './modes.js';
+import { hasScore, filteredStandings, fmtPct, fmtDiff } from './standings.js';
 import { serializeState, importState } from './storage.js';
 import { screenOf, derived, noRoundMessage } from './ui.js';
 
 const html = htm.bind(h);
-/** @type {import('preact').Context<import('./types').AppCtx>} */
-export const Ctx = /** @type {any} */ (createContext(null));
+export const Ctx = createContext(null);
 
 const useCtx = () => useContext(Ctx);
 
@@ -77,11 +74,11 @@ function importStateFile(dispatch, onError) {
 
 // --- dialogs ---
 function Dialog({ id, titleId, title, full = false, backdrop = false, onClose, children }) {
-  const ref = useRef(/** @type {HTMLDialogElement | null} */ (null));
+  const ref = useRef(null);
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) d.showModal();
-    /** @type {HTMLElement | null} */ (d?.querySelector('.dialog-title'))?.focus();
+    d?.querySelector('.dialog-title')?.focus();
   }, []);
   return html`
   <dialog ref=${ref} class=${`help-dialog${full ? ' full-screen' : ''}`} id=${id} aria-labelledby=${titleId}
@@ -104,21 +101,14 @@ function HelpDialog({ onClose }) {
   </${Dialog}>`;
 }
 
-function ViolationsDialog({ ri, mi, marks, onClose }) {
-  const { state, names } = useCtx();
-  const m = state.rounds[ri]?.matches[mi];
-  if (!m || !marks) return null;
-  const nameOf = id => names.get(id) ?? '?';
-  const entries = [];
-  for (const where of ['match', 'a', 'b']) {
-    for (const e of marks[where] || []) entries.push({ where, e });
-  }
-  entries.sort((x, y) => (y.e.rule.hard ? 1 : 0) - (x.e.rule.hard ? 1 : 0) || x.e.rule.line - y.e.rule.line);
+function ViolationsDialog({ mi, marks, onClose }) {
+  if (!marks) return null;
   const items = [];
-  for (const { where, e } of entries) {
-    for (const text of describeViolation(e.rule, e, m, where, nameOf)) items.push({ text, hard: e.rule.hard });
+  for (const where of ['match', 'a', 'b']) {
+    for (const e of marks[where] || []) items.push({ text: e.text, hard: !!e.rule.hard, line: e.rule.line });
   }
   if (!items.length) return null;
+  items.sort((x, y) => (y.hard ? 1 : 0) - (x.hard ? 1 : 0) || x.line - y.line);
   return html`
   <${Dialog} id="violations-dialog" titleId="violations-title" title=${`Rule violations — Court ${mi + 1}`} backdrop=${true} onClose=${onClose}>
     <ul class="dialog-list">${items.map((it, i) => html`<li key=${i}>${it.text}</li>`)}</ul>
@@ -127,8 +117,8 @@ function ViolationsDialog({ ri, mi, marks, onClose }) {
 
 // --- setup ---
 function RulesHelpBody() {
-  const { state } = useCtx();
-  const page = ruleHelpPage(state.mode);
+  const { dv } = useCtx();
+  const page = dv.help;
   return html`
     <${Fragment}>
       <p class="hint">${page.intro}</p>
@@ -201,7 +191,7 @@ function RosterTable({ editingId, onEdit, onAction }) {
 function SetupScreen() {
   const { state, dispatch, dv } = useCtx();
   const started = isStarted(state);
-  const mode = modeOf(state.mode);
+  const mode = MODES[state.mode];
   const info = dv.info;
   const pausedCount = state.players.filter(p => p.paused).length;
   const activeCount = state.players.length - pausedCount;
@@ -211,7 +201,7 @@ function SetupScreen() {
   const [addError, setAddError] = useState('');
   const [dataError, setDataError] = useState('');
   const [rulesHelpOpen, setRulesHelpOpen] = useState(false);
-  const playerInputEl = useRef(/** @type {HTMLInputElement | null} */ (null));
+  const playerInputEl = useRef(null);
   useEffect(() => {
     if (editingId && playerInputEl.current) {
       playerInputEl.current.focus();
@@ -255,7 +245,7 @@ function SetupScreen() {
 
   const cards = Object.entries(MODES).map(([id, o]) => html`
     <label class="mode-card" key=${id}>
-      <input type="radio" name="mode" value=${id} checked=${state.mode === id} onChange=${() => dispatch({ type: 'setMode', mode: /** @type {'doubles' | 'fixed'} */ (id) })} />
+      <input type="radio" name="mode" value=${id} checked=${state.mode === id} onChange=${() => dispatch({ type: 'setMode', mode: id })} />
       <strong>${o.name}</strong><span>${o.desc}</span>
     </label>`);
   return html`
@@ -382,12 +372,12 @@ function MatchCard({ m, mi, ri, marks, sel, onSlot }) {
     <div class="court"><span class="badge">Court ${mi + 1}</span>${warn}</div>
     ${team(m.a, 'a')}
     ${team(m.b, 'b')}
-    ${showViolations && html`<${ViolationsDialog} ri=${ri} mi=${mi} marks=${marks} onClose=${() => setShowViolations(false)} />`}
+    ${showViolations && html`<${ViolationsDialog} mi=${mi} marks=${marks} onClose=${() => setShowViolations(false)} />`}
   </div>`;
 }
 
 function RoundSection({ ri, current, marks, sel, onSlot, onDelete, titleRef }) {
-  const { state } = useCtx();
+  const { state, dv } = useCtx();
   const round = state.rounds[ri];
   const swapHint = swapGroups(round).length >= 2 && html`<p class="hint swap-hint">Tap two names to swap them.</p>`;
   const bench = round.bench.map((id, idx) => {
@@ -398,7 +388,7 @@ function RoundSection({ ri, current, marks, sel, onSlot, onDelete, titleRef }) {
   <section class=${current ? 'current-round' : 'past-round'} data-round=${ri}>
     <div class="round-head">
       <h2 class="round-title" tabindex="-1" ref=${titleRef}>Round ${ri + 1}</h2>
-      <span class="round-sum" data-sum=${`round:${ri}`}>${roundSummary(state, ri)}</span>
+      <span class="round-sum" data-sum=${`round:${ri}`}>${dv.summaries[ri]}</span>
     </div>
     <div class="round-body">
       <div class="round-grid">
@@ -457,9 +447,9 @@ function PlayScreen() {
   const { state, dispatch, dv } = useCtx();
   const marks = dv.marksAll;
   const last = state.rounds.length - 1;
-  const [selected, setSelected] = useState(/** @type {{ ri: number, slot: import('./types').Slot } | null} */ (null));
+  const [selected, setSelected] = useState(null);
   const prevCount = useRef(state.rounds.length);
-  const titleRef = useRef(/** @type {HTMLHeadingElement | null} */ (null));
+  const titleRef = useRef(null);
 
   useEffect(() => {
     if (state.rounds.length !== prevCount.current) setSelected(null);
@@ -531,12 +521,12 @@ function StandingsPills({ groups, attr, filter, onAttr, onFilter }) {
 }
 
 function StandingsScreen() {
-  const { state } = useCtx();
-  const [attr, setAttr] = useState(/** @type {string | null} */ (null));
-  const [filter, setFilter] = useState(/** @type {{key: string, value: string} | null} */ (null));
+  const { state, dv } = useCtx();
+  const [attr, setAttr] = useState(null);
+  const [filter, setFilter] = useState(null);
   const paused = new Set(state.players.filter(p => p.paused).map(p => p.id));
   // Selections are local; the view drops any that no longer match the derived groups.
-  const view = standingsView(state.players, state.rounds, filter);
+  const view = filteredStandings(dv.standings, state.players, filter);
   const { groups, rows } = view;
   const filterOn = view.filter;
   const attrOn = attr && groups.some(g => g.key === attr) ? attr : null;

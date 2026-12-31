@@ -1,11 +1,11 @@
 // Single source of truth for tournament formats. `doubles` picks teams each round;
 // `fixed` keeps one side (player or pair) per entry every round.
+// sideSize = entries per side; a match needs two sides, so min active units = sideSize * 2.
 export const MODES = {
   doubles: {
     name: 'Doubles',
     desc: 'Two players per side, teams picked each round',
     sideSize: 2,
-    minUnits: 4,
     unit: 'player',
     entryLabel: 'Player',
     entriesTitle: 'Players',
@@ -16,7 +16,6 @@ export const MODES = {
     name: 'Fixed sides',
     desc: 'One player or pair per side, same sides every round',
     sideSize: 1,
-    minUnits: 2,
     unit: 'side',
     entryLabel: 'Side',
     entriesTitle: 'Sides',
@@ -25,5 +24,4 @@ export const MODES = {
   },
 };
 
-export const modeOf = mode => MODES[mode] || MODES.doubles;
-export const defaultRules = mode => modeOf(mode).defaultRules.join('\n');
+export const defaultRules = mode => (MODES[mode] ?? MODES.doubles).defaultRules.join('\n');
