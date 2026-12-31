@@ -273,15 +273,13 @@ export function parseRoute(hash, canPlay = true) {
   const r = String(hash || '').replace(/^#/, '').toLowerCase();
   return r === 'standings' || r === 'setup' ? r : 'play';
 }
-let activeTab, setupOpen;
+let screen = 'setup';
 function applyRoute(route) {
-  activeTab = route === 'standings' ? 'standings' : 'play';
-  setupOpen = route === 'setup';
+  screen = route === 'standings' || route === 'setup' ? route : 'play';
 }
 applyRoute(parseRoute(readHash(), started() && !initialRulesError));
-let openRound = started() ? state.rounds.length - 1 : null;
 // Route is stored in the URL hash so reload stays on the same screen.
-const currentRoute = () => (!started() || setupOpen ? 'setup' : activeTab);
+const currentRoute = () => (!started() ? 'setup' : screen);
 function setHash(route) {
   if (!doc || readHash() === '#' + route) return;
   try { history.replaceState(null, '', '#' + route); } catch { location.hash = route; }
@@ -297,6 +295,7 @@ let rosterStatusTimer;
 function participated(id) {
   return state.rounds.some(r => r.bench.includes(id) || r.matches.some(m => m.a.includes(id) || m.b.includes(id)));
 }
+const STANDINGS_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16"/><path d="M7 20v-7"/><path d="M12 20V4"/><path d="M17 20v-10"/></svg>';
 const CHIP_ICONS = {
   pause: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg>',
   resume: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>',
@@ -313,7 +312,7 @@ function chipHTML(p) {
   const icon = canPause ? (paused ? CHIP_ICONS.resume : CHIP_ICONS.pause) : CHIP_ICONS.remove;
   const tags = tagsText ? `<span class="chip-tags">${p.tags.map(t => '#' + esc(t)).join(' ')}</span>` : '';
   return `<span class="chip-wrap${paused ? ' paused' : ''}${editing ? ' editing' : ''}">
-    <button class="chip${paused ? ' paused' : ''}" data-action="edit-player" data-id="${esc(p.id)}" aria-label="Edit ${esc(p.name)}${tagsText ? ' ' + esc(tagsText) : ''}"><span><span class="chip-name">${esc(p.name)}</span>${tags}</span></button>
+    <button class="chip" data-action="edit-player" data-id="${esc(p.id)}" aria-label="Edit ${esc(p.name)}${tagsText ? ' ' + esc(tagsText) : ''}"><span><span class="chip-name">${esc(p.name)}</span>${tags}</span></button>
     <button class="chip-action" data-action="${canPause ? 'toggle-pause' : 'remove-player'}" data-id="${esc(p.id)}" aria-label="${label}" title="${label}">${icon}</button>
   </span>`;
 }
@@ -340,19 +339,17 @@ function setupHTML() {
   const info = rulesInfo();
   const shareLabelText = shareText();
   return `
+  <div class="setup-grid">
+  <div class="setup-col">
   ${started() ? '<p class="hint">Changes apply to future rounds.</p>' : ''}
   ${started() ? '' : formatSectionHTML()}
-  <div class="setup-section">
+  <section class="setup-section">
     <h3 class="section-title">Courts</h3>
     <input id="courts" type="number" min="1" max="10" inputmode="numeric" value="${state.courts}" aria-label="Courts">
-  </div>
-  <div class="setup-section">
+  </section>
+  <section class="setup-section">
     <div class="section-head">
-      <h3 class="section-title">${fixed ? 'Sides' : 'Players'} <span class="section-count">(${state.players.length})</span></h3>
-      ${state.players.length ? `<span class="section-actions">
-        ${!started() ? `<button type="button" class="ghost section-btn" data-action="delete-all-players">${TRASH_ICON}<span>Delete all</span></button>` : ''}
-        <button type="button" class="ghost section-btn" data-action="export-players" aria-label="${esc(shareLabelText)} players">${SHARE_ICON}<span class="share-label">${esc(shareLabelText)}</span></button>
-      </span>` : ''}
+      <h3 class="section-title">${fixed ? 'Sides' : 'Players'} <span class="section-count">${state.players.length - state.paused.length} active${state.paused.length ? ` · ${state.paused.length} paused` : ''}</span></h3>
       <span class="sr-only" id="roster-status" role="status" aria-live="polite"></span>
     </div>
     ${state.players.length ? `<div class="chips">${sortPlayers(state.players).map(chipHTML).join('')}</div>` : ''}
@@ -362,16 +359,16 @@ function setupHTML() {
       ${editing ? '<button type="button" class="ghost" data-action="cancel-edit">Cancel</button>' : ''}
     </form>
     <p class="hint error" id="add-error" role="alert">${addError ? alertHTML('error', addError) : ''}</p>
+    ${state.players.length ? `<div class="section-actions">
+      ${!started() ? `<button type="button" class="ghost section-btn" data-action="delete-all-players">${TRASH_ICON}<span>Delete all</span></button>` : ''}
+      <button type="button" class="ghost section-btn" data-action="export-players" aria-label="${esc(shareLabelText)} players">${SHARE_ICON}<span class="share-label">${esc(shareLabelText)}</span></button>
+    </div>` : ''}
+  </section>
   </div>
-  <div class="setup-section">
-    <div class="section-head">
-      <h3 class="section-title">Rules <span class="section-count" id="rules-count">(${info.parsed.rules.length})</span></h3>
-      <span class="section-actions">
-        <button type="button" class="ghost section-btn" id="clear-rules" data-action="clear-rules"${state.rules ? '' : ' hidden'}>${TRASH_ICON}<span>Clear</span></button>
-        <button type="button" class="ghost section-btn" data-action="rules-help">${HELP_ICON}<span>Syntax</span></button>
-      </span>
-    </div>
-    <textarea class="rules-textarea" id="rules" spellcheck="false" aria-label="Rules" aria-describedby="rules-msg"${info.errors.length ? ' aria-invalid="true"' : ''}>${esc(state.rules)}</textarea>
+  <div class="setup-col">
+  <section class="setup-section">
+    <h3 class="section-title">Rules <span class="section-count" id="rules-count">${info.parsed.rules.length} rule${plural(info.parsed.rules.length)}</span></h3>
+    <textarea id="rules" spellcheck="false" aria-label="Rules" aria-describedby="rules-msg"${info.errors.length ? ' aria-invalid="true"' : ''}>${esc(state.rules)}</textarea>
     <div class="rules-msg" id="rules-msg">${rulesMsgHTML()}</div>
     <dialog class="help-dialog" id="rules-help" aria-labelledby="rules-help-title">
       <div class="dialog-head">
@@ -388,10 +385,16 @@ function setupHTML() {
       </ul>
       <p class="hint">Balance objectives need all scores entered before the next round.</p>
     </dialog>
-  </div>
+    <div class="section-actions">
+      <button type="button" class="ghost section-btn" id="clear-rules" data-action="clear-rules"${state.rules ? '' : ' hidden'}>${TRASH_ICON}<span>Clear</span></button>
+      <button type="button" class="ghost section-btn" data-action="rules-help">${HELP_ICON}<span>Syntax</span></button>
+    </div>
+  </section>
   ${started() ? `<div class="setup-reset">
     <button type="button" class="ghost danger" data-action="clear-rounds">${TRASH_ICON}Clear all rounds &amp; scores</button>
-  </div>` : ''}`;
+  </div>` : ''}
+  </div>
+  </div>`;
 }
 
 
@@ -410,7 +413,7 @@ function formatSectionHTML() {
       <strong>${o.name}</strong><span>${o.desc}</span>
     </label>`).join('');
   return `
-  <div class="setup-section">
+  <section class="setup-section">
     <h3 class="section-title">Format</h3>
     <div class="mode-grid">${cards}</div>
   </div>`;
@@ -454,22 +457,6 @@ function canSwapSlot(ri, key) {
   return swapSlotEnabled(state.rounds[ri], selected && selected.ri === ri ? selected.slot : null, key);
 }
 
-function slotId(ri, slot) {
-  const round = state.rounds[ri];
-  if (!round) return null;
-  const s = parseSlot(slot);
-  return s.bench !== undefined ? round.bench[s.bench] : round.matches[s.mi]?.[s.side]?.[s.idx];
-}
-
-function swapInstruction(ri) {
-  if (!editableRound(ri) || swapGroups(state.rounds[ri]).length < 2) return '';
-  if (selected && selected.ri === ri) {
-    const id = slotId(ri, selected.slot);
-    if (id) return `Now select who to swap with ${nameOf(id)}.`;
-  }
-  return `Select two ${unit(state)}s to swap.`;
-}
-
 const slotActionLabel = (can, on, name) => (can ? `${on ? 'Deselect' : 'Select'} ${name}` : name);
 
 function slotHTML(ri, slot, id, sel, can, button) {
@@ -503,7 +490,7 @@ function matchHTML(m, mi, ri, marks = { match: [], a: [], b: [] }) {
     const shown = ids.map((id, idx) => {
       const slot = `${mi}-${side}-${idx}`;
       return slotHTML(ri, slot, id, sel, canSwapSlot(ri, slot), last);
-    }).join(' &amp; ');
+    }).join(' <span class="amp">&amp;</span> ');
     return `
     <div class="team${sideWins(m, side) ? ' winner' : ''}" data-side="${side}">
       <span class="names">${shown}<span class="winner-sr sr-only">${sideWins(m, side) ? ' winner' : ''}</span></span>
@@ -512,18 +499,13 @@ function matchHTML(m, mi, ri, marks = { match: [], a: [], b: [] }) {
       <input class="score" type="number" inputmode="numeric" min="0" step="1" data-r="${ri}" data-m="${mi}" data-side="${side}" value="${m['s' + side] ?? ''}" aria-label="Court ${mi + 1}, side ${side === 'a' ? 1 : 2}, score for ${names}">
     </div>`;
   };
-  return `<div class="match" data-round="${ri}" data-match="${mi}"><div class="court">Court ${mi + 1}${flagHTML(marks.match)}</div>${team(m.a, 'a')}${team(m.b, 'b')}</div>`;
+  return `<div class="match" data-round="${ri}" data-match="${mi}"><div class="court"><span class="badge">Court ${mi + 1}</span>${flagHTML(marks.match)}</div>${team(m.a, 'a')}${team(m.b, 'b')}</div>`;
 }
 
 function roundSummary(ri) {
   const r = state.rounds[ri];
-  const sum = list => list.reduce((n, v) => n + v.count, 0);
-  const hard = sum((r.violations || []).filter(v => v.hard));
-  const soft = sum((r.violations || []).filter(v => !v.hard));
   const done = r.matches.filter(isMatchDone).length;
-  const info = [hard ? `${hard} hard violation${plural(hard)}` : '', soft ? `${soft} soft violation${plural(soft)}` : ''].filter(Boolean).join(', ');
-  const flag = info ? `<span class="rule-flag${hard ? ' hard' : ''}" role="img" aria-label="${info}" title="${info}">${WARN_ICON}</span>` : '';
-  return `${flag ? flag + ' ' : ''}${done}/${r.matches.length} scored`;
+  return `${done}/${r.matches.length} scored`;
 }
 function roundBodyHTML(ri) {
   const round = state.rounds[ri];
@@ -534,12 +516,11 @@ function roundBodyHTML(ri) {
     return slotHTML(ri, slot, id, sel, canSwapSlot(ri, slot), last);
   }).join('');
   const marks = roundViolationMarks(round, state);
-  const swapText = last ? swapInstruction(ri) : '';
-  const swapNote = last ? `<p class="hint swap-note" id="swap-note-${ri}"${swapText ? '' : ' hidden'}>${esc(swapText)}</p>` : '';
+  const benchCard = bench
+    ? `<div class="bench-card"><div class="court"><span class="badge">Bench</span></div><div class="bench">${bench}</div></div>`
+    : '';
   return `
-  <div class="matches">${round.matches.map((m, mi) => matchHTML(m, mi, ri, marks[mi])).join('')}</div>
-  ${bench ? `<div class="bench"><span>Bench:</span>${bench}</div>` : ''}
-  <div class="round-actions">${swapNote}<button type="button" class="icon-btn danger" data-action="delete-round" data-round="${ri}" aria-label="Delete round ${ri + 1}" title="Delete round">${TRASH_ICON}</button></div>`;
+  <div class="round-grid">${round.matches.map((m, mi) => matchHTML(m, mi, ri, marks[mi])).join('')}${benchCard}</div>`;
 }
 
 const fmtPct = p => Math.round(p * 1000) / 10 + '%';
@@ -547,7 +528,6 @@ const fmtDiff = d => d > 0 ? '+' + d : String(d);
 
 function standingsBodyHTML() {
   const paused = new Set(state.paused);
-  const anyScored = state.rounds.some(r => r.matches.some(isMatchDone));
   const rows = computeStandings(state.players, state.rounds)
     .map(r => {
       const scored = r.wins + r.losses + r.draws > 0;
@@ -567,7 +547,6 @@ function standingsBodyHTML() {
     .join('');
   return `
   <div class="standings-hints">
-    ${anyScored ? '' : '<p class="hint">No scores yet. Enter scores on the Play tab.</p>'}
     <p class="hint">Ranked by win %, then point diff.</p>
   </div>
   <ul class="leaderboard">${rows}</ul>`;
@@ -576,15 +555,16 @@ function standingsBodyHTML() {
 const TRASH_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18"/><path d="M8 5V3h8v2"/><path d="M19 5l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 5"/><path d="M10 10v6M14 10v6"/></svg>';
 const COG_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
 
-function roundAccHTML(ri) {
+function roundSectionHTML(ri, current) {
   return `
-  <details class="acc" data-round="${ri}" name="panels" ${openRound === ri ? 'open' : ''}>
-    <summary class="acc-head">
-      <span class="acc-title" role="heading" aria-level="2">Round ${ri + 1}</span>
-      <span class="acc-sum" data-sum="round:${ri}">${roundSummary(ri)}</span>
-    </summary>
-    <div class="acc-body">${roundBodyHTML(ri)}</div>
-  </details>`;
+  <section class="${current ? 'current-round' : 'past-round'}" data-round="${ri}">
+    <div class="round-head">
+      <h2 class="round-title" tabindex="-1">Round ${ri + 1}</h2>
+      <span class="round-sum" data-sum="round:${ri}">${roundSummary(ri)}</span>
+    </div>
+    <div class="round-body">${roundBodyHTML(ri)}</div>
+    <div class="round-actions"><button type="button" class="icon-btn danger" data-action="delete-round" data-round="${ri}" aria-label="Delete round ${ri + 1}" title="Delete round">${TRASH_ICON}</button></div>
+  </section>`;
 }
 
 function footerBarHTML(inner) {
@@ -608,44 +588,63 @@ function setupFooterHTML() {
   return started() ? '' : playFooterHTML();
 }
 
+function navButton(icon, label, active, action) {
+  return `<button type="button" class="icon-btn" data-action="${active ? 'resume-play' : action}" aria-label="${active ? 'Back to Play' : label}" title="${label}"${active ? ' aria-pressed="true"' : ''}>${icon}</button>`;
+}
+function headerActions(onStandings, onSetup, show = true) {
+  if (!show) return '';
+  return `<div class="header-actions">
+    ${navButton(STANDINGS_ICON, 'Standings', onStandings, 'open-standings')}
+    ${navButton(COG_ICON, 'Setup', onSetup, 'open-setup')}
+  </div>`;
+}
+
 function playHTML() {
-  const rounds = [];
-  for (let ri = state.rounds.length - 1; ri >= 0; ri--) rounds.push(roundAccHTML(ri));
-  const tabAttrs = tab => `role="tab" id="tab-${tab}" aria-controls="panel-${tab}" aria-selected="${activeTab === tab}" tabindex="${activeTab === tab ? 0 : -1}" data-action="tab" data-tab="${tab}"`;
+  const last = state.rounds.length - 1;
+  const past = [];
+  for (let ri = last - 1; ri >= 0; ri--) past.push(roundSectionHTML(ri, false));
+  const pastHTML = past.length
+    ? `<details class="past-rounds"><summary class="past-head">Past rounds (${past.length})</summary><div class="past-list">${past.join('')}</div></details>`
+    : '';
   return `
   <header>
-    <div class="title"><h1>RallyUp</h1><span class="sub">${esc(playSummary(state))}</span></div>
-    ${cogButton(false)}
+    <div class="title"><h1>RallyUp</h1><p class="sub">${esc(playSummary(state))}</p></div>
+    ${headerActions(false, false)}
   </header>
-  <div class="tabs" role="tablist" aria-label="Tournament views">
-    <button type="button" class="tab" ${tabAttrs('play')}>Play</button>
-    <button type="button" class="tab" ${tabAttrs('standings')}>Standings</button>
-  </div>
-  <section role="tabpanel" id="panel-play" aria-labelledby="tab-play"${activeTab === 'play' ? '' : ' hidden'}>
-    <div class="accordions">${rounds.join('')}</div>
-  </section>
-  <section role="tabpanel" id="panel-standings" aria-labelledby="tab-standings"${activeTab === 'standings' ? '' : ' hidden'}>
-    ${standingsBodyHTML()}
-  </section>
+  ${roundSectionHTML(last, true)}
+  ${pastHTML}
   ${playFooterHTML()}`;
 }
 
-function cogButton(active) {
-  return `<button type="button" class="icon-btn" data-action="${active ? 'resume-play' : 'open-setup'}" aria-label="Setup" title="Setup" aria-pressed="${active}">${COG_ICON}</button>`;
+function standingsSummary() {
+  const total = state.rounds.reduce((n, r) => n + r.matches.length, 0);
+  const done = state.rounds.reduce((n, r) => n + r.matches.filter(isMatchDone).length, 0);
+  if (!done) return 'No scores yet';
+  return `${done}/${total} matches scored · ${state.rounds.length} round${plural(state.rounds.length)}`;
+}
+
+function standingsScreenHTML() {
+  return `
+  <header>
+    <div class="title"><h1 id="standings-heading" tabindex="-1">Standings</h1><p class="sub">${esc(standingsSummary())}</p></div>
+    ${headerActions(true, false)}
+  </header>
+  ${standingsBodyHTML()}`;
 }
 
 function setupScreenHTML() {
   return `
   <header>
-    <div class="title"><h1 id="setup-heading" tabindex="-1">RallyUp</h1>${started() ? `<span class="sub">${esc(modeLabel(state))}</span>` : ''}</div>
-    ${started() ? cogButton(true) : ''}
+    <div class="title"><h1 id="setup-heading" tabindex="-1">RallyUp</h1>${started() ? `<p class="sub">${esc(modeLabel(state))}</p>` : ''}</div>
+    ${headerActions(false, true, started())}
   </header>
   ${setupHTML()}
   ${setupFooterHTML()}`;
 }
 
 function screenHTML() {
-  if (!started() || setupOpen) return setupScreenHTML();
+  if (!started() || screen === 'setup') return setupScreenHTML();
+  if (screen === 'standings') return standingsScreenHTML();
   return playHTML();
 }
 
@@ -663,7 +662,8 @@ function render() {
 }
 
 function focusRound(ri) {
-  document.querySelector(`details.acc[data-round="${ri}"] > summary`)?.focus();
+  const sel = ri === state.rounds.length - 1 ? '.current-round .round-title' : `.past-round[data-round="${ri}"] .round-title`;
+  document.querySelector(sel)?.focus();
 }
 function focusSetupTop() {
   document.getElementById('setup-heading')?.focus();
@@ -691,13 +691,11 @@ function nextRound() {
   }
   state.rounds.push(round);
   selected = null;
-  activeTab = 'play';
-  setupOpen = false;
-  openRound = state.rounds.length - 1;
+  screen = 'play';
   save();
   render();
   scrollToTop();
-  focusRound(openRound);
+  focusRound(state.rounds.length - 1);
 }
 
 function focusEntry() {
@@ -767,7 +765,7 @@ function syncRules() {
   const msg = document.getElementById('rules-msg');
   if (msg) msg.innerHTML = rulesMsgHTML();
   const count = document.getElementById('rules-count');
-  if (count) count.textContent = `(${info.parsed.rules.length})`;
+  if (count) count.textContent = `${info.parsed.rules.length} rule${plural(info.parsed.rules.length)}`;
   const clr = document.getElementById('clear-rules');
   if (clr) clr.hidden = !state.rules;
   el.setAttribute('aria-invalid', String(info.errors.length > 0));
@@ -804,11 +802,6 @@ function syncRound(ri) {
     slotEl.setAttribute('aria-pressed', String(on));
     slotEl.setAttribute('aria-label', slotActionLabel(c, on, name));
   }
-  const note = document.getElementById(`swap-note-${ri}`);
-  if (note) {
-    note.textContent = swapInstruction(ri);
-    note.hidden = !note.textContent;
-  }
   for (const el of document.querySelectorAll(`.match[data-round="${ri}"]`)) {
     const m = round.matches[Number(el.dataset.match)];
     if (!m) continue;
@@ -822,20 +815,19 @@ function syncRound(ri) {
   }
 }
 
-function setTab(tab) {
-  activeTab = tab === 'standings' ? 'standings' : 'play';
+function showScreen(next, focusId) {
+  screen = next;
+  errorMsg = '';
   render();
   scrollToTop();
-  document.getElementById('tab-' + activeTab)?.focus();
+  if (focusId) document.getElementById(focusId)?.focus();
 }
 
 function resetToSetup() {
   state.rounds = [];
   state.paused = [];
   selected = null;
-  setupOpen = true;
-  activeTab = 'play';
-  openRound = null;
+  screen = 'setup';
   editingId = null;
   addError = '';
   errorMsg = '';
@@ -860,20 +852,16 @@ doc?.addEventListener('click', e => {
     document.getElementById('rules')?.focus();
   }
   else if (action === 'close-dialog') t.closest('dialog')?.close();
-  else if (action === 'tab') setTab(t.dataset.tab);
-  else if (action === 'open-setup') {
-    setupOpen = true;
+  else if (action === 'open-standings') showScreen('standings', 'standings-heading');
+  else if (action === 'open-setup') showScreen('setup', 'setup-heading');
+  else if (action === 'resume-play') {
+    screen = 'play';
     errorMsg = '';
     render();
     scrollToTop();
-    focusSetupTop();
-  } else if (action === 'resume-play') {
-    setupOpen = false;
-    errorMsg = '';
-    render();
-    scrollToTop();
-    document.getElementById('tab-' + activeTab)?.focus();
-  } else if (action === 'export-players') exportPlayers();
+    focusRound(state.rounds.length - 1);
+  }
+  else if (action === 'export-players') exportPlayers();
   else if (action === 'swap') {
     const ri = Number(t.dataset.round);
     const key = t.dataset.slot;
@@ -897,9 +885,8 @@ doc?.addEventListener('click', e => {
     recheckRounds(state, ri);
     selected = null;
     errorMsg = '';
-    openRound = started() ? Math.min(ri, state.rounds.length - 1) : null;
     save(); render();
-    if (openRound !== null) focusRound(openRound);
+    if (started()) focusRound(Math.min(ri, state.rounds.length - 1));
   } else if (action === 'clear-rounds') {
     if (confirm('Clear all rounds and scores? Players, rules and courts stay.')) resetToSetup();
   } else if (action === 'remove-player') {
@@ -936,7 +923,6 @@ doc?.addEventListener('click', e => {
     editingId = t.dataset.id;
     addError = '';
     errorMsg = '';
-    setupOpen = true;
     render();
     focusEntry();
   } else if (action === 'cancel-edit') {
@@ -985,23 +971,6 @@ doc?.addEventListener('submit', e => {
     if (err) { setAddError(err); return; }
   }
   finishAdd();
-});
-
-doc?.addEventListener('toggle', e => {
-  const d = e.target;
-  if (!d.isConnected || !d.matches) return;
-  if (!d.matches('details.acc')) return;
-  const ri = Number(d.dataset.round);
-  if (d.open) openRound = ri;
-  else if (openRound === ri) openRound = null;
-}, true);
-
-doc?.addEventListener('keydown', e => {
-  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-  const t = e.target;
-  if (!t?.getAttribute || t.getAttribute('role') !== 'tab') return;
-  e.preventDefault();
-  setTab(activeTab === 'play' ? 'standings' : 'play');
 });
 
 doc?.addEventListener('change', e => {
