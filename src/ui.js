@@ -1,17 +1,16 @@
 import {
-  emptyState, rulesInfo, blockReason, footerState, minUnitsHint,
+  emptyState, isStarted, rulesInfo, blockReason, footerState, minUnitsHint,
   rulesInput, setMode, setCourts, defaultsRules, addPlayers, updatePlayer, removePlayer,
-  clearPlayers, togglePaused, setScore, deleteRound, clearRounds,
+  clearPlayers, togglePaused, setScore, deleteRound, clearRounds, swapRound,
 } from './model.js';
 import { labelOf } from './rules.js';
-import { generateRound, swapRound, rngFromSeed } from './schedule.js';
+import { generateRound, rngFromSeed } from './schedule.js';
 import { roundViolationMarksAll } from './derive.js';
 
 export const UNDO_LIMIT = 20;
 export const randomSeed = () => Math.floor(Math.random() * 0x100000000);
 
-const started = s => s.rounds.length > 0;
-export const screenOf = (state, screen = 'play') => (!started(state) ? 'setup' : screen);
+export const screenOf = (state, screen = 'play') => (!isStarted(state) ? 'setup' : screen);
 
 /** @param {import('./types').TournamentState} state */
 export function derived(state) {
@@ -31,10 +30,22 @@ export function noRoundMessage(state) {
     : minUnitsHint(state);
 }
 
-// Every state-changing action maps to a pure transition in model.js (or swapRound);
-// null means the action changed nothing.
-function applyState(state, action) {
+/**
+ * Pure tournament state reducer. Returns the next state, or null when nothing changes.
+ * @param {import('./types').TournamentState} state
+ * @param {import('./types').Action} action
+ * @returns {import('./types').TournamentState | null}
+ */
+export function reduce(state, action) {
   switch (action.type) {
+    case 'nextRound': {
+      const info = rulesInfo(state);
+      if (blockReason(state, info)) return null;
+      const seed = action.seed ?? randomSeed();
+      const round = generateRound(state, rngFromSeed(seed));
+      return round ? { ...state, rounds: [...state.rounds, round] } : null;
+    }
+    case 'importState': return action.state;
     case 'rulesInput': return rulesInput(state, action.value);
     case 'setMode': return setMode(state, action.mode);
     case 'setCourts': return setCourts(state, action.raw);
@@ -50,24 +61,6 @@ function applyState(state, action) {
     case 'defaultsRules': return defaultsRules(state);
     default: return null;
   }
-}
-
-/**
- * Pure tournament state reducer. Returns the next state, or null when nothing changes.
- * @param {import('./types').TournamentState} state
- * @param {import('./types').Action} action
- * @returns {import('./types').TournamentState | null}
- */
-export function reduce(state, action) {
-  if (action.type === 'nextRound') {
-    const info = rulesInfo(state);
-    if (blockReason(state, info)) return null;
-    const seed = action.seed ?? randomSeed();
-    const round = generateRound(state, rngFromSeed(seed));
-    return round ? { ...state, rounds: [...state.rounds, round] } : null;
-  }
-  if (action.type === 'importState') return action.state;
-  return applyState(state, action);
 }
 
 /**

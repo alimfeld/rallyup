@@ -93,7 +93,7 @@ export function blockReason(s, info = rulesInfo(s)) {
 
 export function footerState(s, info = rulesInfo(s)) {
   const hint = blockReason(s, info);
-  return { label: s.rounds.length ? 'Generate next round' : 'Start tournament', disabled: !!hint, hint };
+  return { label: isStarted(s) ? 'Generate next round' : 'Start tournament', disabled: !!hint, hint };
 }
 
 export const modeLabel = s => modeOf(s?.mode).name;
@@ -108,14 +108,16 @@ export function entriesError(s, entries, editingId = null) {
   return '';
 }
 
+export const isStarted = s => (s?.rounds?.length || 0) > 0;
+
 // State transitions are pure: each returns the next state, or null when nothing changes.
 export function rulesInput(s, value) {
-  if (s.rounds.length || value === s.rulesText) return null;
+  if (isStarted(s) || value === s.rulesText) return null;
   return { ...s, rulesText: value };
 }
 
 export function setMode(s, mode) {
-  if (s.rounds.length || !Object.hasOwn(MODES, mode) || s.mode === mode) return null;
+  if (isStarted(s) || !Object.hasOwn(MODES, mode) || s.mode === mode) return null;
   const rulesText = s.rulesText === defaultRules(s.mode) ? defaultRules(mode) : s.rulesText;
   return { ...s, mode, rulesText };
 }
@@ -127,7 +129,7 @@ export function setCourts(s, raw) {
 
 export function defaultsRules(s) {
   const text = defaultRules(s.mode);
-  return s.rounds.length || s.rulesText === text ? null : { ...s, rulesText: text };
+  return isStarted(s) || s.rulesText === text ? null : { ...s, rulesText: text };
 }
 
 export function addPlayers(s, entries) {
@@ -167,7 +169,7 @@ export function removePlayer(s, id) {
 }
 
 export function clearPlayers(s) {
-  return !s.players.length || s.rounds.length ? null : { ...s, players: [] };
+  return !s.players.length || isStarted(s) ? null : { ...s, players: [] };
 }
 
 export function togglePaused(s, id) {
@@ -194,7 +196,7 @@ export function deleteRound(s, ri) {
 }
 
 export function clearRounds(s) {
-  if (!s.rounds.length && !s.players.some(p => p.paused)) return null;
+  if (!isStarted(s) && !s.players.some(p => p.paused)) return null;
   return { ...s, rounds: [], players: s.players.map(p => (p.paused ? { ...p, paused: false } : p)) };
 }
 
@@ -235,10 +237,34 @@ export function swapGroups(round) {
   return groups;
 }
 
+// Canonical slot when it can be swapped in this round (unscored team or occupied bench), else null.
+function swappableSlot(round, s) {
+  if (!s) return null;
+  if (s.bench !== undefined) {
+    return Number.isInteger(s.bench) && s.bench >= 0 && s.bench < round.bench.length
+      ? { bench: s.bench, idx: s.bench } : null;
+  }
+  const m = round.matches[s.mi];
+  if (!m || (s.side !== 'a' && s.side !== 'b') || hasScore(m['s' + s.side])) return null;
+  return Number.isInteger(s.idx) && s.idx >= 0 && s.idx < m[s.side].length
+    ? { mi: s.mi, side: s.side, idx: s.idx } : null;
+}
+
 // A slot can be swapped only with a different unscored team or the bench.
 export function swapSlotEnabled(round, selectedSlot, slot) {
-  const groups = swapGroups(round);
-  const g = slotGroup(slot);
-  if (groups.length < 2 || !groups.includes(g)) return false;
-  return !selectedSlot || sameSlot(selectedSlot, slot) || g !== slotGroup(selectedSlot);
+  if (swapGroups(round).length < 2 || !swappableSlot(round, slot)) return false;
+  return !selectedSlot || sameSlot(selectedSlot, slot) || slotGroup(slot) !== slotGroup(selectedSlot);
+}
+
+// Manual swap of two slots in a round; violations are derived, so nothing to recheck.
+export function swapRound(state, ri, a, b) {
+  const round = state.rounds?.[ri];
+  if (!round) return null;
+  const ra = swappableSlot(round, a), rb = swappableSlot(round, b);
+  if (!ra || !rb || slotGroup(ra) === slotGroup(rb)) return null;
+  const matches = round.matches.map(m => ({ ...m, a: [...m.a], b: [...m.b] }));
+  const bench = [...round.bench];
+  const arrOf = s => (s.bench !== undefined ? bench : matches[s.mi][s.side]);
+  [arrOf(ra)[ra.idx], arrOf(rb)[rb.idx]] = [arrOf(rb)[rb.idx], arrOf(ra)[ra.idx]];
+  return { ...state, rounds: state.rounds.map((r, i) => (i === ri ? { ...round, matches, bench } : r)) };
 }

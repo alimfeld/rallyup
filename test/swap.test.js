@@ -5,7 +5,7 @@ import {
 } from '../src/rules.js';
 import { defaultRules } from '../src/modes.js';
 import {
-  generateRound, canGenerate, swapRound, rngFromSeed,
+  generateRound, canGenerate, rngFromSeed,
 } from '../src/schedule.js';
 import {
   computeStandings, rankStandings, standingsGroups, isMatchDone, hasScore,
@@ -18,7 +18,7 @@ import {
 } from '../src/storage.js';
 import {
   footerState, modeLabel, parseEntryLine, parseEntryLines, playersText,
-  swapSlotEnabled, scoreFromInput, clampCourts, slotKey, playSummary, sortPlayers,
+  swapSlotEnabled, swapRound, scoreFromInput, clampCourts, slotKey, playSummary, sortPlayers,
   emptyState, addPlayers, updatePlayer, removePlayer, togglePaused, setMode, setScore, deleteRound,
 } from '../src/model.js';
 import {

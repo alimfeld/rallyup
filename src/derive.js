@@ -95,6 +95,10 @@ export function deriveHistory(state, rounds) {
   /** @type {Map<string, number>} */
   const missed = new Map(activeIds.map(id => [id, 0]));
   const wasPresent = new Map(activeIds.map(id => [id, false]));
+  const levelMissed = (peers, targets) => {
+    const top = peers.reduce((m, id) => Math.max(m, missed.get(id) ?? 0), 0);
+    for (const id of targets) missed.set(id, top);
+  };
   const history = pairHistory([]);
   rounds.forEach((r, i) => {
     const present = new Set(r.bench || []);
@@ -105,9 +109,8 @@ export function deriveHistory(state, rounds) {
     }
     for (const id of r.bench || []) lastBench.set(id, i + 1);
     const here = activeIds.filter(id => present.has(id));
-    const level = here.reduce((max, id) => (wasPresent.get(id) ? Math.max(max, missed.get(id) ?? 0) : max), 0);
+    levelMissed(here.filter(id => wasPresent.get(id)), here.filter(id => !wasPresent.get(id)));
     for (const id of here) {
-      if (!wasPresent.get(id)) missed.set(id, level);
       if (!played.has(id)) missed.set(id, (missed.get(id) ?? 0) + 1);
       wasPresent.set(id, true);
     }
@@ -123,9 +126,10 @@ export function deriveHistory(state, rounds) {
   if (presentLast) {
     // Anyone absent from the latest round (new or back from a pause) counts as just rested.
     for (const id of activeIds) if (!presentLast.has(id)) lastBench.set(id, rounds.length);
-    const peers = activeIds.filter(id => presentLast.has(id));
-    const level = peers.reduce((m, id) => Math.max(m, missed.get(id) ?? 0), 0);
-    for (const id of activeIds) if (!presentLast.has(id)) missed.set(id, level);
+    levelMissed(
+      activeIds.filter(id => presentLast.has(id)),
+      activeIds.filter(id => !presentLast.has(id)),
+    );
   }
   const preferPlay = new Set(rounds.length ? (rounds[rounds.length - 1].bench || []) : []);
   const ranks = new Map(computeStandings(active, rounds).map(row => [row.id, row.rank]));

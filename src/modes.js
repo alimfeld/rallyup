@@ -7,6 +7,9 @@ export const MODES = {
     sideSize: 2,
     minUnits: 4,
     unit: 'player',
+    entryLabel: 'Player',
+    entriesTitle: 'Players',
+    placeholder: 'e.g. Alice gender=f club=a',
     defaultRules: ['fair: time', 'fair: bench', 'variety: partner', 'variety: opponent', 'fair: burden'],
   },
   fixed: {
@@ -15,6 +18,9 @@ export const MODES = {
     sideSize: 1,
     minUnits: 2,
     unit: 'side',
+    entryLabel: 'Side',
+    entriesTitle: 'Sides',
+    placeholder: 'e.g. Alice & Bob club=a',
     defaultRules: ['fair: time', 'fair: bench', 'variety: opponent', 'fair: burden'],
   },
 };

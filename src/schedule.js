@@ -1,7 +1,6 @@
 import { parseRulesCached, validateRules, evaluateRules } from './rules.js';
 import { modeOf } from './modes.js';
 import { attrGetter, deriveHistory } from './derive.js';
-import { hasScore } from './standings.js';
 
 // shortcut: random restarts + hill climbing with swap moves; deterministic budgets so results
 // depend only on the rng. Upgrade to exact search if optimality on small fields matters.
@@ -149,30 +148,3 @@ export function generateRound(state, rng = Math.random) {
   return null;
 }
 
-// Manually swap two slots in any round, returning the next state (or null if nothing changes).
-// Only bench and unscored-match slots are swappable; same-team pairs are ignored.
-// Violations are derived, so nothing to recheck.
-export function swapRound(state, ri, a, b) {
-  const round = state.rounds?.[ri];
-  if (!round) return null;
-  const slot = s => {
-    if (!s) return null;
-    if (s.bench !== undefined) {
-      return s.bench >= 0 && s.bench < round.bench.length ? { bench: s.bench, idx: s.bench } : null;
-    }
-    const m = round.matches[s.mi];
-    if (!m || (s.side !== 'a' && s.side !== 'b') || hasScore(m['s' + s.side])) return null;
-    if (s.idx < 0 || s.idx >= m[s.side].length) return null;
-    return { mi: s.mi, side: s.side, idx: s.idx };
-  };
-  const ra = slot(a), rb = slot(b);
-  if (!ra || !rb) return null;
-  const group = s => (s.bench !== undefined ? 'bench' : `${s.mi}-${s.side}`);
-  if (group(ra) === group(rb)) return null;
-  const matches = round.matches.map(m => ({ ...m, a: [...m.a], b: [...m.b] }));
-  const bench = [...round.bench];
-  const arrOf = s => (s.bench !== undefined ? bench : matches[s.mi][s.side]);
-  const [arrA, arrB] = [arrOf(ra), arrOf(rb)];
-  [arrA[ra.idx], arrB[rb.idx]] = [arrB[rb.idx], arrA[ra.idx]];
-  return { ...state, rounds: state.rounds.map((r, i) => (i === ri ? { ...round, matches, bench } : r)) };
-}

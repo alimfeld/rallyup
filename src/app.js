@@ -4,7 +4,7 @@ import htm from 'htm';
 import {
   entryText, unit, plural, swapGroups, playSummary, scoreFromInput, sortPlayers,
   swapSlotEnabled, participated, parseEntryLine, parseEntryLines, entriesError, playerEditError,
-  slotKey, sameSlot, slotActionLabel, rosterActionLabel,
+  slotKey, sameSlot, slotActionLabel, rosterActionLabel, isStarted,
 } from './model.js';
 import { MODES, modeOf, defaultRules } from './modes.js';
 import { describeViolation, ruleHelpPage } from './rules.js';
@@ -18,7 +18,6 @@ const html = htm.bind(h);
 export const Ctx = /** @type {any} */ (createContext(null));
 
 const useCtx = () => useContext(Ctx);
-const started = state => state.rounds.length > 0;
 
 function Alert({ text }) {
   return html`<${Fragment}><${WARN_ICON} /><span>${text}</span></${Fragment}>`;
@@ -77,7 +76,7 @@ function importStateFile(dispatch, onError) {
 }
 
 // --- dialogs ---
-function HelpDialog({ onClose }) {
+function Dialog({ id, titleId, title, full = false, backdrop = false, onClose, children }) {
   const ref = useRef(/** @type {HTMLDialogElement | null} */ (null));
   useEffect(() => {
     const d = ref.current;
@@ -85,26 +84,28 @@ function HelpDialog({ onClose }) {
     /** @type {HTMLElement | null} */ (d?.querySelector('.dialog-title'))?.focus();
   }, []);
   return html`
-  <dialog ref=${ref} class="help-dialog full-screen" id="rules-help" aria-labelledby="rules-help-title"
-    onCancel=${e => { e.preventDefault(); onClose(); }}>
+  <dialog ref=${ref} class=${`help-dialog${full ? ' full-screen' : ''}`} id=${id} aria-labelledby=${titleId}
+    onCancel=${e => { e.preventDefault(); onClose(); }}
+    onClick=${e => { if (backdrop && e.target === ref.current) onClose(); }}>
     <div class="dialog-head">
-      <h2 class="dialog-title" id="rules-help-title" tabindex="-1">Rule syntax</h2>
+      <h2 class="dialog-title" id=${titleId} tabindex="-1">${title}</h2>
       <button type="button" class="icon-btn" onClick=${onClose} aria-label="Close" title="Close"><${REMOVE_ICON} /></button>
     </div>
+    ${children}
+  </dialog>`;
+}
+
+function HelpDialog({ onClose }) {
+  return html`
+  <${Dialog} id="rules-help" titleId="rules-help-title" title="Rule syntax" full=${true} onClose=${onClose}>
     <div class="help-body">
       <${RulesHelpBody} />
     </div>
-  </dialog>`;
+  </${Dialog}>`;
 }
 
 function ViolationsDialog({ ri, mi, marks, onClose }) {
   const { state, names } = useCtx();
-  const ref = useRef(/** @type {HTMLDialogElement | null} */ (null));
-  useEffect(() => {
-    const d = ref.current;
-    if (d && !d.open) d.showModal();
-    /** @type {HTMLElement | null} */ (d?.querySelector('.dialog-title'))?.focus();
-  }, []);
   const m = state.rounds[ri]?.matches[mi];
   if (!m || !marks) return null;
   const nameOf = id => names.get(id) ?? '?';
@@ -119,15 +120,9 @@ function ViolationsDialog({ ri, mi, marks, onClose }) {
   }
   if (!items.length) return null;
   return html`
-  <dialog ref=${ref} class="help-dialog" id="violations-dialog" aria-labelledby="violations-title"
-    onCancel=${e => { e.preventDefault(); onClose(); }}
-    onClick=${e => { if (e.target === ref.current) onClose(); }}>
-    <div class="dialog-head">
-      <h2 class="dialog-title" id="violations-title" tabindex="-1">Rule violations — Court ${mi + 1}</h2>
-      <button type="button" class="icon-btn" onClick=${onClose} aria-label="Close" title="Close"><${REMOVE_ICON} /></button>
-    </div>
+  <${Dialog} id="violations-dialog" titleId="violations-title" title=${`Rule violations — Court ${mi + 1}`} backdrop=${true} onClose=${onClose}>
     <ul class="dialog-list">${items.map((it, i) => html`<li key=${i}>${it.text}</li>`)}</ul>
-  </dialog>`;
+  </${Dialog}>`;
 }
 
 // --- setup ---
@@ -205,10 +200,8 @@ function RosterTable({ editingId, onEdit, onAction }) {
 
 function SetupScreen() {
   const { state, dispatch, dv } = useCtx();
-  const isStarted = started(state);
-  const fixed = state.mode === 'fixed';
-  const label = fixed ? 'Side' : 'Player';
-  const placeholder = fixed ? 'e.g. Alice & Bob club=a' : 'e.g. Alice gender=f club=a';
+  const started = isStarted(state);
+  const mode = modeOf(state.mode);
   const info = dv.info;
   const pausedCount = state.players.filter(p => p.paused).length;
   const activeCount = state.players.length - pausedCount;
@@ -268,13 +261,13 @@ function SetupScreen() {
   return html`
   <${Fragment}>
     <header>
-      <div class="title"><h1 id="setup-heading" tabindex="-1">${isStarted ? 'Setup' : 'RallyUp'}</h1>${isStarted && html`<p class="sub">${modeOf(state.mode).name}</p>`}</div>
-      <${HeaderActions} back=${isStarted} />
+      <div class="title"><h1 id="setup-heading" tabindex="-1">${started ? 'Setup' : 'RallyUp'}</h1>${started && html`<p class="sub">${mode.name}</p>`}</div>
+      <${HeaderActions} back=${started} />
     </header>
     <div class="setup-grid">
     <div class="setup-col">
-    ${isStarted && html`<p class="hint" id="locked-hint">Rules and played players' attributes are fixed. Delete all rounds to edit them.</p>`}
-    ${!isStarted && html`
+    ${started && html`<p class="hint" id="locked-hint">Rules and played players' attributes are fixed. Delete all rounds to edit them.</p>`}
+    ${!started && html`
     <section class="setup-section">
       <h2 class="section-title">Format</h2>
       <div class="mode-grid">${cards}</div>
@@ -286,11 +279,11 @@ function SetupScreen() {
     </section>
     <section class="setup-section">
       <div class="section-head">
-        <h2 class="section-title">${fixed ? 'Sides' : 'Players'} <span class="section-count">${activeCount} active${pausedCount ? ` · ${pausedCount} paused` : ''}</span></h2>
+        <h2 class="section-title">${mode.entriesTitle} <span class="section-count">${activeCount} active${pausedCount ? ` · ${pausedCount} paused` : ''}</span></h2>
       </div>
       <form class="add-row" id="add-player" autocomplete="off" onSubmit=${e => { e.preventDefault(); submit(); }}>
         <input id="player-input" ref=${playerInputEl} value=${playerInput}
-          placeholder=${placeholder} aria-label=${editingId ? 'Edit ' + unit(state) : label}
+          placeholder=${mode.placeholder} aria-label=${editingId ? 'Edit ' + unit(state) : mode.entryLabel}
           onInput=${e => { setPlayerInput(e.target.value); if (addError) setAddError(''); }}
           onPaste=${onPaste} />
         <button type="submit">${editingId ? 'Save' : 'Add'}</button>
@@ -298,7 +291,7 @@ function SetupScreen() {
       </form>
       <p class="hint error" id="add-error" role="alert">${addError ? html`<${Alert} text=${addError} />` : null}</p>
       ${state.players.length > 0 && html`<${RosterTable} editingId=${editingId} onEdit=${startEdit} onAction=${onRosterAction} />`}
-      ${state.players.length > 0 && !isStarted && html`
+      ${state.players.length > 0 && !started && html`
       <div class="section-actions">
         <button type="button" class="ghost section-btn" onClick=${() => {
           dispatch({ type: 'clearPlayers', undo: `Deleted all ${state.players.length} ${unit(state)}${plural(state.players.length)}` });
@@ -310,12 +303,12 @@ function SetupScreen() {
     <div class="setup-col">
     <section class="setup-section">
       <h2 class="section-title"><label for="rules">Rules</label> <span class="section-count" id="rules-count">${info.rules.length} rule${plural(info.rules.length)}</span></h2>
-      <textarea id="rules" spellcheck="false" aria-describedby=${isStarted ? 'rules-msg locked-hint' : 'rules-msg'} aria-invalid=${info.errors.length ? 'true' : 'false'}
-        readOnly=${isStarted} value=${state.rulesText} onInput=${e => dispatch({ type: 'rulesInput', value: e.target.value })}></textarea>
+      <textarea id="rules" spellcheck="false" aria-describedby=${started ? 'rules-msg locked-hint' : 'rules-msg'} aria-invalid=${info.errors.length ? 'true' : 'false'}
+        readOnly=${started} value=${state.rulesText} onInput=${e => dispatch({ type: 'rulesInput', value: e.target.value })}></textarea>
       <div class="rules-msg" id="rules-msg"><${RulesMsg} /></div>
       ${rulesHelpOpen && html`<${HelpDialog} onClose=${() => setRulesHelpOpen(false)} />`}
       <div class="section-actions">
-        ${!isStarted && html`<button type="button" class="ghost section-btn" id="defaults-rules" hidden=${state.rulesText === defaultRules(state.mode)} onClick=${() => dispatch({ type: 'defaultsRules', undo: 'Replaced rules with defaults' })}><${DEFAULT_ICON} /><span>Defaults</span></button>`}
+        ${!started && html`<button type="button" class="ghost section-btn" id="defaults-rules" hidden=${state.rulesText === defaultRules(state.mode)} onClick=${() => dispatch({ type: 'defaultsRules', undo: 'Replaced rules with defaults' })}><${DEFAULT_ICON} /><span>Defaults</span></button>`}
         <button type="button" class="ghost section-btn" onClick=${() => setRulesHelpOpen(true)}><${HELP_ICON} /><span>Syntax</span></button>
       </div>
     </section>
@@ -325,13 +318,13 @@ function SetupScreen() {
       <div class="section-actions">
         <button type="button" class="ghost section-btn" onClick=${() => exportStateFile(state)}><${SHARE_ICON} /><span>Export</span></button>
         <button type="button" class="ghost section-btn" onClick=${() => importStateFile(dispatch, setDataError)}><${IMPORT_ICON} /><span>Import</span></button>
-        ${isStarted && html`<button type="button" class="ghost section-btn" onClick=${() => dispatch({ type: 'clearRounds', undo: 'Cleared all rounds and scores' })} aria-label="Delete all rounds & scores"><${TRASH_ICON} /><span>Delete</span></button>`}
+        ${started && html`<button type="button" class="ghost section-btn" onClick=${() => dispatch({ type: 'clearRounds', undo: 'Cleared all rounds and scores' })} aria-label="Delete all rounds & scores"><${TRASH_ICON} /><span>Delete</span></button>`}
       </div>
       <p class="hint error" role="alert">${dataError ? html`<${Alert} text=${dataError} />` : null}</p>
     </section>
     </div>
     </div>
-    ${!isStarted && html`<${PlayFooter} />`}
+    ${!started && html`<${PlayFooter} />`}
   </${Fragment}>`;
 }
 
@@ -434,7 +427,7 @@ function HeaderActions({ back = false }) {
       <button type="button" class="icon-btn" onClick=${() => setScreen('play')} aria-label="Back to Play" title="Back to Play"><${REMOVE_ICON} /></button>
     </nav>`;
   }
-  if (!started(state)) return null;
+  if (!isStarted(state)) return null;
   return html`
   <nav class="header-actions" aria-label="Screens">
     <button type="button" class="icon-btn" onClick=${() => { if (screen !== 'standings') setScreen('standings'); }} aria-label="Standings" title="Standings"><${STANDINGS_ICON} /></button>
@@ -641,13 +634,13 @@ export function mountApp(store) {
       if (window.location.hash !== hash) window.location.hash = hash;
       setScreenState(next);
     };
-    const started = state.rounds.length > 0;
-    const prevStarted = useRef(started);
+    const hasRounds = isStarted(state);
+    const prevStarted = useRef(hasRounds);
     useEffect(() => {
-      if (started && !prevStarted.current) setScreen('play');
-      prevStarted.current = started;
-    }, [started]);
-    const active = screenOf(state, started && !prevStarted.current ? 'play' : screen);
+      if (hasRounds && !prevStarted.current) setScreen('play');
+      prevStarted.current = hasRounds;
+    }, [hasRounds]);
+    const active = screenOf(state, hasRounds && !prevStarted.current ? 'play' : screen);
     const dv = useMemo(() => derived(state), [state]);
     const names = useMemo(() => new Map(state.players.map(p => [p.id, p.name])), [state.players]);
     const ctx = useMemo(() => ({ state, undo, dispatch: store.dispatch, names, dv, screen: active, setScreen, saveFailed, damaged }), [state, undo, names, dv, active, saveFailed, damaged]);
