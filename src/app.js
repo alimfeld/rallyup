@@ -31,6 +31,7 @@ const HELP_ICON = svg(html`<${Fragment}><circle cx="12" cy="12" r="9" /><path d=
 const SHARE_ICON = svg(html`<${Fragment}><path d="M12 3v12" /><path d="M8 7l4-4 4 4" /><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" /></${Fragment}>`);
 const IMPORT_ICON = svg(html`<${Fragment}><path d="M12 15V3" /><path d="M8 11l4 4 4-4" /><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" /></${Fragment}>`);
 const WARN_ICON = svg(html`<${Fragment}><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9.5V14" /><circle cx="12" cy="17.5" r="1" fill="currentColor" stroke="none" /></${Fragment}>`);
+const INFO_ICON = svg(html`<${Fragment}><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><circle cx="12" cy="7.5" r="1" fill="currentColor" stroke="none" /></${Fragment}>`);
 const DEFAULT_ICON = svg(html`<${Fragment}><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></${Fragment}>`);
 const TRASH_ICON = svg(html`<${Fragment}><path d="M3 5h18" /><path d="M8 5V3h8v2" /><path d="M19 5l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 5" /><path d="M10 10v6M14 10v6" /></${Fragment}>`);
 const COG_ICON = svg(html`<${Fragment}><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></${Fragment}>`);
@@ -374,10 +375,12 @@ function MatchCard({ m, mi, ri, marks }) {
   const sel = view.selected && view.selected.ri === ri ? view.selected.slot : null;
   const canSlot = key => !!round && swapSlotEnabled(round, sel, key);
   const entries = [...(marks.match || []), ...(marks.a || []), ...(marks.b || [])];
+  const hard = entries.some(e => e.rule.hard);
   const warn = entries.length > 0 && html`
-    <button type="button" class=${`rule-warn${entries.some(e => e.rule.hard) ? ' hard' : ''}`}
+    <button type="button" class=${`rule-warn${hard ? ' hard' : ''}`}
       onClick=${() => dispatch({ type: 'openViolations', ri, mi })}
-      aria-label="Show rule violations" title="Rule violations"><${WARN_ICON} /></button>`;
+      aria-label=${hard ? 'Show hard rule violations' : 'Show rule notes'}
+      title=${hard ? 'Rule violations' : 'Rule notes'}><${hard ? WARN_ICON : INFO_ICON} /></button>`;
   const team = (ids, side) => {
     const nameList = ids.map(nameOf).join(' & ');
     const win = sideWins(m, side);
