@@ -129,6 +129,19 @@ export function defaultRules(mode = 'rotating') {
   return DEFAULT_RULES.filter(n => mode !== 'fixed' || n !== 'variety: partner').join('\n');
 }
 
+const ruleCache = new Map();
+// Parsing is pure, so cache by text; the editor re-validates on every keystroke.
+export function parseRulesCached(text) {
+  const key = String(text ?? '');
+  let hit = ruleCache.get(key);
+  if (!hit) {
+    hit = parseRules(key);
+    if (ruleCache.size >= 64) ruleCache.clear();
+    ruleCache.set(key, hit);
+  }
+  return hit;
+}
+
 export function parseRules(text) {
   const rules = [], errors = [];
   const lines = String(text || '').split(/\r?\n/);
@@ -180,12 +193,14 @@ export function parseRules(text) {
   return { rules, errors };
 }
 
-export function validateRules(state, parsed = parseRules(state.rules), opts = {}) {
+export const doublesOnlyRule = r =>
+  r.category === 'team' || ['balance-teams', 'balance-partners', 'repeat-partner'].includes(r.type);
+
+export function validateRules(state, parsed = parseRulesCached(state.rules), opts = {}) {
   const mode = state.mode === 'fixed' ? 'fixed' : 'rotating';
   const errors = [...parsed.errors];
   for (const r of parsed.rules) {
-    const doublesOnly = r.category === 'team' || ['balance-teams', 'balance-partners', 'repeat-partner'].includes(r.type);
-    if (mode === 'fixed' && doublesOnly) errors.push({ line: r.line, message: 'Rule requires Doubles' });
+    if (mode === 'fixed' && doublesOnlyRule(r)) errors.push({ line: r.line, message: 'Rule requires Doubles' });
   }
   const active = (state.players || []).filter(p => !(state.paused || []).includes(p.id));
   const unit = mode === 'fixed' ? 'side' : 'player';
@@ -218,7 +233,7 @@ export function validateRules(state, parsed = parseRules(state.rules), opts = {}
   return { errors, warnings };
 }
 
-export function needsScores(state, parsed = parseRules(state.rules)) {
+export function needsScores(state, parsed = parseRulesCached(state.rules)) {
   return parsed.rules.some(r => r.type === 'balance-teams' || r.type === 'balance-matches' || r.type === 'balance-partners');
 }
 
@@ -353,8 +368,12 @@ function activeUnits(state) {
   return (state.players || []).filter(p => !paused.includes(p.id));
 }
 
+const modeSpec = state => (state.mode === 'fixed'
+  ? { sideSize: 1, minUnits: 2, pairsPerMatch: 2 }
+  : { sideSize: 2, minUnits: 4, pairsPerMatch: 4 });
+
 export function minActiveUnits(state) {
-  return state.mode === 'fixed' ? 2 : 4;
+  return modeSpec(state).minUnits;
 }
 
 export function canGenerate(state) {
@@ -505,7 +524,7 @@ function marksForRound(round, state, history) {
   const matches = round?.matches || [];
   const getAttr = attrGetter(roundSnapshot(round), state);
   const marks = matches.map(() => ({ match: [], a: [], b: [] }));
-  for (const r of parseRules(round?.rules || '').rules) countRuleViolations(r, matches, getAttr, history, marks);
+  for (const r of parseRulesCached(round?.rules || '').rules) countRuleViolations(r, matches, getAttr, history, marks);
   return marks;
 }
 
@@ -541,8 +560,9 @@ function makeEvaluator(ctx) {
   const { rules, getAttr, history, ranks, activeIds, missed, preferPlay, lastBench, histBurden } = ctx;
   const strength = team => team.reduce((s, id) => s + (ranks.get(id) || 0), 0);
 
-  // Each rule contributes one block of cost entries, blocks compared in rule order.
-  return function evaluate(matches, withSummary = false) {
+  // Each soft rule contributes one block of cost entries, blocks compared in rule order.
+  // Hard feasibility is checked separately before a candidate is scored.
+  return function evaluate(matches) {
     const selected = new Set();
     for (const m of matches) {
       for (const id of m.a) selected.add(id);
@@ -550,7 +570,6 @@ function makeEvaluator(ctx) {
     }
     const charges = new Map();
     const chargeTeam = (team, n = 1) => { for (const id of team) charges.set(id, (charges.get(id) || 0) + n); };
-    const outcomes = withSummary ? [] : null;
     const blocks = [];
     let strengths = null;
     const getStrengths = () => {
@@ -585,16 +604,7 @@ function makeEvaluator(ctx) {
         blocks.push(null); // filled in once all charges are known
       } else {
         const { count, unitCharges } = countRuleViolations(r, matches, getAttr, history);
-        if (r.hard) {
-          if (!count) continue;
-          if (!outcomes) return null;
-          outcomes.push({ rule: r.label, count, hard: true });
-          continue;
-        }
-        if (count) {
-          for (const [team, n] of unitCharges) chargeTeam(team, n);
-          if (outcomes) outcomes.push({ rule: r.label, count });
-        }
+        if (count) for (const [team, n] of unitCharges) chargeTeam(team, n);
         blocks.push([count]);
       }
     }
@@ -603,7 +613,7 @@ function makeEvaluator(ctx) {
     burdens.sort((a, b) => b - a);
     const cost = [];
     for (const block of blocks) cost.push(...(block || burdens));
-    return { cost, charges, outcomes, selected };
+    return { cost, charges, selected };
   };
 }
 
@@ -675,10 +685,45 @@ function makeHardFinder(activeIds, mode, hardRules, getAttr) {
   };
 }
 
-// Shared by generation and manual-edit re-checks so both judge rules identically.
+// Requested round charges, derived from the round's own rules/attribute snapshot and prior rounds.
+export function roundCharges(round, state, priorRounds = []) {
+  const charges = {};
+  if (typeof round?.rules !== 'string') return charges;
+  const getAttr = attrGetter(roundSnapshot(round), state);
+  const history = pairHistory(priorRounds);
+  const inRound = new Set([...(round.bench || []), ...(round.matches || []).flatMap(m => [...m.a, ...m.b])]);
+  for (const rule of parseRulesCached(round.rules).rules) {
+    if (rule.hard) continue;
+    const { unitCharges } = countRuleViolations(rule, round.matches || [], getAttr, history);
+    for (const [team, n] of unitCharges) {
+      for (const id of team) if (inRound.has(id)) charges[id] = (charges[id] || 0) + n;
+    }
+  }
+  return charges;
+}
+
+// Requested round rule violations, aggregated per rule and derived from the same marks the UI shows.
+export function roundViolations(round, state, priorRounds = []) {
+  const marks = roundViolationMarks(round, state, priorRounds);
+  const out = new Map();
+  const add = (mi, where) => {
+    for (const e of marks[mi][where] || []) {
+      const key = `${e.rule.hard ? 1 : 0}|${e.rule.label}`;
+      let o = out.get(key);
+      if (!o) out.set(key, o = { rule: e.rule.label, count: 0, hard: !!e.rule.hard, line: e.rule.line });
+      o.count += e.count;
+    }
+  };
+  marks.forEach((_, mi) => { for (const where of ['match', 'a', 'b']) add(mi, where); });
+  return [...out.values()]
+    .sort((x, y) => (y.hard ? 1 : 0) - (x.hard ? 1 : 0) || x.line - y.line)
+    .map(({ rule, count, hard }) => (hard ? { rule, count, hard: true } : { rule, count }));
+}
+
+// Shared by generation and post-hoc rule checks so both judge rules identically.
 function buildContext(state, rounds, rulesText = state.rules, keySnapshot = null) {
   const text = rulesText || '';
-  const parsed = parseRules(text);
+  const parsed = parseRulesCached(text);
   const validation = validateRules(state, parsed, { skipRoster: !!keySnapshot });
   if (validation.errors.length) return null;
   const mode = state.mode === 'fixed' ? 'fixed' : 'rotating';
@@ -687,6 +732,7 @@ function buildContext(state, rounds, rulesText = state.rules, keySnapshot = null
   const activeSet = new Set(activeIds);
   const rules = parsed.rules;
   const hardRules = rules.filter(r => r.hard);
+  const softRules = rules.filter(r => !r.hard);
 
   const counts = new Map();
   const lastBench = new Map();
@@ -711,9 +757,8 @@ function buildContext(state, rounds, rulesText = state.rules, keySnapshot = null
       wasPresent.set(id, true);
     }
     for (const id of activeIds) if (!present.has(id)) wasPresent.set(id, false);
-    for (const [id, n] of Object.entries(r.charges || {})) {
-      if (Number.isInteger(n) && n > 0) histBurden.set(id, (histBurden.get(id) || 0) + n);
-    }
+    const charges = roundCharges(r, state, rounds.slice(0, i));
+    for (const [id, n] of Object.entries(charges)) histBurden.set(id, (histBurden.get(id) || 0) + n);
   });
   const lastRound = rounds[rounds.length - 1];
   const presentLast = lastRound
@@ -732,17 +777,20 @@ function buildContext(state, rounds, rulesText = state.rules, keySnapshot = null
   const standings = computeStandings(active, rounds);
   const ranks = new Map(standings.map(row => [row.id, row.rank]));
   const evaluate = makeEvaluator({
-    rules, getAttr, history, ranks, activeIds, missed, preferPlay, lastBench, histBurden,
+    rules: softRules, getAttr, history, ranks, activeIds, missed, preferPlay, lastBench, histBurden,
   });
-  return { mode, active, activeIds, activeSet, evaluate, counts, rules, rulesText: text, hardRules, getAttr };
+  return {
+    mode, active, activeIds, activeSet, evaluate, counts, rules, softRules, hardRules, rulesText: text, getAttr, history,
+    hardOk: matches => hardRules.every(r => !countRuleViolations(r, matches, getAttr, history).count),
+  };
 }
 
 export function generateRound(state, rng = Math.random) {
   const rounds = state.rounds || [];
   const ctx = buildContext(state, rounds);
   if (!ctx) return null;
-  const { mode, active, activeIds, activeSet, evaluate, counts, rulesText, hardRules, getAttr } = ctx;
-  const maxK = Math.floor(Math.min(state.courts ?? 2, Math.floor(active.length / (mode === 'fixed' ? 2 : 4))));
+  const { mode, activeIds, activeSet, evaluate, counts, rulesText, hardRules, hardOk, getAttr } = ctx;
+  const maxK = Math.floor(Math.min(state.courts ?? 2, Math.floor(activeIds.length / (mode === 'fixed' ? 2 : 4))));
   if (maxK < 1) return null;
   let findHard = null;
 
@@ -753,14 +801,21 @@ export function generateRound(state, rng = Math.random) {
     let best = null;
     const consider = matches => {
       const res = evaluate(matches);
-      if (res && (!best || tupleLess(res.cost, best.cost))) best = { matches, cost: res.cost };
+      if (!best || tupleLess(res.cost, best.cost)) best = { matches, cost: res.cost, selected: res.selected, charges: res.charges };
     };
     if (exactCount <= EXACT_BUDGET) {
       const gen = mode === 'fixed' ? fixedCandidates(activeIds, k) : rotatingCandidates(activeIds, k);
-      for (const matches of gen) consider(matches);
+      for (const matches of gen) if (hardOk(matches)) consider(matches);
     } else {
-      for (let trial = 0; trial < SAMPLE_TRIALS; trial++) consider(sampleCandidate(activeIds, k, mode, counts, rng));
-      if (!best && hardRules.length) {
+      let feasibleSeen = false;
+      // Rejection-sample hard-feasible arrangements, then optimize soft rules over them.
+      for (let trial = 0; trial < SAMPLE_TRIALS; trial++) {
+        const matches = sampleCandidate(activeIds, k, mode, counts, rng);
+        if (!hardOk(matches)) continue;
+        feasibleSeen = true;
+        consider(matches);
+      }
+      if (!feasibleSeen && hardRules.length) {
         if (!findHard) findHard = makeHardFinder(activeIds, mode, hardRules, getAttr);
         for (let trial = 0; trial < SAMPLE_TRIALS; trial++) {
           const matches = findHard(k, rng);
@@ -771,14 +826,9 @@ export function generateRound(state, rng = Math.random) {
     }
     if (!best) continue;
 
-    const res = evaluate(best.matches, true);
-    const charges = {};
-    for (const [id, n] of res.charges) if (n > 0 && activeSet.has(id)) charges[id] = n;
     return {
       matches: best.matches.map(m => ({ a: m.a.slice(), b: m.b.slice() })),
-      bench: activeIds.filter(id => !res.selected.has(id)),
-      violations: res.outcomes || [],
-      charges,
+      bench: activeIds.filter(id => !best.selected.has(id)),
       rules: rulesText,
       keys: Object.fromEntries((state.players || []).map(p => [p.id, { ...(p.keys || {}) }])),
     };
@@ -786,37 +836,12 @@ export function generateRound(state, rng = Math.random) {
   return null;
 }
 
-// Recompute a round's violations/charges against its rules snapshot and the rounds
-// before it, so deleted earlier rounds stay consistent.
-function roundCheck(state, ri) {
+// Manually swap two player slots in any round. Only bench and unscored-match slots
+// are swappable; same-team pairs are ignored. Violations are derived, so nothing to recheck.
+export function swapRound(state, ri, a, b) {
   const rounds = state.rounds || [];
   const round = rounds[ri];
-  if (!round || typeof round.rules !== 'string') return null;
-  const ctx = buildContext(state, rounds.slice(0, ri), round.rules, roundSnapshot(round));
-  if (!ctx) return null;
-  const res = ctx.evaluate(round.matches, true);
-  const inRound = new Set([...round.bench, ...round.matches.flatMap(m => [...m.a, ...m.b])]);
-  const charges = {};
-  for (const [id, n] of res.charges) if (n > 0 && inRound.has(id)) charges[id] = n;
-  return { violations: res.outcomes || [], charges };
-}
-
-export function recheckRounds(state, from = 0) {
-  const rounds = state.rounds || [];
-  for (let ri = from; ri < rounds.length; ri++) {
-    const check = roundCheck(state, ri);
-    if (!check) continue;
-    rounds[ri].violations = check.violations;
-    rounds[ri].charges = check.charges;
-  }
-}
-
-// Manually swap two player slots in the last round. Only bench and unscored-match slots
-// are swappable; same-team pairs are ignored.
-export function swapLastRound(state, a, b) {
-  const rounds = state.rounds || [];
-  const round = rounds[rounds.length - 1];
-  if (!round) return false;
+  if (!round || typeof round.rules !== 'string') return false;
   const slot = s => {
     if (!s) return null;
     if (s.bench !== undefined) {
@@ -830,12 +855,5 @@ export function swapLastRound(state, a, b) {
   const ra = slot(a), rb = slot(b);
   if (!ra || !rb || ra.arr === rb.arr) return false;
   [ra.arr[ra.idx], rb.arr[rb.idx]] = [rb.arr[rb.idx], ra.arr[ra.idx]];
-  const check = roundCheck(state, rounds.length - 1);
-  if (!check) {
-    [ra.arr[ra.idx], rb.arr[rb.idx]] = [rb.arr[rb.idx], ra.arr[ra.idx]];
-    return false;
-  }
-  round.violations = check.violations;
-  round.charges = check.charges;
   return true;
 }

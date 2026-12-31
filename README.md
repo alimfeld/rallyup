@@ -61,11 +61,11 @@ Insert your own rule above `variety: partner` (Fixed sides: `variety: opponent`)
 
 - Rules are evaluated in line order: hard rules (never violated) → soft rules top to bottom. If hard rules cannot all be met, the round is not generated and the hard rules are named.
 - A joining or returning player is treated as just rested, so they play their first round before the bench rules can pick them.
-- When the candidate space is small the best arrangement is found exactly; larger fields use time-capped randomized search plus a hard-rule feasibility search.
+- Hard rules are checked first: candidates that break them are rejected before any soft rules are scored (exact enumeration for small fields, rejection sampling plus a backtracking feasibility search for larger ones). The remaining feasible arrangements are optimized over soft rules in line order.
 - Every soft rule that counts violations reports them: each match card shows a single warning on the court-badge line when any rule is violated (red if hard). Click it for a human-readable list of the violations on that court.
 - Rules can be edited before Start and between rounds, applying only to future rounds. If hard rules force fewer legal matches than courts, the round simply has fewer matches.
-- In the last round, players on a side with no score yet and on the bench can be hand-edited: select two of them to swap. Violations (hard rules shown in red) and charges are recalculated with the rules and player attributes that round was generated under; swapping locks for a side as soon as its score is entered, and swapping is only available in the last round. Scores remain editable in any round.
-- State is saved in localStorage (`rallyup-v7`). No legacy compatibility.
+- In any round, players on a side with no score yet and on the bench can be hand-edited: select two of them to swap. Violations (hard rules shown in red) and charges are always derived from the round's own rules and player attribute snapshot plus the rounds before it, so deleting or editing a round needs no recalculation pass. Swapping locks for a side as soon as its score is entered. Scores remain editable in any round.
+- State is saved in localStorage (`rallyup-v7`) as versioned JSON (current schema version 1); unversioned v0 data is migrated on load by dropping its old stored charges/violations. **Tournament data → Export / Import** in Setup downloads or loads the whole tournament as a JSON file (players, rules, rounds, scores) for backup or moving devices.
 
 ## Run
 

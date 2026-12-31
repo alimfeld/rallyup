@@ -1,207 +1,20 @@
-import { generateRound, canGenerate, minActiveUnits, computeStandings, rankStandings, standingsGroups, isMatchDone, hasScore, parseRules, validateRules, needsScores, swapLastRound, recheckRounds, roundViolationMarks, roundViolationMarksAll, defaultRules, TAG_RE } from './algo.js';
+import {
+  generateRound, computeStandings, rankStandings, standingsGroups, isMatchDone, hasScore,
+  swapRound, roundViolationMarks, roundViolationMarksAll, defaultRules,
+} from './algo.js';
+import {
+  STORE_KEY, BACKUP_KEY, MODES, emptyState, clampCourts, playersText, parseEntryLine, parseEntryLines,
+  parseState, serializeState, importState, rulesInfo as computeRulesInfo, footerState, modeLabel,
+  addPlayers, editPlayer, removePlayer, togglePaused, setMode, setScore, deleteRound, clearRounds,
+  sortPlayers, playSummary, parseSlot, swapSlotEnabled, swapGroupsFor, parseRoute, unit, plural, entryText,
+  minUnitsHint, blockReason,
+} from './core.js';
 
 const doc = typeof document !== 'undefined' ? document : null;
-const KEY = 'rallyup-v7';
-const BACKUP_KEY = 'rallyup-v7-damaged';
-const MODES = {
-  rotating: { name: 'Doubles', desc: 'Two players per side, teams picked each round' },
-  fixed: { name: 'Fixed sides', desc: 'One player or pair per side, same sides every round' },
-};
 
-function emptyState() {
-  return { mode: 'rotating', courts: 2, players: [], paused: [], rules: defaultRules('rotating'), rounds: [] };
-}
-
-export const clampCourts = (v, fallback = 2) => {
-  const n = v === '' || v == null ? NaN : Number(v);
-  return Math.min(10, Math.max(1, Math.round(Number.isFinite(n) ? n : fallback)));
-};
-const cleanName = s => String(s || '').trim().replace(/\s+/g, ' ');
-const normName = s => cleanName(s).toLowerCase();
-const cleanTag = t => (typeof t === 'string' && TAG_RE.test(t) ? t.toLowerCase() : null);
-const entryText = p => [p.name, ...Object.entries(p.keys || {}).map(([k, v]) => `${k}=${v}`)].join(' ');
-export const playersText = players => players.map(entryText).join('\n');
-
-export function parseEntryLine(line) {
-  let s = cleanName(line);
-  if (!s) return { error: 'Enter a name' };
-  const tokens = s.split(' ');
-  const raw = [];
-  while (tokens.length && tokens[tokens.length - 1].includes('=')) raw.unshift(tokens.pop());
-  const name = tokens.join(' ').trim();
-  if (!name) return { error: 'Enter a name' };
-  if (name.includes('=')) return { error: 'Attributes must be trailing key=value words' };
-  const keys = {};
-  for (const token of raw) {
-    const eq = token.indexOf('=');
-    const k = cleanTag(token.slice(0, eq)), v = cleanTag(token.slice(eq + 1));
-    if (!k || !v) return { error: `Invalid attribute ${token}` };
-    if (Object.hasOwn(keys, k)) return { error: `Duplicate key ${k}` };
-    keys[k] = v;
-  }
-  return { name, keys };
-}
-
-export function parseEntryLines(text) {
-  const entries = [];
-  const errors = [];
-  String(text).split(/\r?\n/).forEach((line, i) => {
-    if (!cleanName(line)) return;
-    const parsed = parseEntryLine(line);
-    if (parsed.error) errors.push(`Line ${i + 1}: ${parsed.error}`);
-    else entries.push(parsed);
-  });
-  return { entries, errors };
-}
-
-function appendPlayers(entries) {
-  const names = new Set(state.players.map(p => normName(p.name)));
-  for (const e of entries) {
-    const key = normName(e.name);
-    if (names.has(key)) return `A ${unit(state)} with that name already exists`;
-    names.add(key);
-  }
-  let n = state.players.length + 1;
-  for (const e of entries) {
-    while (state.players.some(p => p.id === 'p' + n)) n++;
-    state.players.push({ id: 'p' + n, name: e.name, keys: e.keys });
-  }
-  return '';
-}
-
-function readPlayers(raw) {
-  let damaged = false;
-  const players = [], seen = new Set(), seenIds = new Set();
-  if (raw != null && !Array.isArray(raw)) damaged = true;
-  for (const p of Array.isArray(raw) ? raw : []) {
-    if (!p || typeof p.id !== 'string' || !/^[\w-]+$/.test(p.id) || typeof p.name !== 'string') { damaged = true; continue; }
-    if (seenIds.has(p.id)) { damaged = true; continue; }
-    const name = cleanName(p.name);
-    if (!name || name.includes('=') || seen.has(normName(name))) { damaged = true; continue; }
-    const keys = {};
-    if (p.keys != null) {
-      if (typeof p.keys !== 'object' || Array.isArray(p.keys)) damaged = true;
-      else {
-        for (const [rawKey, rawVal] of Object.entries(p.keys)) {
-          const key = cleanTag(rawKey), val = cleanTag(rawVal);
-          if (!key || !val || Object.hasOwn(keys, key)) { damaged = true; continue; }
-          keys[key] = val;
-        }
-      }
-    }
-    seen.add(normName(name));
-    seenIds.add(p.id);
-    players.push({ id: p.id, name, keys });
-  }
-  return { players, damaged };
-}
-
-function readPaused(raw, ids) {
-  let damaged = false;
-  if (raw != null && !Array.isArray(raw)) damaged = true;
-  const list = Array.isArray(raw) ? raw : [];
-  const paused = [...new Set(list.filter(id => ids.has(id)))];
-  if (paused.length !== list.length) damaged = true;
-  return { paused, damaged };
-}
-
-function readRounds(raw, ids, sideSize) {
-  let damaged = false;
-  if (raw != null && !Array.isArray(raw)) damaged = true;
-  const validScore = v => v == null || v === '' || hasScore(v);
-  const copyMatch = m => {
-    const out = { a: [...m.a], b: [...m.b] };
-    if (hasScore(m.sa)) out.sa = Number(m.sa);
-    if (hasScore(m.sb)) out.sb = Number(m.sb);
-    return out;
-  };
-  const validMatch = m => m && Array.isArray(m.a) && Array.isArray(m.b) &&
-    m.a.length === sideSize && m.b.length === sideSize &&
-    [...m.a, ...m.b].every(id => ids.has(id)) && validScore(m.sa) && validScore(m.sb);
-  const validRound = r => {
-    if (!r || !Array.isArray(r.matches) || !Array.isArray(r.bench)) return false;
-    if (!r.matches.every(validMatch) || !r.bench.every(id => ids.has(id))) return false;
-    const used = [...r.bench, ...r.matches.flatMap(m => [...m.a, ...m.b])];
-    return new Set(used).size === used.length;
-  };
-  const rounds = [];
-  for (const r of Array.isArray(raw) ? raw : []) {
-    if (!validRound(r)) { damaged = true; continue; }
-    if (typeof r.rules !== 'string') damaged = true;
-    const charges = {};
-    if (r.charges && typeof r.charges === 'object') {
-      for (const [id, n] of Object.entries(r.charges)) {
-        if (ids.has(id) && Number.isInteger(n) && n > 0) charges[id] = n;
-        else damaged = true;
-      }
-    } else if (r.charges != null) damaged = true;
-    let violations = [];
-    if (Array.isArray(r.violations)) {
-      const kept = r.violations.filter(v => v && typeof v.rule === 'string' && Number.isInteger(v.count) && v.count > 0);
-      if (kept.length !== r.violations.length) damaged = true;
-      violations = kept.map(v => (v.hard ? { rule: v.rule, count: v.count, hard: true } : { rule: v.rule, count: v.count }));
-    } else if (r.violations != null) damaged = true;
-    let keys;
-    if (r.keys != null) {
-      if (typeof r.keys !== 'object' || Array.isArray(r.keys)) damaged = true;
-      else {
-        keys = {};
-        for (const [id, obj] of Object.entries(r.keys)) {
-          if (!obj || typeof obj !== 'object' || Array.isArray(obj)) { damaged = true; continue; }
-          if (!ids.has(id)) continue; // removed player: stale snapshot entry
-          const clean = {};
-          for (const [rawKey, rawVal] of Object.entries(obj)) {
-            const key = cleanTag(rawKey), val = cleanTag(rawVal);
-            if (!key || !val) { damaged = true; continue; }
-            clean[key] = val;
-          }
-          keys[id] = clean;
-        }
-      }
-    }
-    const out = { matches: r.matches.map(copyMatch), bench: [...r.bench], violations, charges };
-    if (typeof r.rules === 'string') out.rules = r.rules;
-    if (keys) out.keys = keys;
-    rounds.push(out);
-  }
-  return { rounds, damaged };
-}
-
-export function parseState(raw) {
-  const damagedState = () => ({ ...emptyState(), damaged: true });
-  if (raw == null || raw === '') return emptyState();
-  let saved;
-  try { saved = JSON.parse(raw); } catch { return damagedState(); }
-  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return damagedState();
-  const s = emptyState();
-  let damaged = false;
-  const validMode = Object.hasOwn(MODES, saved.mode);
-  if (validMode) s.mode = saved.mode;
-  else if (saved.mode != null) damaged = true;
-  s.courts = clampCourts(saved.courts);
-  if (saved.rules != null && typeof saved.rules !== 'string') damaged = true;
-  s.rules = typeof saved.rules === 'string' ? saved.rules : '';
-
-  const players = readPlayers(saved.players);
-  s.players = players.players;
-  damaged = damaged || players.damaged;
-  const ids = new Set(s.players.map(p => p.id));
-  const paused = readPaused(saved.paused, ids);
-  s.paused = paused.paused;
-  damaged = damaged || paused.damaged;
-  const rounds = readRounds(saved.rounds, ids, s.mode === 'fixed' ? 1 : 2);
-  s.rounds = rounds.rounds;
-  damaged = damaged || rounds.damaged;
-  if (!validMode) {
-    if (s.rounds.length) damaged = true;
-    s.rounds = [];
-  }
-  if (damaged) s.damaged = true;
-  return s;
-}
 function load() {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = localStorage.getItem(STORE_KEY);
     const parsed = parseState(raw);
     if (parsed.damaged && raw) {
       try { localStorage.setItem(BACKUP_KEY, raw); } catch {}
@@ -212,7 +25,7 @@ function load() {
 let saveFailed = false;
 function save() {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ ...state, damaged: undefined }));
+    localStorage.setItem(STORE_KEY, serializeState(state));
     saveFailed = false;
   } catch {
     saveFailed = true;
@@ -225,60 +38,12 @@ function esc(s) {
 let nameMap = new Map();
 const nameOf = id => nameMap.get(id) ?? '?';
 const started = () => state.rounds.length > 0;
-const unit = s => (s.mode === 'fixed' ? 'side' : 'player');
-const plural = n => (n === 1 ? '' : 's');
-export const scoreFromInput = v => {
-  if (v === '') return null;
-  const n = Math.round(Number(v));
-  return Number.isFinite(n) ? Math.max(0, n) : null;
-};
-
-function rulesInfo(s = state) {
-  const parsed = parseRules(s.rules || '');
-  const validation = validateRules(s, parsed);
-  return { parsed, errors: validation.errors, warnings: validation.warnings };
-}
-
-const minUnitsHint = s => {
-  const need = minActiveUnits(s);
-  return `Need at least ${need} ${unit(s)}${plural(need)} (not paused).`;
-};
-
-const RULE_ERROR_HINT = 'Fix rules or players to continue.';
-
-// The footer hint is an alert when rules block the next step or a round failed to generate.
+const rulesInfo = (s = state) => computeRulesInfo(s);
 const hintIsError = info => !!errorMsg || info.errors.length > 0;
-
-// What blocks the next step (rules first, then scores if needed, then players).
-function blockReason(s, info = rulesInfo(s)) {
-  if (info.errors.length) return RULE_ERROR_HINT;
-  const last = s.rounds[s.rounds.length - 1];
-  if (last && needsScores(s, info.parsed) && !last.matches.every(isMatchDone)) {
-    const done = last.matches.filter(isMatchDone).length;
-    return `Enter all scores (${done}/${last.matches.length}) to continue.`;
-  }
-  if (!canGenerate(s)) return minUnitsHint(s);
-  return null;
-}
-
-export function footerState(s, info = rulesInfo(s)) {
-  const hint = blockReason(s, info);
-  return { label: s.rounds.length ? 'Generate next round' : 'Start tournament', disabled: !!hint, hint };
-}
-
-export function modeLabel(s) {
-  return MODES[s?.mode]?.name || MODES.rotating.name;
-}
 
 let state = doc ? load() : emptyState();
 const initialRulesError = rulesInfo().errors.length > 0;
 const readHash = () => { try { return location.hash; } catch { return ''; } };
-export function parseRoute(hash, canPlay = true) {
-  if (!canPlay) return 'setup';
-  const r = String(hash || '').replace(/^#/, '').toLowerCase();
-  // Only #standings and #setup are routes; Play is the hash-less default.
-  return r === 'standings' || r === 'setup' ? r : 'play';
-}
 let screen = 'setup';
 let standingsAttr = null; // expanded attribute filter button
 let standingsFilter = null; // { key, value } active attribute filter
@@ -448,6 +213,13 @@ function setupHTML() {
       <button type="button" class="ghost section-btn" data-action="rules-help">${HELP_ICON}<span>Syntax</span></button>
     </div>
   </section>
+  <section class="setup-section">
+    <h2 class="section-title">Tournament data</h2>
+    <div class="section-actions">
+      <button type="button" class="ghost section-btn" data-action="export-state">${SHARE_ICON}<span>Export</span></button>
+      <button type="button" class="ghost section-btn" data-action="import-state">${SHARE_ICON}<span>Import</span></button>
+    </div>
+  </section>
   ${started() ? `<section class="setup-section">
     <h3 class="section-title">Danger zone</h3>
     <div class="section-actions">
@@ -458,14 +230,6 @@ function setupHTML() {
   </div>`;
 }
 
-
-export const sortPlayers = list => [...list].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
-
-export function playSummary(s) {
-  const n = s.players.length;
-  const paused = s.paused.length;
-  return `${modeLabel(s)} · ${s.courts} court${plural(s.courts)} · ${n} ${unit(s)}${plural(n)}${paused ? ` · ${paused} paused` : ''}`;
-}
 
 function formatSectionHTML() {
   const cards = Object.entries(MODES).map(([id, o]) => `
@@ -480,49 +244,17 @@ function formatSectionHTML() {
   </section>`;
 }
 
-function editableRound(ri) {
-  return ri === state.rounds.length - 1 && state.rounds[ri].matches.some(m => !hasScore(m.sa) || !hasScore(m.sb));
-}
-
-// Slot keys are "match-side-index" for players and "b-index" for the bench.
-export const parseSlot = k => {
-  const [a, b, c] = k.split('-');
-  return a === 'b' ? { bench: Number(b) } : { mi: Number(a), side: b, idx: Number(c) };
-};
-const slotGroup = k => {
-  const s = parseSlot(k);
-  return s.bench !== undefined ? 'b' : `${s.mi}-${s.side}`;
-};
-
-function swapGroups(round) {
-  const groups = [];
-  round.matches.forEach((m, mi) => {
-    for (const side of ['a', 'b']) {
-      if (!hasScore(m['s' + side])) groups.push(`${mi}-${side}`);
-    }
-  });
-  if (round.bench.length) groups.push('b');
-  return groups;
-}
-
-// A slot can be swapped only with a different unscored team or the bench.
-export function swapSlotEnabled(round, selectedSlot, key) {
-  const groups = swapGroups(round);
-  const g = slotGroup(key);
-  if (groups.length < 2 || !groups.includes(g)) return false;
-  return !selectedSlot || key === selectedSlot || g !== slotGroup(selectedSlot);
-}
-
 function canSwapSlot(ri, key) {
-  if (!editableRound(ri)) return false;
-  return swapSlotEnabled(state.rounds[ri], selected && selected.ri === ri ? selected.slot : null, key);
+  const round = state.rounds[ri];
+  if (!round) return false;
+  return swapSlotEnabled(round, selected && selected.ri === ri ? selected.slot : null, key);
 }
 
 const slotActionLabel = (can, on, name) => (can ? `${on ? 'Deselect' : 'Select'} ${name}` : name);
 
-function slotHTML(ri, slot, id, sel, can, button) {
+function slotHTML(ri, slot, id, sel, can) {
   const name = esc(nameOf(id));
-  if (!button || !can) return `<span class="slot" data-round="${ri}" data-slot="${slot}" data-id="${esc(id)}">${name}</span>`;
+  if (!can) return `<span class="slot" data-round="${ri}" data-slot="${slot}" data-id="${esc(id)}">${name}</span>`;
   const on = sel === slot;
   const target = sel && can && !on;
   return `<button class="slot editable${on ? ' selected' : ''}${target ? ' target' : ''}" type="button" data-action="swap" data-round="${ri}" data-slot="${slot}" data-id="${esc(id)}" aria-pressed="${on}" aria-label="${slotActionLabel(true, on, name)}">${name}</button>`;
@@ -539,7 +271,6 @@ const alertHTML = (cls, text) => `${WARN_ICON}<span>${esc(text)}</span>`;
 
 function matchHTML(m, mi, ri, marks = { match: [], a: [], b: [] }) {
   const sel = selected && selected.ri === ri ? selected.slot : null;
-  const last = ri === state.rounds.length - 1;
   const entries = [...(marks.match || []), ...(marks.a || []), ...(marks.b || [])];
   const warn = entries.length
     ? `<button type="button" class="rule-warn${entries.some(e => e.rule.hard) ? ' hard' : ''}" data-action="show-violations" data-round="${ri}" data-match="${mi}" aria-label="Show rule violations" title="Rule violations">${WARN_ICON}</button>`
@@ -548,7 +279,7 @@ function matchHTML(m, mi, ri, marks = { match: [], a: [], b: [] }) {
     const names = esc(ids.map(nameOf).join(' & '));
     const shown = ids.map((id, idx) => {
       const slot = `${mi}-${side}-${idx}`;
-      return slotHTML(ri, slot, id, sel, canSwapSlot(ri, slot), last);
+      return slotHTML(ri, slot, id, sel, canSwapSlot(ri, slot));
     }).join(' <span class="amp">&amp;</span> ');
     return `
     <div class="team${sideWins(m, side) ? ' winner' : ''}" data-side="${side}">
@@ -627,11 +358,10 @@ function roundSummary(ri) {
 }
 function roundBodyHTML(ri, marks) {
   const round = state.rounds[ri];
-  const last = ri === state.rounds.length - 1;
   const sel = selected && selected.ri === ri ? selected.slot : null;
   const bench = round.bench.map((id, idx) => {
     const slot = `b-${idx}`;
-    return slotHTML(ri, slot, id, sel, canSwapSlot(ri, slot), last);
+    return slotHTML(ri, slot, id, sel, canSwapSlot(ri, slot));
   }).join('');
   const benchCard = bench
     ? `<div class="bench-card"><div class="court"><span class="badge">Bench</span></div><div class="bench">${bench}</div></div>`
@@ -705,8 +435,8 @@ const TRASH_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
 const COG_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
 
 function roundSectionHTML(ri, current, marks) {
-  const swapHint = current && swapGroups(state.rounds[ri]).length >= 2
-    ? `<p class="hint swap-hint" data-swap-hint="${ri}">Tap two names to swap them.</p>`
+  const swapHint = swapGroupsFor(state.rounds[ri]).length >= 2
+    ? '<p class="hint swap-hint">Tap two names to swap them.</p>'
     : '';
   return `
   <section class="${current ? 'current-round' : 'past-round'}" data-round="${ri}">
@@ -814,6 +544,46 @@ function render() {
   setHash(currentRoute());
 }
 
+const cssEsc = s => (globalThis.CSS?.escape ? CSS.escape(s) : String(s).replace(/["\\]/g, '\\$&'));
+const TEXT_INPUT_TYPES = new Set(['text', 'number', 'search', 'tel', 'url', 'email', 'password']);
+
+function selectorOf(el) {
+  const tag = el.tagName.toLowerCase();
+  const parts = [tag];
+  if (el.id) parts.push('#' + cssEsc(el.id));
+  if (el.name) parts.push(`[name="${cssEsc(el.name)}"]`);
+  if (el.type && tag === 'input') parts.push(`[type="${cssEsc(el.type)}"]`);
+  if ((el.type === 'radio' || el.type === 'checkbox') && el.value) parts.push(`[value="${cssEsc(el.value)}"]`);
+  for (const [k, v] of Object.entries(el.dataset || {})) {
+    parts.push(`[data-${k.replace(/[A-Z]/g, m => '-' + m.toLowerCase())}="${cssEsc(v)}"]`);
+  }
+  return parts.join('');
+}
+
+// Re-render everything, then put the user's live input node back in place so focus,
+// caret and the mobile keyboard survive. Removes all hand-written DOM patching.
+function renderKeep() {
+  const active = doc?.activeElement;
+  const sel = active && active !== doc.body ? selectorOf(active) : null;
+  const keepNode = active && (active.tagName === 'TEXTAREA' ||
+    (active.tagName === 'INPUT' && TEXT_INPUT_TYPES.has(active.type))) ? active : null;
+  const start = keepNode?.selectionStart, end = keepNode?.selectionEnd;
+  const scroll = doc?.defaultView?.scrollY ?? 0;
+  render();
+  if (!sel) return;
+  let el = doc.querySelector(sel);
+  if (el && keepNode) {
+    for (const name of el.getAttributeNames()) keepNode.setAttribute(name, el.getAttribute(name));
+    el.replaceWith(keepNode);
+    el = keepNode;
+  }
+  if (el) {
+    el.focus({ preventScroll: true });
+    if (keepNode && start != null) { try { keepNode.setSelectionRange(start, end); } catch {} }
+  }
+  doc?.defaultView?.scrollTo(0, scroll);
+}
+
 function focusRound(ri) {
   const sel = ri === state.rounds.length - 1 ? '.current-round .round-title' : `.past-round[data-round="${ri}"] .round-title`;
   document.querySelector(sel)?.focus();
@@ -839,7 +609,7 @@ function nextRound() {
     errorMsg = hard.length
       ? `No round satisfies hard rules: ${hard.map(r => r.label).join('; ')}.`
       : minUnitsHint(state);
-    syncFooter();
+    renderKeep();
     return;
   }
   state.rounds.push(round);
@@ -904,76 +674,38 @@ async function exportPlayers() {
   setRosterStatus('Exported');
 }
 
-// Patch live DOM in place after score/rules/courts edits (no re-render, so
-// focused inputs keep focus and layout holds).
-function syncBanner() {
-  const banner = document.getElementById('banner');
-  if (banner) banner.innerHTML = bannerHTML();
+function exportStateFile() {
+  const url = URL.createObjectURL(new Blob([serializeState(state)], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'rallyup-tournament.json';
+  doc.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function syncRules() {
-  const el = document.getElementById('rules');
-  if (!el) return;
-  const info = rulesInfo();
-  const msg = document.getElementById('rules-msg');
-  if (msg) msg.innerHTML = rulesMsgHTML();
-  const count = document.getElementById('rules-count');
-  if (count) count.textContent = `${info.parsed.rules.length} rule${plural(info.parsed.rules.length)}`;
-  const clr = document.getElementById('clear-rules');
-  if (clr) clr.hidden = !state.rules;
-  const def = document.getElementById('defaults-rules');
-  if (def) def.hidden = state.rules === defaultRules(state.mode);
-  el.setAttribute('aria-invalid', String(info.errors.length > 0));
-}
-
-function syncFooter() {
-  const btn = document.getElementById('next');
-  if (!btn) return;
-  const { label, disabled, text, err } = footerHint();
-  btn.disabled = disabled;
-  btn.textContent = label;
-  const hint = document.getElementById('next-hint');
-  if (hint) {
-    hint.innerHTML = text ? (err ? alertHTML('error', text) : esc(text)) : '';
-    hint.classList.toggle('error', err);
-  }
-}
-
-function syncRound(ri) {
-  const round = state.rounds[ri];
-  if (!round) return;
-  const rSum = document.querySelector(`[data-sum="round:${ri}"]`);
-  if (rSum) rSum.innerHTML = roundSummary(ri);
-  if (selected && selected.ri === ri && !canSwapSlot(ri, selected.slot)) selected = null;
-  const sel = selected && selected.ri === ri ? selected.slot : null;
-  for (const slotEl of document.querySelectorAll(`.slot[data-round="${ri}"]`)) {
-    const s = slotEl.dataset.slot;
-    const c = canSwapSlot(ri, s);
-    const isButton = slotEl.tagName === 'BUTTON';
-    if (c !== isButton) {
-      slotEl.outerHTML = slotHTML(ri, s, slotEl.dataset.id, sel, c, true);
-      continue;
-    }
-    if (!c) continue;
-    const on = sel === s;
-    slotEl.classList.toggle('selected', on);
-    slotEl.classList.toggle('target', Boolean(sel) && c && !on);
-    slotEl.setAttribute('aria-pressed', String(on));
-    slotEl.setAttribute('aria-label', slotActionLabel(true, on, slotEl.textContent));
-  }
-  const swapHint = document.querySelector(`[data-swap-hint="${ri}"]`);
-  if (swapHint) swapHint.hidden = swapGroups(round).length < 2;
-  for (const el of document.querySelectorAll(`.match[data-round="${ri}"]`)) {
-    const m = round.matches[Number(el.dataset.match)];
-    if (!m) continue;
-    for (const side of ['a', 'b']) {
-      const win = sideWins(m, side);
-      const teamEl = el.querySelector(`.team[data-side="${side}"]`);
-      teamEl?.classList.toggle('winner', win);
-      const sr = teamEl?.querySelector('.winner-sr');
-      if (sr) sr.textContent = win ? ' winner' : '';
-    }
-  }
+function importStateFile() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.json,application/json';
+  input.addEventListener('change', async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    const res = importState(await file.text());
+    if (res.error) { alert(res.error); return; }
+    state = res.state;
+    resetStandingsFilter();
+    selected = null;
+    editingId = null;
+    addError = '';
+    errorMsg = '';
+    screen = started() ? 'play' : 'setup';
+    save();
+    render();
+    scrollToTop();
+  });
+  input.click();
 }
 
 function showScreen(next, focusId) {
@@ -987,8 +719,7 @@ function showScreen(next, focusId) {
 
 function resetToSetup() {
   resetStandingsFilter();
-  state.rounds = [];
-  state.paused = [];
+  clearRounds(state);
   selected = null;
   screen = 'setup';
   editingId = null;
@@ -1064,11 +795,13 @@ doc?.addEventListener('click', e => {
     document.querySelector(`[data-action="filter-value"][data-key="${key}"][data-value="${value}"]`)?.focus();
   }
   else if (action === 'export-players') exportPlayers();
+  else if (action === 'export-state') exportStateFile();
+  else if (action === 'import-state') importStateFile();
   else if (action === 'swap') {
     const ri = Number(t.dataset.round);
     const key = t.dataset.slot;
     if (selected && selected.ri === ri && selected.slot !== key) {
-      swapLastRound(state, parseSlot(selected.slot), parseSlot(key));
+      swapRound(state, ri, parseSlot(selected.slot), parseSlot(key));
       selected = null;
       save(); render();
     } else {
@@ -1083,8 +816,7 @@ doc?.addEventListener('click', e => {
     const scored = round.matches.some(isMatchDone);
     const later = ri < state.rounds.length - 1;
     if (!confirm(`Delete round ${ri + 1}${scored ? ' and its scores' : ''}?${later ? ' Later rounds and standings will be affected.' : ''}`)) return;
-    state.rounds.splice(ri, 1);
-    recheckRounds(state, ri);
+    deleteRound(state, ri);
     selected = null;
     errorMsg = '';
     save(); render();
@@ -1096,8 +828,7 @@ doc?.addEventListener('click', e => {
     const p = state.players.find(x => x.id === id);
     if (!p) return;
     if (!confirm(`Remove ${p.name}?`)) return;
-    state.players = state.players.filter(x => x.id !== id);
-    state.paused = state.paused.filter(x => x !== id);
+    removePlayer(state, id);
     if (editingId === id) editingId = null;
     addError = '';
     errorMsg = '';
@@ -1115,7 +846,7 @@ doc?.addEventListener('click', e => {
     focusSetupTop();
   } else if (action === 'toggle-pause') {
     const id = t.dataset.id;
-    state.paused = state.paused.includes(id) ? state.paused.filter(x => x !== id) : [...state.paused, id];
+    togglePaused(state, id);
     editingId = null;
     addError = '';
     errorMsg = '';
@@ -1151,7 +882,7 @@ doc?.addEventListener('paste', e => {
   const { entries, errors } = parseEntryLines(text);
   if (errors.length) { setAddError(errors[0]); return; }
   if (!entries.length) return;
-  const err = appendPlayers(entries);
+  const err = addPlayers(state, entries);
   if (err) { setAddError(err); return; }
   finishAdd();
 });
@@ -1163,13 +894,11 @@ doc?.addEventListener('submit', e => {
   const parsed = parseEntryLine(form.querySelector('#player-input').value);
   if (parsed.error) { setAddError(parsed.error); return; }
   if (editingId) {
-    const duplicate = state.players.some(p => p.id !== editingId && normName(p.name) === normName(parsed.name));
-    if (duplicate) { setAddError(`A ${unit(state)} with that name already exists`); return; }
-    const p = state.players.find(x => x.id === editingId);
-    if (p) { p.name = parsed.name; p.keys = parsed.keys; }
+    const err = editPlayer(state, editingId, parsed);
+    if (err) { setAddError(err); return; }
     editingId = null;
   } else {
-    const err = appendPlayers([parsed]);
+    const err = addPlayers(state, [parsed]);
     if (err) { setAddError(err); return; }
   }
   finishAdd();
@@ -1178,19 +907,14 @@ doc?.addEventListener('submit', e => {
 doc?.addEventListener('change', e => {
   const t = e.target;
   if (t.matches('input[type=radio]') && t.name === 'mode') {
-    const old = state.mode;
-    state.mode = t.value;
-    if (!started() && state.rules === defaultRules(old)) state.rules = defaultRules(state.mode);
+    setMode(state, t.value);
     errorMsg = '';
-    save(); render();
-    document.querySelector(`input[name="mode"][value="${t.value}"]`)?.focus();
+    save(); renderKeep();
   } else if (t.id === 'courts') {
     state.courts = clampCourts(t.value, 1);
     t.value = state.courts;
     errorMsg = '';
-    save();
-    syncBanner();
-    syncFooter();
+    save(); renderKeep();
   } else if (t.matches?.('input.score')) {
     const m = state.rounds[Number(t.dataset.r)]?.matches[Number(t.dataset.m)];
     if (m) t.value = m['s' + t.dataset.side] ?? '';
@@ -1211,23 +935,16 @@ doc?.addEventListener('input', e => {
     state.rules = t.value;
     errorMsg = '';
     save();
-    syncBanner();
-    syncRules();
-    syncFooter();
+    renderKeep();
     return;
   }
   if (!t.matches || !t.matches('input.score')) return;
-  const ri = Number(t.dataset.r);
-  const m = state.rounds[ri]?.matches[Number(t.dataset.m)];
-  if (!m) return;
-  const score = scoreFromInput(t.value);
-  if (score !== null && t.value !== String(score)) t.value = String(score);
-  m['s' + t.dataset.side] = score;
+  const ri = Number(t.dataset.r), mi = Number(t.dataset.m);
+  const norm = setScore(state, ri, mi, t.dataset.side, t.value);
+  if (norm !== null) t.value = norm;
   errorMsg = '';
   save();
-  syncBanner();
-  syncRound(ri);
-  syncFooter();
+  renderKeep();
 });
 
 doc?.defaultView?.addEventListener('hashchange', () => {
