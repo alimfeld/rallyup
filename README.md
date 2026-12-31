@@ -76,3 +76,7 @@ python3 -m http.server 8080
 ```
 
 Open http://localhost:8080. Tests: `node test.js`.
+
+No build step: the view layer uses Preact (MIT) and htm (Apache-2.0, copyright Google Inc.), imported as bare `preact`, `preact/hooks` and `htm` specifiers resolved by the static import map in `index.html`. `npm run vendor` wipes `vendor/` and copies exactly the files named in the `index.html` import map plus each dependency's license files from `node_modules` (stripping `sourceMappingURL` comments, since maps are not vendored); `npm run vendor:check` verifies `vendor/` matches. `core.js`/`algo.js` hold the pure logic.
+
+To update the vendored files: `npm run deps:update` (bumps to the latest exact versions within the current majors — `preact@10`, `htm@3` — runs `npm run vendor`, then `npm test`). For one package: `npm install -E preact@X && npm run vendor && npm test`. For a major bump, change the major in that script first and update entry paths in the `index.html` import map if upstream renamed its dist files. Review `git diff -- package.json package-lock.json vendor/ index.html`, then commit those paths. `npm run vendor:check` verifies `vendor/` matches the lockfile (useful in CI). `vendor/` is committed; `node_modules/` is only needed for updates.

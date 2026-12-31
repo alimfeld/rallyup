@@ -1,3 +1,6 @@
+import { h, render, Fragment } from 'preact';
+import { useState, useEffect, useRef } from 'preact/hooks';
+import htm from 'htm';
 import {
   generateRound, computeStandings, rankStandings, standingsGroups, isMatchDone, hasScore,
   swapRound, roundViolationMarks, roundViolationMarksAll, defaultRules,
@@ -10,6 +13,7 @@ import {
   minUnitsHint, blockReason,
 } from './core.js';
 
+const html = htm.bind(h);
 const doc = typeof document !== 'undefined' ? document : null;
 
 function load() {
@@ -30,10 +34,6 @@ function save() {
   } catch {
     saveFailed = true;
   }
-}
-const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-function esc(s) {
-  return String(s).replace(/[&<>"']/g, c => ESC[c]);
 }
 let nameMap = new Map();
 const nameOf = id => nameMap.get(id) ?? '?';
@@ -60,189 +60,59 @@ function setHash(route) {
   try { history.replaceState(null, '', location.pathname + location.search + target); }
   catch { location.hash = target ? route : ''; }
 }
+
 let editingId = null;
 let selected = null; // { ri, slot } for a pending manual swap
 let addError = '';
 let errorMsg = '';
 let rosterStatus = '';
 let rosterStatusTimer;
+let rulesHelpOpen = false;
+let violationsAt = null; // { ri, mi }
+let playerInput = '';
 
-// --- tournament screen ---
+// Preact schedules renders asynchronously; keep the current refresh hook here.
+let bump = () => {};
+function refresh() {
+  setHash(currentRoute());
+  bump();
+}
+function commit() {
+  save();
+  refresh();
+}
+const afterRender = fn => setTimeout(fn, 0);
+
+// --- icons ---
+const STANDINGS_ICON = () => html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16" /><path d="M7 20v-7" /><path d="M12 20V4" /><path d="M17 20v-10" /></svg>`;
+const PAUSE_ICON = () => html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5v14M15 5v14" /></svg>`;
+const RESUME_ICON = () => html`<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>`;
+const REMOVE_ICON = () => html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>`;
+const HELP_ICON = () => html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6" /><circle cx="12" cy="17" r="1" fill="currentColor" stroke="none" /></svg>`;
+const SHARE_ICON = () => html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12" /><path d="M8 7l4-4 4 4" /><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" /></svg>`;
+const WARN_ICON = () => html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9.5V14" /><circle cx="12" cy="17.5" r="1" fill="currentColor" stroke="none" /></svg>`;
+const TRASH_ICON = () => html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18" /><path d="M8 5V3h8v2" /><path d="M19 5l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 5" /><path d="M10 10v6M14 10v6" /></svg>`;
+const COG_ICON = () => html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>`;
+
+function Alert({ text }) {
+  return html`<${Fragment}><${WARN_ICON} /><span>${text}</span></${Fragment}>`;
+}
+
+// --- tournament screen helpers ---
 function participated(id) {
   return state.rounds.some(r => r.bench.includes(id) || r.matches.some(m => m.a.includes(id) || m.b.includes(id)));
 }
-const STANDINGS_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16"/><path d="M7 20v-7"/><path d="M12 20V4"/><path d="M17 20v-10"/></svg>';
-const CHIP_ICONS = {
-  pause: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg>',
-  resume: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>',
-  remove: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
-};
-const HELP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6"/><circle cx="12" cy="17" r="1" fill="currentColor" stroke="none"/></svg>';
-const SHARE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>';
-function rosterTableHTML() {
-  const list = sortPlayers(state.players);
-  const keyCols = [...new Set(list.flatMap(p => Object.keys(p.keys || {})))].sort((a, b) => a.localeCompare(b));
-  const rows = list.map(p => {
-    const paused = state.paused.includes(p.id);
-    const editing = editingId === p.id;
-    const canPause = participated(p.id);
-    const label = canPause ? `${paused ? 'Resume' : 'Pause'} ${p.name}` : `Remove ${p.name}`;
-    const icon = canPause ? (paused ? CHIP_ICONS.resume : CHIP_ICONS.pause) : CHIP_ICONS.remove;
-    const cells = keyCols.map(k => `<td class="attr-cell">${esc((p.keys || {})[k] ?? '')}</td>`).join('');
-    return `<tr class="roster-row${paused ? ' paused' : ''}${editing ? ' editing' : ''}" data-action="edit-player" data-id="${esc(p.id)}">
-      <td class="name-cell"><button type="button" class="roster-name" data-action="edit-player" data-id="${esc(p.id)}" aria-label="Edit ${esc(entryText(p))}">${esc(p.name)}</button></td>
-      ${cells}
-      <td class="action-cell"><button type="button" class="roster-action" data-action="${canPause ? 'toggle-pause' : 'remove-player'}" data-id="${esc(p.id)}" aria-label="${esc(label)}" title="${esc(label)}">${icon}</button></td>
-    </tr>`;
-  }).join('');
-  const head = `<tr><th scope="col">Name</th>${keyCols.map(k => `<th scope="col">${esc(k)}</th>`).join('')}<th scope="col"><span class="sr-only">Actions</span></th></tr>`;
-  return `<div class="roster-scroll"><table class="roster"><thead>${head}</thead><tbody>${rows}</tbody></table></div>`;
-}
 
-function rulesMsgHTML() {
-  const info = rulesInfo();
-  return [
-    ...info.errors.map(e => `<p class="hint error">${alertHTML('error', `Line ${e.line}: ${e.message}`)}</p>`),
-    ...info.warnings.map(w => `<p class="hint warn">${alertHTML('warn', `Line ${w.line}: ${w.message}`)}</p>`),
-  ].join('');
-}
-
-
-const RULE_EXAMPLES = {
-  rotating: [
-    ['Mixed doubles (soft)', 'Players need a gender attribute, e.g. gender=m or gender=f.', 'team: different gender'],
-    ['Club versus (hard)', 'Players need a club attribute, e.g. club=a.', 'team!: same club\nmatch!: different club'],
-  ],
-  fixed: [
-    ['Club versus (hard)', 'Sides need a club attribute, e.g. club=a.', 'match!: different club'],
-  ],
+const sideWins = (m, side) => {
+  if (!hasScore(m.sa) || !hasScore(m.sb)) return false;
+  const sa = Number(m.sa), sb = Number(m.sb);
+  return side === 'a' ? sa > sb : sb > sa;
 };
 
-function rulesHelpHTML(fixed) {
-  const examples = RULE_EXAMPLES[fixed ? 'fixed' : 'rotating']
-    .map(([title, note, text]) => `<p class="hint"><strong>${esc(title)}</strong> — ${esc(note)}</p>
-      <pre class="rules-examples">${esc(text)}</pre>`).join('');
-  return `<dialog class="help-dialog full-screen" id="rules-help" aria-labelledby="rules-help-title">
-    <div class="dialog-head">
-      <h2 class="dialog-title" id="rules-help-title" tabindex="-1">Rule syntax</h2>
-      <button type="button" class="icon-btn" data-action="close-dialog" aria-label="Close" title="Close">${CHIP_ICONS.remove}</button>
-    </div>
-    <div class="help-body">
-      <p class="hint">One rule per line, top to bottom: higher lines win. Categories: <code>team:</code>, <code>match:</code>, <code>balance:</code>, <code>fair:</code>, <code>variety:</code>.</p>
-      <h3>Attributes</h3>
-      <p class="hint">${fixed ? 'Sides' : 'Players'} can have optional <code>key=value</code> attributes, set in the ${fixed ? 'Sides' : 'Players'} section. <code>team:</code> and <code>match:</code> rules test them; other categories do not.</p>
-      ${fixed ? '' : `<h3>team: (Doubles only)</h3>
-      <ul class="hint dialog-list">
-        <li><code>team: same &lt;key&gt;</code> / <code>team: different &lt;key&gt;</code> — partners must share / differ in the attribute.</li>
-        <li><code>team: key.value with key.value</code> / <code>... not with ...</code> — require / forbid partnerships between values. Symmetric; values may mix keys; unlabelled players are unconstrained.</li>
-      </ul>`}
-      <h3>match:</h3>
-      <ul class="hint dialog-list">
-        <li><code>match: same &lt;key&gt;</code> / <code>match: different &lt;key&gt;</code> — every opposing pair must share / differ in the attribute.</li>
-        <li><code>match: key.value against key.value</code> / <code>... not against ...</code> — require / forbid matchups between values. Symmetric; values may mix keys; unlabelled players are unconstrained.</li>
-      </ul>
-      <p class="hint"><code>same</code>/<code>different</code> rules require the key on every active ${unit(state)} — a missing key blocks generation. <code>key.value</code> rules ignore ${unit(state)}s without the key.</p>
-      <h3>Hard rules</h3>
-      <p class="hint">Add <code>!</code> after <code>team</code> or <code>match</code> (<code>team!:</code>, <code>match!:</code>); only those categories can be hard. A hard rule must never be broken; all other rules are soft preferences.</p>
-      <h3>balance: (needs scores)</h3>
-      <ul class="hint dialog-list">
-        <li><code>balance: teams</code> — even combined standings strength across teams (Doubles only).</li>
-        <li><code>balance: matches</code> — closest opponents within each match.</li>
-        <li><code>balance: partners</code> — partners of similar standings strength (Doubles only).</li>
-      </ul>
-      <h3>fair:</h3>
-      <ul class="hint dialog-list">
-        <li><code>fair: bench</code> — avoid benching someone twice in a row; rest whoever has gone longest without a rest.</li>
-        <li><code>fair: time</code> — spread games played evenly; late joiners and returning players start level.</li>
-        <li><code>fair: burden</code> — spread unavoidable rule breaks across players.</li>
-      </ul>
-      <h3>variety:</h3>
-      <ul class="hint dialog-list">
-        <li><code>variety: partner</code> — avoid repeat partners (Doubles only); unavoidable repeats spread out.</li>
-        <li><code>variety: opponent</code> — avoid repeat opponents; unavoidable repeats spread out.</li>
-      </ul>
-      <h3>Examples</h3>
-      ${examples}
-    </div>
-  </dialog>`;
-}
+const fmtPct = p => Math.round(p * 1000) / 10 + '%';
+const fmtDiff = d => d > 0 ? '+' + d : String(d);
 
-function setupHTML() {
-  const editing = editingId ? state.players.find(p => p.id === editingId) : null;
-  const fixed = state.mode === 'fixed';
-  const label = fixed ? 'Side' : 'Player';
-  const placeholder = fixed ? 'e.g. Alice & Bob club=a' : 'e.g. Alice gender=f club=a';
-  const info = rulesInfo();
-  const shareLabelText = shareText();
-  return `
-  <div class="setup-grid">
-  <div class="setup-col">
-  ${started() ? '<p class="hint">Changes apply to future rounds.</p>' : ''}
-  ${started() ? '' : formatSectionHTML()}
-  <section class="setup-section">
-    <h2 class="section-title"><label for="courts">Courts</label></h2>
-    <input id="courts" type="number" min="1" max="10" inputmode="numeric" value="${state.courts}">
-  </section>
-  <section class="setup-section">
-    <div class="section-head">
-      <h2 class="section-title">${fixed ? 'Sides' : 'Players'} <span class="section-count">${state.players.length - state.paused.length} active${state.paused.length ? ` · ${state.paused.length} paused` : ''}</span></h2>
-      <span class="sr-only" id="roster-status" role="status" aria-live="polite"></span>
-    </div>
-    <form class="add-row" id="add-player" autocomplete="off">
-      <input id="player-input" value="${editing ? esc(entryText(editing)) : ''}" placeholder="${esc(placeholder)}" aria-label="${esc(editing ? 'Edit ' + unit(state) : label)}">
-      <button type="submit">${editing ? 'Save' : 'Add'}</button>
-      ${editing ? '<button type="button" class="ghost" data-action="cancel-edit">Cancel</button>' : ''}
-    </form>
-    <p class="hint error" id="add-error" role="alert">${addError ? alertHTML('error', addError) : ''}</p>
-    ${state.players.length ? rosterTableHTML() : ''}
-    ${state.players.length ? `<div class="section-actions">
-      ${!started() ? `<button type="button" class="ghost section-btn" data-action="delete-all-players">${TRASH_ICON}<span>Delete all</span></button>` : ''}
-      <button type="button" class="ghost section-btn" data-action="export-players" aria-label="${esc(shareLabelText)} ${unit(state)}">${SHARE_ICON}<span class="share-label">${esc(shareLabelText)}</span></button>
-    </div>` : ''}
-  </section>
-  </div>
-  <div class="setup-col">
-  <section class="setup-section">
-    <h2 class="section-title"><label for="rules">Rules</label> <span class="section-count" id="rules-count">${info.parsed.rules.length} rule${plural(info.parsed.rules.length)}</span></h2>
-    <textarea id="rules" spellcheck="false" aria-describedby="rules-msg"${info.errors.length ? ' aria-invalid="true"' : ''}>${esc(state.rules)}</textarea>
-    <div class="rules-msg" id="rules-msg">${rulesMsgHTML()}</div>
-    ${rulesHelpHTML(fixed)}
-    <div class="section-actions">
-      <button type="button" class="ghost section-btn" id="defaults-rules" data-action="defaults-rules"${state.rules === defaultRules(state.mode) ? ' hidden' : ''}>Defaults</button>
-      <button type="button" class="ghost section-btn" id="clear-rules" data-action="clear-rules"${state.rules ? '' : ' hidden'}>${TRASH_ICON}<span>Clear</span></button>
-      <button type="button" class="ghost section-btn" data-action="rules-help">${HELP_ICON}<span>Syntax</span></button>
-    </div>
-  </section>
-  <section class="setup-section">
-    <h2 class="section-title">Tournament data</h2>
-    <div class="section-actions">
-      <button type="button" class="ghost section-btn" data-action="export-state">${SHARE_ICON}<span>Export</span></button>
-      <button type="button" class="ghost section-btn" data-action="import-state">${SHARE_ICON}<span>Import</span></button>
-    </div>
-  </section>
-  ${started() ? `<section class="setup-section">
-    <h3 class="section-title">Danger zone</h3>
-    <div class="section-actions">
-      <button type="button" class="ghost section-btn danger" data-action="clear-rounds">${TRASH_ICON}<span>Clear all rounds &amp; scores</span></button>
-    </div>
-  </section>` : ''}
-  </div>
-  </div>`;
-}
-
-
-function formatSectionHTML() {
-  const cards = Object.entries(MODES).map(([id, o]) => `
-    <label class="mode-card">
-      <input type="radio" name="mode" value="${id}"${state.mode === id ? ' checked' : ''}>
-      <strong>${o.name}</strong><span>${o.desc}</span>
-    </label>`).join('');
-  return `
-  <section class="setup-section">
-    <h2 class="section-title">Format</h2>
-    <div class="mode-grid">${cards}</div>
-  </section>`;
-}
+function resetStandingsFilter() { standingsAttr = null; standingsFilter = null; }
 
 function canSwapSlot(ri, key) {
   const round = state.rounds[ri];
@@ -252,251 +122,10 @@ function canSwapSlot(ri, key) {
 
 const slotActionLabel = (can, on, name) => (can ? `${on ? 'Deselect' : 'Select'} ${name}` : name);
 
-function slotHTML(ri, slot, id, sel, can) {
-  const name = esc(nameOf(id));
-  if (!can) return `<span class="slot" data-round="${ri}" data-slot="${slot}" data-id="${esc(id)}">${name}</span>`;
-  const on = sel === slot;
-  const target = sel && can && !on;
-  return `<button class="slot editable${on ? ' selected' : ''}${target ? ' target' : ''}" type="button" data-action="swap" data-round="${ri}" data-slot="${slot}" data-id="${esc(id)}" aria-pressed="${on}" aria-label="${slotActionLabel(true, on, name)}">${name}</button>`;
-}
-
-const sideWins = (m, side) => {
-  if (!hasScore(m.sa) || !hasScore(m.sb)) return false;
-  const sa = Number(m.sa), sb = Number(m.sb);
-  return side === 'a' ? sa > sb : sb > sa;
-};
-
-const WARN_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9.5V14"/><circle cx="12" cy="17.5" r="1" fill="currentColor" stroke="none"/></svg>';
-const alertHTML = (cls, text) => `${WARN_ICON}<span>${esc(text)}</span>`;
-
-function matchHTML(m, mi, ri, marks = { match: [], a: [], b: [] }) {
-  const sel = selected && selected.ri === ri ? selected.slot : null;
-  const entries = [...(marks.match || []), ...(marks.a || []), ...(marks.b || [])];
-  const warn = entries.length
-    ? `<button type="button" class="rule-warn${entries.some(e => e.rule.hard) ? ' hard' : ''}" data-action="show-violations" data-round="${ri}" data-match="${mi}" aria-label="Show rule violations" title="Rule violations">${WARN_ICON}</button>`
-    : '';
-  const team = (ids, side) => {
-    const names = esc(ids.map(nameOf).join(' & '));
-    const shown = ids.map((id, idx) => {
-      const slot = `${mi}-${side}-${idx}`;
-      return slotHTML(ri, slot, id, sel, canSwapSlot(ri, slot));
-    }).join(' <span class="amp">&amp;</span> ');
-    return `
-    <div class="team${sideWins(m, side) ? ' winner' : ''}" data-side="${side}">
-      <span class="names">${shown}<span class="winner-sr sr-only">${sideWins(m, side) ? ' winner' : ''}</span></span>
-      <span class="win-mark" aria-hidden="true">✓</span>
-      <input class="score" type="number" inputmode="numeric" min="0" step="1" data-r="${ri}" data-m="${mi}" data-side="${side}" value="${m['s' + side] ?? ''}" aria-label="Court ${mi + 1}, side ${side === 'a' ? 1 : 2}, score for ${names}">
-    </div>`;
-  };
-  return `<div class="match" data-round="${ri}" data-match="${mi}"><div class="court"><span class="badge">Court ${mi + 1}</span>${warn}</div>${team(m.a, 'a')}${team(m.b, 'b')}</div>`;
-}
-
-function violationTexts(rule, m, where, entry) {
-  const names = ids => ids.map(nameOf).join(' & ');
-  const { count, missing } = entry;
-  const dot = t => `${t.key}.${t.value}`;
-  const dotRule = rule.type === 'with' || rule.type === 'against';
-  if (dotRule) {
-    const a = dot(rule.a), b = dot(rule.b);
-    if (rule.type === 'with') return [`${names(m[where])} should ${rule.neg ? 'not ' : ''}partner ${a} with ${b}`];
-    return [`${names(m.a)} vs ${names(m.b)}: ${a} should ${rule.neg ? 'not ' : ''}face ${b}`];
-  }
-  if (rule.type === 'same' || rule.type === 'different') {
-    const rel = rule.type === 'same' ? 'the same' : 'different';
-    if (rule.scope === 'team') {
-      const team = names(m[where]);
-      if (entry.kind === 'missing') {
-        const clause = missing.length === m[where].length ? 'both have' : `${names(missing)} has`;
-        return [`${team}: ${clause} no ${rule.key}`];
-      }
-      return [`${team} should have ${rel} ${rule.key}`];
-    }
-    const match = `${names(m.a)} vs ${names(m.b)}`;
-    if (entry.kind === 'missing') {
-      return [`${match}: ${names(missing)} ${missing.length === 1 ? 'has' : 'have'} no ${rule.key}`];
-    }
-    return [`${match} should have ${rel} ${rule.key}`];
-  }
-  if (rule.type === 'repeat-partner') {
-    return [`${names(m[where])} have partnered before${count > 1 ? ` (${count} times)` : ''}`];
-  }
-  if (rule.type === 'repeat-opponent') {
-    if (entry.met?.length) {
-      return entry.met.map(([x, y, n]) => `${nameOf(x)} and ${nameOf(y)} have met before${n > 1 ? ` (${n} times)` : ''}`);
-    }
-    return ['Opponents have met before'];
-  }
-  return [rule.label];
-}
-
-function violationsHTML(ri, mi) {
-  const round = state.rounds[ri];
-  const m = round?.matches[mi];
-  if (!m) return '';
-  const marks = roundViolationMarks(round, state, state.rounds.slice(0, ri))[mi];
-  const entries = [];
-  for (const where of ['match', 'a', 'b']) {
-    for (const e of marks[where] || []) entries.push({ where, e });
-  }
-  entries.sort((x, y) => (y.e.rule.hard ? 1 : 0) - (x.e.rule.hard ? 1 : 0) || x.e.rule.line - y.e.rule.line);
-  const items = [];
-  for (const { where, e } of entries) {
-    for (const text of violationTexts(e.rule, m, where, e)) items.push(`<li>${esc(text)}</li>`);
-  }
-  if (!items.length) return '';
-  return `<div class="dialog-head">
-    <h2 class="dialog-title" id="violations-title" tabindex="-1">Rule violations — Court ${mi + 1}</h2>
-    <button type="button" class="icon-btn" data-action="close-dialog" aria-label="Close" title="Close">${CHIP_ICONS.remove}</button>
-  </div>
-  <ul class="dialog-list">${items.join('')}</ul>`;
-}
-
 function roundSummary(ri) {
   const r = state.rounds[ri];
   const done = r.matches.filter(isMatchDone).length;
   return `${done}/${r.matches.length} scored`;
-}
-function roundBodyHTML(ri, marks) {
-  const round = state.rounds[ri];
-  const sel = selected && selected.ri === ri ? selected.slot : null;
-  const bench = round.bench.map((id, idx) => {
-    const slot = `b-${idx}`;
-    return slotHTML(ri, slot, id, sel, canSwapSlot(ri, slot));
-  }).join('');
-  const benchCard = bench
-    ? `<div class="bench-card"><div class="court"><span class="badge">Bench</span></div><div class="bench">${bench}</div></div>`
-    : '';
-  return `
-  <div class="round-grid">${round.matches.map((m, mi) => matchHTML(m, mi, ri, marks[mi])).join('')}${benchCard}</div>`;
-}
-
-const fmtPct = p => Math.round(p * 1000) / 10 + '%';
-const fmtDiff = d => d > 0 ? '+' + d : String(d);
-
-function resetStandingsFilter() { standingsAttr = null; standingsFilter = null; }
-
-function standingsPillsHTML() {
-  const groups = standingsGroups(state.players, state.rounds, state.paused);
-  if (!groups.length) return '';
-  const html = groups.map(g => {
-    const open = standingsAttr === g.key;
-    const filtered = standingsFilter?.key === g.key ? standingsFilter.value : null;
-    const subs = open ? `<div class="sub-filters">${g.values.map(v => {
-      const on = filtered === v.value;
-      return `<button type="button" class="filter-btn value-btn${on ? ' active' : ''}" data-action="filter-value" data-key="${esc(g.key)}" data-value="${esc(v.value)}" aria-pressed="${on}">
-        <span class="v-name">${esc(v.value)}</span>
-        <span class="v-stats"><span class="v-pct">${v.scored ? fmtPct(v.pct) : '–'}</span><span class="v-diff">${v.scored ? fmtDiff(v.diff) : '–'}</span></span>
-      </button>`;
-    }).join('')}</div>` : '';
-    return `<div class="filter-group">
-      <button type="button" class="filter-btn attr-btn${open ? ' active' : ''}" data-action="toggle-attr" data-key="${esc(g.key)}" aria-expanded="${open}">${esc(g.key)}</button>${subs}
-    </div>`;
-  }).join('');
-  return `<div class="filters" role="group" aria-label="Filter standings by attribute">${html}</div>`;
-}
-
-function standingsBodyHTML() {
-  const paused = new Set(state.paused);
-  const all = computeStandings(state.players, state.rounds);
-  let rows = all;
-  if (standingsFilter) {
-    const { key, value } = standingsFilter;
-    const keys = new Map(state.players.map(p => [p.id, p.keys?.[key]]));
-    rows = rankStandings(all.filter(r => keys.get(r.id) === value));
-  }
-  const body = rows.map(r => {
-    const scored = r.wins + r.losses + r.draws > 0;
-    const tag = paused.has(r.id) ? ' <span class="paused-tag">paused</span>' : '';
-    return `<tr class="st-row">
-      <td class="st-rank">${r.rank}</td>
-      <td class="st-player">${esc(r.name)}${tag}</td>
-      <td class="st-rounds">${r.roundsPlayed}/${r.roundsActive}</td>
-      <td class="st-wld">${scored ? `${r.wins}-${r.losses}-${r.draws}` : '–'}</td>
-      <td class="st-pct">${scored ? fmtPct(r.pct) : '–'}</td>
-      <td class="st-diff">${scored ? fmtDiff(r.diff) : '–'}</td>
-    </tr>`;
-  }).join('');
-  return `
-  ${standingsPillsHTML()}
-  <table class="standings">
-    <thead><tr>
-      <th scope="col">#</th>
-      <th scope="col">Player</th>
-      <th scope="col">Rounds</th>
-      <th scope="col">W-L-D</th>
-      <th scope="col">Win%</th>
-      <th scope="col">+/-</th>
-    </tr></thead>
-    <tbody>${body}</tbody>
-  </table>`;
-}
-
-const TRASH_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18"/><path d="M8 5V3h8v2"/><path d="M19 5l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 5"/><path d="M10 10v6M14 10v6"/></svg>';
-const COG_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
-
-function roundSectionHTML(ri, current, marks) {
-  const swapHint = swapGroupsFor(state.rounds[ri]).length >= 2
-    ? '<p class="hint swap-hint">Tap two names to swap them.</p>'
-    : '';
-  return `
-  <section class="${current ? 'current-round' : 'past-round'}" data-round="${ri}">
-    <div class="round-head">
-      <h2 class="round-title" tabindex="-1">Round ${ri + 1}</h2>
-      <span class="round-sum" data-sum="round:${ri}">${roundSummary(ri)}</span>
-    </div>
-    <div class="round-body">${roundBodyHTML(ri, marks)}</div>
-    <div class="round-actions">${swapHint}<button type="button" class="icon-btn danger" data-action="delete-round" data-round="${ri}" aria-label="Delete round ${ri + 1}" title="Delete round">${TRASH_ICON}</button></div>
-  </section>`;
-}
-
-function footerBarHTML(inner) {
-  return `<footer class="bar"><div class="inner">${inner}</div></footer>`;
-}
-
-function footerHint() {
-  const info = rulesInfo();
-  const footer = footerState(state, info);
-  return { ...footer, text: errorMsg || footer.hint || '', err: hintIsError(info) };
-}
-
-function playFooterHTML() {
-  const { label, disabled, text, err } = footerHint();
-  return footerBarHTML(`
-    <p class="hint${err ? ' error' : ''}" id="next-hint" role="status" aria-live="polite">${text ? (err ? alertHTML('error', text) : esc(text)) : ''}</p>
-    <button class="primary" id="next" data-action="next" aria-describedby="next-hint" ${disabled ? 'disabled' : ''}>${label}</button>`);
-}
-
-function setupFooterHTML() {
-  return started() ? '' : playFooterHTML();
-}
-
-function navButton(icon, label, action) {
-  return `<button type="button" class="icon-btn" data-action="${action}" aria-label="${label}" title="${label}">${icon}</button>`;
-}
-function headerActions(back = false) {
-  const controls = back
-    ? navButton(CHIP_ICONS.remove, 'Back to Play', 'back-to-play')
-    : navButton(STANDINGS_ICON, 'Standings', 'open-standings') + navButton(COG_ICON, 'Setup', 'open-setup');
-  return `<nav class="header-actions" aria-label="Screens">${controls}</nav>`;
-}
-
-function playHTML() {
-  const last = state.rounds.length - 1;
-  const marks = roundViolationMarksAll(state.rounds, state);
-  const past = [];
-  for (let ri = last - 1; ri >= 0; ri--) past.push(roundSectionHTML(ri, false, marks[ri]));
-  const pastHTML = past.length
-    ? `<details class="past-rounds"><summary class="past-head">Past rounds (${past.length})</summary><div class="past-list">${past.join('')}</div></details>`
-    : '';
-  return `
-  <header>
-    <div class="title"><h1 id="play-heading">RallyUp</h1><p class="sub">${esc(playSummary(state))}</p></div>
-    ${headerActions()}
-  </header>
-  ${roundSectionHTML(last, true, marks[last])}
-  ${pastHTML}
-  <dialog class="help-dialog" id="violations-dialog" aria-labelledby="violations-title"></dialog>
-  ${playFooterHTML()}`;
 }
 
 function standingsSummary() {
@@ -506,83 +135,13 @@ function standingsSummary() {
   return `${done}/${total} matches scored · ${state.rounds.length} round${plural(state.rounds.length)}`;
 }
 
-function standingsScreenHTML() {
-  return `
-  <header>
-    <div class="title"><h1 id="standings-heading" tabindex="-1">Standings</h1><p class="sub">${esc(standingsSummary())}</p></div>
-    ${headerActions(true)}
-  </header>
-  ${standingsBodyHTML()}`;
+function footerHint() {
+  const info = rulesInfo();
+  const footer = footerState(state, info);
+  return { ...footer, text: errorMsg || footer.hint || '', err: hintIsError(info) };
 }
 
-function setupScreenHTML() {
-  return `
-  <header>
-    <div class="title"><h1 id="setup-heading" tabindex="-1">${started() ? 'Setup' : 'RallyUp'}</h1>${started() ? `<p class="sub">${esc(modeLabel(state))}</p>` : ''}</div>
-    ${started() ? headerActions(true) : ''}
-  </header>
-  ${setupHTML()}
-  ${setupFooterHTML()}`;
-}
-
-function screenHTML() {
-  if (!started() || screen === 'setup') return setupScreenHTML();
-  if (screen === 'standings') return standingsScreenHTML();
-  return playHTML();
-}
-
-function bannerHTML() {
-  return [
-    state.damaged ? `<p class="hint warn">${alertHTML('warn', 'Some saved data was damaged and skipped.')}</p>` : '',
-    saveFailed ? `<p class="hint warn" role="alert">${alertHTML('warn', 'Could not save to this device; changes may be lost.')}</p>` : '',
-  ].join('');
-}
-
-function render() {
-  nameMap = new Map(state.players.map(p => [p.id, p.name]));
-  document.getElementById('app').innerHTML = `<div id="banner">${bannerHTML()}</div>` + screenHTML();
-  setHash(currentRoute());
-}
-
-const cssEsc = s => (globalThis.CSS?.escape ? CSS.escape(s) : String(s).replace(/["\\]/g, '\\$&'));
-const TEXT_INPUT_TYPES = new Set(['text', 'number', 'search', 'tel', 'url', 'email', 'password']);
-
-function selectorOf(el) {
-  const tag = el.tagName.toLowerCase();
-  const parts = [tag];
-  if (el.id) parts.push('#' + cssEsc(el.id));
-  if (el.name) parts.push(`[name="${cssEsc(el.name)}"]`);
-  if (el.type && tag === 'input') parts.push(`[type="${cssEsc(el.type)}"]`);
-  if ((el.type === 'radio' || el.type === 'checkbox') && el.value) parts.push(`[value="${cssEsc(el.value)}"]`);
-  for (const [k, v] of Object.entries(el.dataset || {})) {
-    parts.push(`[data-${k.replace(/[A-Z]/g, m => '-' + m.toLowerCase())}="${cssEsc(v)}"]`);
-  }
-  return parts.join('');
-}
-
-// Re-render everything, then put the user's live input node back in place so focus,
-// caret and the mobile keyboard survive. Removes all hand-written DOM patching.
-function renderKeep() {
-  const active = doc?.activeElement;
-  const sel = active && active !== doc.body ? selectorOf(active) : null;
-  const keepNode = active && (active.tagName === 'TEXTAREA' ||
-    (active.tagName === 'INPUT' && TEXT_INPUT_TYPES.has(active.type))) ? active : null;
-  const start = keepNode?.selectionStart, end = keepNode?.selectionEnd;
-  const scroll = doc?.defaultView?.scrollY ?? 0;
-  render();
-  if (!sel) return;
-  let el = doc.querySelector(sel);
-  if (el && keepNode) {
-    for (const name of el.getAttributeNames()) keepNode.setAttribute(name, el.getAttribute(name));
-    el.replaceWith(keepNode);
-    el = keepNode;
-  }
-  if (el) {
-    el.focus({ preventScroll: true });
-    if (keepNode && start != null) { try { keepNode.setSelectionRange(start, end); } catch {} }
-  }
-  doc?.defaultView?.scrollTo(0, scroll);
-}
+const shareText = () => rosterStatus || (navigator?.share ? 'Share' : 'Export');
 
 function focusRound(ri) {
   const sel = ri === state.rounds.length - 1 ? '.current-round .round-title' : `.past-round[data-round="${ri}"] .round-title`;
@@ -597,6 +156,12 @@ function focusSlot(ri, slot) {
 function scrollToTop() {
   doc?.defaultView?.scrollTo(0, 0);
 }
+let playerInputEl = null;
+function focusEntry() {
+  if (!playerInputEl) return;
+  playerInputEl.focus();
+  playerInputEl.setSelectionRange?.(playerInputEl.value.length, playerInputEl.value.length);
+}
 
 // --- actions ---
 function nextRound() {
@@ -609,43 +174,26 @@ function nextRound() {
     errorMsg = hard.length
       ? `No round satisfies hard rules: ${hard.map(r => r.label).join('; ')}.`
       : minUnitsHint(state);
-    renderKeep();
+    refresh();
     return;
   }
   state.rounds.push(round);
   selected = null;
   screen = 'play';
   save();
-  render();
+  refresh();
   scrollToTop();
-  focusRound(state.rounds.length - 1);
-}
-
-function focusEntry() {
-  const input = document.getElementById('player-input');
-  if (!input) return;
-  input.focus();
-  input.setSelectionRange(input.value.length, input.value.length);
+  afterRender(() => focusRound(state.rounds.length - 1));
 }
 
 function setAddError(msg) {
   addError = msg;
-  const el = document.getElementById('add-error');
-  if (el) el.innerHTML = msg ? alertHTML('error', msg) : '';
+  refresh();
 }
-
-const shareText = () => rosterStatus || (navigator.share ? 'Share' : 'Export');
 
 function setRosterStatus(msg) {
   rosterStatus = msg;
-  const btn = document.querySelector('[data-action="export-players"]');
-  if (btn) {
-    const label = shareText();
-    btn.querySelector('.share-label').textContent = label;
-    btn.setAttribute('aria-label', `${label} ${unit(state)}`);
-  }
-  const live = document.getElementById('roster-status');
-  if (live && msg) live.textContent = msg;
+  refresh();
   clearTimeout(rosterStatusTimer);
   if (msg) rosterStatusTimer = setTimeout(() => setRosterStatus(''), 2000);
 }
@@ -653,7 +201,7 @@ function setRosterStatus(msg) {
 async function exportPlayers() {
   const text = playersText(state.players);
   if (!text) return;
-  if (navigator.share) {
+  if (navigator?.share) {
     try {
       await navigator.share({ title: `RallyUp ${unit(state)}s`, text });
       setRosterStatus('Shared');
@@ -700,9 +248,10 @@ function importStateFile() {
     editingId = null;
     addError = '';
     errorMsg = '';
+    playerInput = '';
     screen = started() ? 'play' : 'setup';
     save();
-    render();
+    refresh();
     scrollToTop();
   });
   input.click();
@@ -712,9 +261,9 @@ function showScreen(next, focusId) {
   if (next !== 'standings') resetStandingsFilter();
   screen = next;
   errorMsg = '';
-  render();
+  refresh();
   scrollToTop();
-  if (focusId) document.getElementById(focusId)?.focus();
+  if (focusId) afterRender(() => document.getElementById(focusId)?.focus());
 }
 
 function resetToSetup() {
@@ -725,173 +274,43 @@ function resetToSetup() {
   editingId = null;
   addError = '';
   errorMsg = '';
+  playerInput = '';
   save();
-  render();
+  refresh();
   scrollToTop();
-  focusSetupTop();
+  afterRender(focusSetupTop);
 }
 
-doc?.addEventListener('click', e => {
-  if (e.target.matches?.('dialog.help-dialog:not(.full-screen)')) { e.target.close(); return; }
-  const t = e.target.closest('[data-action]');
-  if (!t) return;
-  const { action } = t.dataset;
-  if (action === 'next') nextRound();
-  else if (action === 'rules-help') {
-    const dlg = document.getElementById('rules-help');
-    if (!dlg) return;
-    dlg.showModal();
-    dlg.querySelector('.dialog-title')?.focus();
-  }
-  else if (action === 'show-violations') {
-    const dlg = document.getElementById('violations-dialog');
-    if (!dlg) return;
-    dlg.innerHTML = violationsHTML(Number(t.dataset.round), Number(t.dataset.match));
-    dlg.showModal();
-    dlg.querySelector('.dialog-title')?.focus();
-  }
-  else if (action === 'clear-rules') {
-    if (!confirm('Clear all rules? Fairness and variety defaults are removed too.')) return;
-    state.rules = '';
-    errorMsg = '';
-    save(); render();
-    document.getElementById('rules')?.focus();
-  }
-  else if (action === 'defaults-rules') {
-    if (!confirm('Replace rules with the defaults?')) return;
-    state.rules = defaultRules(state.mode);
-    errorMsg = '';
-    save(); render();
-    document.getElementById('rules')?.focus();
-  }
-  else if (action === 'close-dialog') t.closest('dialog')?.close();
-  else if (action === 'open-standings') {
-    if (screen !== 'standings') showScreen('standings', 'standings-heading');
-  }
-  else if (action === 'open-setup') {
-    if (screen !== 'setup') showScreen('setup', 'setup-heading');
-  }
-  else if (action === 'back-to-play') {
-    if (screen === 'play') return;
-    resetStandingsFilter();
-    screen = 'play';
-    errorMsg = '';
-    render();
-    scrollToTop();
-    focusRound(state.rounds.length - 1);
-  }
-  else if (action === 'toggle-attr') {
-    const key = t.dataset.key;
-    if (standingsAttr === key) standingsAttr = null;
-    else { standingsAttr = key; if (standingsFilter && standingsFilter.key !== key) standingsFilter = null; }
-    render();
-    document.querySelector(`[data-action="toggle-attr"][data-key="${key}"]`)?.focus();
-  }
-  else if (action === 'filter-value') {
-    const { key, value } = t.dataset;
-    standingsFilter = standingsFilter && standingsFilter.key === key && standingsFilter.value === value ? null : { key, value };
-    standingsAttr = key;
-    render();
-    document.querySelector(`[data-action="filter-value"][data-key="${key}"][data-value="${value}"]`)?.focus();
-  }
-  else if (action === 'export-players') exportPlayers();
-  else if (action === 'export-state') exportStateFile();
-  else if (action === 'import-state') importStateFile();
-  else if (action === 'swap') {
-    const ri = Number(t.dataset.round);
-    const key = t.dataset.slot;
-    if (selected && selected.ri === ri && selected.slot !== key) {
-      swapRound(state, ri, parseSlot(selected.slot), parseSlot(key));
-      selected = null;
-      save(); render();
-    } else {
-      selected = selected && selected.ri === ri && selected.slot === key ? null : { ri, slot: key };
-      render();
-    }
-    focusSlot(ri, key);
-  } else if (action === 'delete-round') {
-    const ri = Number(t.dataset.round);
-    const round = state.rounds[ri];
-    if (!round) return;
-    const scored = round.matches.some(isMatchDone);
-    const later = ri < state.rounds.length - 1;
-    if (!confirm(`Delete round ${ri + 1}${scored ? ' and its scores' : ''}?${later ? ' Later rounds and standings will be affected.' : ''}`)) return;
-    deleteRound(state, ri);
+function swapAction(ri, slot) {
+  if (selected && selected.ri === ri && selected.slot !== slot) {
+    swapRound(state, ri, parseSlot(selected.slot), parseSlot(slot));
     selected = null;
-    errorMsg = '';
-    save(); render();
-    if (started()) focusRound(Math.min(ri, state.rounds.length - 1));
-  } else if (action === 'clear-rounds') {
-    if (confirm('Clear all rounds and scores? Players, rules and courts stay.')) resetToSetup();
-  } else if (action === 'remove-player') {
-    const id = t.dataset.id;
-    const p = state.players.find(x => x.id === id);
-    if (!p) return;
-    if (!confirm(`Remove ${p.name}?`)) return;
-    removePlayer(state, id);
-    if (editingId === id) editingId = null;
-    addError = '';
-    errorMsg = '';
-    save(); render();
-    focusSetupTop();
-  } else if (action === 'delete-all-players') {
-    const n = state.players.length;
-    if (!n || !confirm(`Delete all ${n} ${unit(state)}${plural(n)}?`)) return;
-    state.players = [];
-    state.paused = [];
-    editingId = null;
-    addError = '';
-    errorMsg = '';
-    save(); render();
-    focusSetupTop();
-  } else if (action === 'toggle-pause') {
-    const id = t.dataset.id;
-    togglePaused(state, id);
-    editingId = null;
-    addError = '';
-    errorMsg = '';
-    save(); render();
-    document.querySelector(`[data-action="toggle-pause"][data-id="${id}"]`)?.focus();
-  } else if (action === 'edit-player') {
-    editingId = t.dataset.id;
-    addError = '';
-    errorMsg = '';
-    render();
-    focusEntry();
-  } else if (action === 'cancel-edit') {
-    editingId = null;
-    addError = '';
-    render();
-    focusEntry();
+    save();
+    refresh();
+  } else {
+    selected = selected && selected.ri === ri && selected.slot === slot ? null : { ri, slot };
+    refresh();
   }
-});
-
-function finishAdd() {
-  addError = '';
-  errorMsg = '';
-  save(); render();
-  focusEntry();
+  afterRender(() => focusSlot(ri, slot));
 }
 
-doc?.addEventListener('paste', e => {
-  const t = e.target;
-  if (!t || t.id !== 'player-input' || editingId) return;
-  const text = e.clipboardData?.getData('text') || '';
-  if (!/[\r\n]/.test(text.trim())) return;
-  e.preventDefault();
-  const { entries, errors } = parseEntryLines(text);
-  if (errors.length) { setAddError(errors[0]); return; }
-  if (!entries.length) return;
-  const err = addPlayers(state, entries);
-  if (err) { setAddError(err); return; }
-  finishAdd();
-});
+function deleteRoundAction(ri) {
+  const round = state.rounds[ri];
+  if (!round) return;
+  const scored = round.matches.some(isMatchDone);
+  const later = ri < state.rounds.length - 1;
+  if (!confirm(`Delete round ${ri + 1}${scored ? ' and its scores' : ''}?${later ? ' Later rounds and standings will be affected.' : ''}`)) return;
+  deleteRound(state, ri);
+  selected = null;
+  errorMsg = '';
+  save();
+  refresh();
+  if (started()) afterRender(() => focusRound(Math.min(ri, state.rounds.length - 1)));
+}
 
-doc?.addEventListener('submit', e => {
-  const form = e.target;
-  if (form.id !== 'add-player') return; // leave dialog close forms native
+function submitPlayer(e) {
   e.preventDefault();
-  const parsed = parseEntryLine(form.querySelector('#player-input').value);
+  const parsed = parseEntryLine(playerInput);
   if (parsed.error) { setAddError(parsed.error); return; }
   if (editingId) {
     const err = editPlayer(state, editingId, parsed);
@@ -901,58 +320,617 @@ doc?.addEventListener('submit', e => {
     const err = addPlayers(state, [parsed]);
     if (err) { setAddError(err); return; }
   }
-  finishAdd();
-});
+  addError = '';
+  errorMsg = '';
+  playerInput = '';
+  commit();
+  afterRender(focusEntry);
+}
 
-doc?.addEventListener('change', e => {
-  const t = e.target;
-  if (t.matches('input[type=radio]') && t.name === 'mode') {
-    setMode(state, t.value);
-    errorMsg = '';
-    save(); renderKeep();
-  } else if (t.id === 'courts') {
-    state.courts = clampCourts(t.value, 1);
-    t.value = state.courts;
-    errorMsg = '';
-    save(); renderKeep();
-  } else if (t.matches?.('input.score')) {
-    const m = state.rounds[Number(t.dataset.r)]?.matches[Number(t.dataset.m)];
-    if (m) t.value = m['s' + t.dataset.side] ?? '';
-  }
-});
+function pastePlayers(e) {
+  if (editingId) return;
+  const text = e.clipboardData?.getData('text') || '';
+  if (!/[\r\n]/.test(text.trim())) return;
+  e.preventDefault();
+  const { entries, errors } = parseEntryLines(text);
+  if (errors.length) { setAddError(errors[0]); return; }
+  if (!entries.length) return;
+  const err = addPlayers(state, entries);
+  if (err) { setAddError(err); return; }
+  addError = '';
+  errorMsg = '';
+  playerInput = '';
+  commit();
+  afterRender(focusEntry);
+}
 
-doc?.addEventListener('input', e => {
-  const t = e.target;
-  if (t.id === 'player-input') {
-    if (addError) {
-      addError = '';
-      const el = document.getElementById('add-error');
-      if (el) el.textContent = '';
-    }
-    return;
+function setModeAction(mode) {
+  setMode(state, mode);
+  errorMsg = '';
+  commit();
+}
+
+function setCourtsAction(raw) {
+  state.courts = clampCourts(raw, 1);
+  errorMsg = '';
+  commit();
+}
+
+function rulesInput(value) {
+  state.rules = value;
+  errorMsg = '';
+  commit();
+}
+
+function scoreInput(ri, mi, side, value) {
+  setScore(state, ri, mi, side, value);
+  errorMsg = '';
+  commit();
+  return state.rounds[ri]?.matches[mi]?.['s' + side];
+}
+
+// --- dialogs ---
+function HelpDialog({ onClose }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const d = ref.current;
+    if (d && !d.open) d.showModal();
+    d?.querySelector('.dialog-title')?.focus();
+  }, []);
+  return html`
+  <dialog ref=${ref} class="help-dialog full-screen" id="rules-help" aria-labelledby="rules-help-title"
+    onCancel=${e => { e.preventDefault(); onClose(); }}>
+    <div class="dialog-head">
+      <h2 class="dialog-title" id="rules-help-title" tabindex="-1">Rule syntax</h2>
+      <button type="button" class="icon-btn" onClick=${onClose} aria-label="Close" title="Close"><${REMOVE_ICON} /></button>
+    </div>
+    <div class="help-body">
+      <${RulesHelpBody} />
+    </div>
+  </dialog>`;
+}
+
+function ViolationsDialog({ ri, mi, onClose }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const d = ref.current;
+    if (d && !d.open) d.showModal();
+    d?.querySelector('.dialog-title')?.focus();
+  }, []);
+  const round = state.rounds[ri];
+  const m = round?.matches[mi];
+  if (!m) return null;
+  const marks = roundViolationMarks(round, state, state.rounds.slice(0, ri))[mi];
+  const entries = [];
+  for (const where of ['match', 'a', 'b']) {
+    for (const e of marks[where] || []) entries.push({ where, e });
   }
-  if (t.id === 'rules') {
-    state.rules = t.value;
-    errorMsg = '';
-    save();
-    renderKeep();
-    return;
+  entries.sort((x, y) => (y.e.rule.hard ? 1 : 0) - (x.e.rule.hard ? 1 : 0) || x.e.rule.line - y.e.rule.line);
+  const items = [];
+  for (const { where, e } of entries) {
+    for (const text of violationTexts(e.rule, m, where, e)) items.push({ text, hard: e.rule.hard });
   }
-  if (!t.matches || !t.matches('input.score')) return;
-  const ri = Number(t.dataset.r), mi = Number(t.dataset.m);
-  const norm = setScore(state, ri, mi, t.dataset.side, t.value);
-  if (norm !== null) t.value = norm;
+  if (!items.length) return null;
+  return html`
+  <dialog ref=${ref} class="help-dialog" id="violations-dialog" aria-labelledby="violations-title"
+    onCancel=${e => { e.preventDefault(); onClose(); }}
+    onClick=${e => { if (e.target === ref.current) onClose(); }}>
+    <div class="dialog-head">
+      <h2 class="dialog-title" id="violations-title" tabindex="-1">Rule violations — Court ${mi + 1}</h2>
+      <button type="button" class="icon-btn" onClick=${onClose} aria-label="Close" title="Close"><${REMOVE_ICON} /></button>
+    </div>
+    <ul class="dialog-list">${items.map((it, i) => html`<li key=${i}>${it.text}</li>`)}</ul>
+  </dialog>`;
+}
+
+// --- setup ---
+const RULE_EXAMPLES = {
+  rotating: [
+    ['Mixed doubles (soft)', 'Players need a gender attribute, e.g. gender=m or gender=f.', 'team: different gender'],
+    ['Club versus (hard)', 'Players need a club attribute, e.g. club=a.', 'team!: same club\nmatch!: different club'],
+  ],
+  fixed: [
+    ['Club versus (hard)', 'Sides need a club attribute, e.g. club=a.', 'match!: different club'],
+  ],
+};
+
+function RulesHelpBody() {
+  const fixed = state.mode === 'fixed';
+  const examples = RULE_EXAMPLES[fixed ? 'fixed' : 'rotating']
+    .map(([title, note, text], i) => html`<${Fragment} key=${i}>
+      <p class="hint"><strong>${title}</strong> — ${note}</p>
+      <pre class="rules-examples">${text}</pre>
+    </${Fragment}>`);
+  return html`
+    <${Fragment}>
+      <p class="hint">One rule per line, top to bottom: higher lines win. Categories: <code>team:</code>, <code>match:</code>, <code>balance:</code>, <code>fair:</code>, <code>variety:</code>.</p>
+      <h3>Attributes</h3>
+      <p class="hint">${fixed ? 'Sides' : 'Players'} can have optional <code>key=value</code> attributes, set in the ${fixed ? 'Sides' : 'Players'} section. <code>team:</code> and <code>match:</code> rules test them; other categories do not.</p>
+      ${!fixed && html`<${Fragment}>
+        <h3>team: (Doubles only)</h3>
+        <ul class="hint dialog-list">
+          <li><code>team: same &lt;key&gt;</code> / <code>team: different &lt;key&gt;</code> — partners must share / differ in the attribute.</li>
+          <li><code>team: key.value with key.value</code> / <code>... not with ...</code> — require / forbid partnerships between values. Symmetric; values may mix keys; unlabelled players are unconstrained.</li>
+        </ul>
+      </${Fragment}>`}
+      <h3>match:</h3>
+      <ul class="hint dialog-list">
+        <li><code>match: same &lt;key&gt;</code> / <code>match: different &lt;key&gt;</code> — every opposing pair must share / differ in the attribute.</li>
+        <li><code>match: key.value against key.value</code> / <code>... not against ...</code> — require / forbid matchups between values. Symmetric; values may mix keys; unlabelled players are unconstrained.</li>
+      </ul>
+      <p class="hint"><code>same</code>/<code>different</code> rules require the key on every active ${unit(state)} — a missing key blocks generation. <code>key.value</code> rules ignore ${unit(state)}s without the key.</p>
+      <h3>Hard rules</h3>
+      <p class="hint">Add <code>!</code> after <code>team</code> or <code>match</code> (<code>team!:</code>, <code>match!:</code>); only those categories can be hard. A hard rule must never be broken; all other rules are soft preferences.</p>
+      <h3>balance: (needs scores)</h3>
+      <ul class="hint dialog-list">
+        <li><code>balance: teams</code> — even combined standings strength across teams (Doubles only).</li>
+        <li><code>balance: matches</code> — closest opponents within each match.</li>
+        <li><code>balance: partners</code> — partners of similar standings strength (Doubles only).</li>
+      </ul>
+      <h3>fair:</h3>
+      <ul class="hint dialog-list">
+        <li><code>fair: bench</code> — avoid benching someone twice in a row; rest whoever has gone longest without a rest.</li>
+        <li><code>fair: time</code> — spread games played evenly; late joiners and returning players start level.</li>
+        <li><code>fair: burden</code> — spread unavoidable rule breaks across players.</li>
+      </ul>
+      <h3>variety:</h3>
+      <ul class="hint dialog-list">
+        <li><code>variety: partner</code> — avoid repeat partners (Doubles only); unavoidable repeats spread out.</li>
+        <li><code>variety: opponent</code> — avoid repeat opponents; unavoidable repeats spread out.</li>
+      </ul>
+      <h3>Examples</h3>
+      ${examples}
+    </${Fragment}>`;
+}
+
+function RulesMsg() {
+  const info = rulesInfo();
+  return html`<${Fragment}>
+    ${info.errors.map((e, i) => html`<p class="hint error" key=${'e' + i}><${Alert} text=${`Line ${e.line}: ${e.message}`} /></p>`)}
+    ${info.warnings.map((w, i) => html`<p class="hint warn" key=${'w' + i}><${Alert} text=${`Line ${w.line}: ${w.message}`} /></p>`)}
+  </${Fragment}>`;
+}
+
+function RosterTable() {
+  const list = sortPlayers(state.players);
+  const keyCols = [...new Set(list.flatMap(p => Object.keys(p.keys || {})))].sort((a, b) => a.localeCompare(b));
+  return html`
+  <div class="roster-scroll"><table class="roster">
+    <thead><tr>
+      <th scope="col">Name</th>
+      ${keyCols.map(k => html`<th scope="col" key=${k}>${k}</th>`)}
+      <th scope="col"><span class="sr-only">Actions</span></th>
+    </tr></thead>
+    <tbody>
+      ${list.map(p => {
+        const paused = state.paused.includes(p.id);
+        const editing = editingId === p.id;
+        const canPause = participated(p.id);
+        const label = canPause ? `${paused ? 'Resume' : 'Pause'} ${p.name}` : `Remove ${p.name}`;
+        const icon = canPause
+          ? (paused ? html`<${RESUME_ICON} />` : html`<${PAUSE_ICON} />`)
+          : html`<${REMOVE_ICON} />`;
+        const edit = () => {
+          editingId = p.id;
+          playerInput = entryText(p);
+          addError = '';
+          errorMsg = '';
+          refresh();
+          afterRender(focusEntry);
+        };
+        return html`
+        <tr key=${p.id} class=${`roster-row${paused ? ' paused' : ''}${editing ? ' editing' : ''}`} onClick=${edit}>
+          <td class="name-cell"><button type="button" class="roster-name" onClick=${e => { e.stopPropagation(); edit(); }} aria-label=${`Edit ${entryText(p)}`}>${p.name}</button></td>
+          ${keyCols.map(k => html`<td class="attr-cell" key=${k}>${(p.keys || {})[k] ?? ''}</td>`)}
+          <td class="action-cell"><button type="button" class="roster-action" onClick=${e => {
+            e.stopPropagation();
+            if (canPause) { togglePaused(state, p.id); editingId = null; addError = ''; errorMsg = ''; commit(); }
+            else removePlayerAction(p.id);
+          }} aria-label=${label} title=${label}>${icon}</button></td>
+        </tr>`;
+      })}
+    </tbody>
+  </table></div>`;
+}
+
+function removePlayerAction(id) {
+  const p = state.players.find(x => x.id === id);
+  if (!p) return;
+  if (!confirm(`Remove ${p.name}?`)) return;
+  removePlayer(state, id);
+  if (editingId === id) editingId = null;
+  addError = '';
   errorMsg = '';
   save();
-  renderKeep();
-});
+  refresh();
+  afterRender(focusSetupTop);
+}
+
+function SetupScreen() {
+  const editing = editingId ? state.players.find(p => p.id === editingId) : null;
+  const fixed = state.mode === 'fixed';
+  const label = fixed ? 'Side' : 'Player';
+  const placeholder = fixed ? 'e.g. Alice & Bob club=a' : 'e.g. Alice gender=f club=a';
+  const info = rulesInfo();
+  const shareLabel = shareText();
+  const activeCount = state.players.length - state.paused.length;
+  const cards = Object.entries(MODES).map(([id, o]) => html`
+    <label class="mode-card" key=${id}>
+      <input type="radio" name="mode" value=${id} checked=${state.mode === id} onChange=${() => setModeAction(id)} />
+      <strong>${o.name}</strong><span>${o.desc}</span>
+    </label>`);
+  return html`
+  <${Fragment}>
+    <header>
+      <div class="title"><h1 id="setup-heading" tabindex="-1">${started() ? 'Setup' : 'RallyUp'}</h1>${started() && html`<p class="sub">${modeLabel(state)}</p>`}</div>
+      ${started() && html`<${HeaderActions} back=${true} />`}
+    </header>
+    <div class="setup-grid">
+    <div class="setup-col">
+    ${started() && html`<p class="hint">Changes apply to future rounds.</p>`}
+    ${!started() && html`
+    <section class="setup-section">
+      <h2 class="section-title">Format</h2>
+      <div class="mode-grid">${cards}</div>
+    </section>`}
+    <section class="setup-section">
+      <h2 class="section-title"><label for="courts">Courts</label></h2>
+      <input id="courts" type="number" min="1" max="10" inputmode="numeric" value=${state.courts}
+        onChange=${e => setCourtsAction(e.target.value)} />
+    </section>
+    <section class="setup-section">
+      <div class="section-head">
+        <h2 class="section-title">${fixed ? 'Sides' : 'Players'} <span class="section-count">${activeCount} active${state.paused.length ? ` · ${state.paused.length} paused` : ''}</span></h2>
+        <span class="sr-only" id="roster-status" role="status" aria-live="polite">${rosterStatus || null}</span>
+      </div>
+      <form class="add-row" id="add-player" autocomplete="off" onSubmit=${submitPlayer}>
+        <input id="player-input" ref=${el => { playerInputEl = el; }} value=${playerInput}
+          placeholder=${placeholder} aria-label=${editing ? 'Edit ' + unit(state) : label}
+          onInput=${e => { playerInput = e.target.value; if (addError) { addError = ''; refresh(); } }}
+          onPaste=${pastePlayers} />
+        <button type="submit">${editing ? 'Save' : 'Add'}</button>
+        ${editing && html`<button type="button" class="ghost" onClick=${() => { editingId = null; playerInput = ''; addError = ''; refresh(); afterRender(focusEntry); }}>Cancel</button>`}
+      </form>
+      <p class="hint error" id="add-error" role="alert">${addError ? html`<${Alert} text=${addError} />` : null}</p>
+      ${state.players.length > 0 && html`<${RosterTable} />`}
+      ${state.players.length > 0 && html`
+      <div class="section-actions">
+        ${!started() && html`<button type="button" class="ghost section-btn" onClick=${() => {
+          const n = state.players.length;
+          if (!n || !confirm(`Delete all ${n} ${unit(state)}${plural(n)}?`)) return;
+          state.players = [];
+          state.paused = [];
+          editingId = null;
+          addError = '';
+          errorMsg = '';
+          playerInput = '';
+          save(); refresh(); afterRender(focusSetupTop);
+        }}><${TRASH_ICON} /><span>Delete all</span></button>`}
+        <button type="button" class="ghost section-btn" onClick=${exportPlayers} aria-label=${`${shareLabel} ${unit(state)}`}>
+          <${SHARE_ICON} /><span class="share-label">${shareLabel}</span>
+        </button>
+      </div>`}
+    </section>
+    </div>
+    <div class="setup-col">
+    <section class="setup-section">
+      <h2 class="section-title"><label for="rules">Rules</label> <span class="section-count" id="rules-count">${info.parsed.rules.length} rule${plural(info.parsed.rules.length)}</span></h2>
+      <textarea id="rules" spellcheck="false" aria-describedby="rules-msg" aria-invalid=${info.errors.length ? 'true' : 'false'}
+        value=${state.rules} onInput=${e => rulesInput(e.target.value)}></textarea>
+      <div class="rules-msg" id="rules-msg"><${RulesMsg} /></div>
+      ${rulesHelpOpen && html`<${HelpDialog} onClose=${() => { rulesHelpOpen = false; refresh(); afterRender(() => document.getElementById('rules')?.focus()); }} />`}
+      <div class="section-actions">
+        <button type="button" class="ghost section-btn" id="defaults-rules" hidden=${state.rules === defaultRules(state.mode)} onClick=${() => {
+          if (!confirm('Replace rules with the defaults?')) return;
+          state.rules = defaultRules(state.mode);
+          errorMsg = '';
+          commit();
+          afterRender(() => document.getElementById('rules')?.focus());
+        }}>Defaults</button>
+        <button type="button" class="ghost section-btn" id="clear-rules" hidden=${!state.rules} onClick=${() => {
+          if (!confirm('Clear all rules? Fairness and variety defaults are removed too.')) return;
+          state.rules = '';
+          errorMsg = '';
+          commit();
+          afterRender(() => document.getElementById('rules')?.focus());
+        }}><${TRASH_ICON} /><span>Clear</span></button>
+        <button type="button" class="ghost section-btn" onClick=${() => { rulesHelpOpen = true; refresh(); }}><${HELP_ICON} /><span>Syntax</span></button>
+      </div>
+    </section>
+    <section class="setup-section">
+      <h2 class="section-title">Tournament data</h2>
+      <div class="section-actions">
+        <button type="button" class="ghost section-btn" onClick=${exportStateFile}><${SHARE_ICON} /><span>Export</span></button>
+        <button type="button" class="ghost section-btn" onClick=${importStateFile}><${SHARE_ICON} /><span>Import</span></button>
+      </div>
+    </section>
+    ${started() && html`
+    <section class="setup-section">
+      <h3 class="section-title">Danger zone</h3>
+      <div class="section-actions">
+        <button type="button" class="ghost section-btn danger" onClick=${() => {
+          if (confirm('Clear all rounds and scores? Players, rules and courts stay.')) resetToSetup();
+        }}><${TRASH_ICON} /><span>Clear all rounds &amp; scores</span></button>
+      </div>
+    </section>`}
+    </div>
+    </div>
+    ${!started() && html`<${PlayFooter} />`}
+  </${Fragment}>`;
+}
+
+// --- play ---
+function Slot({ ri, slot, id, sel, can }) {
+  const name = nameOf(id);
+  if (!can) return html`<span class="slot" data-round=${ri} data-slot=${slot} data-id=${id}>${name}</span>`;
+  const on = sel === slot;
+  const target = sel && can && !on;
+  return html`<button class=${`slot editable${on ? ' selected' : ''}${target ? ' target' : ''}`} type="button"
+    data-round=${ri} data-slot=${slot} data-id=${id}
+    onClick=${() => swapAction(ri, slot)} aria-pressed=${String(on)} aria-label=${slotActionLabel(true, on, name)}>${name}</button>`;
+}
+
+function MatchCard({ m, mi, ri, marks }) {
+  const sel = selected && selected.ri === ri ? selected.slot : null;
+  const entries = [...(marks.match || []), ...(marks.a || []), ...(marks.b || [])];
+  const warn = entries.length > 0 && html`
+    <button type="button" class=${`rule-warn${entries.some(e => e.rule.hard) ? ' hard' : ''}`}
+      onClick=${() => { violationsAt = { ri, mi }; refresh(); }}
+      aria-label="Show rule violations" title="Rule violations"><${WARN_ICON} /></button>`;
+  const team = (ids, side) => {
+    const nameList = ids.map(nameOf).join(' & ');
+    const win = sideWins(m, side);
+    const slots = ids.map((id, idx) => {
+      const slot = `${mi}-${side}-${idx}`;
+      return html`<${Fragment} key=${idx}>${idx > 0 && html` <span class="amp">&amp;</span> `}<${Slot} ri=${ri} slot=${slot} id=${id} sel=${sel} can=${canSwapSlot(ri, slot)} /></${Fragment}>`;
+    });
+    return html`
+    <div class=${`team${win ? ' winner' : ''}`} data-side=${side}>
+      <span class="names">${slots}<span class="winner-sr sr-only">${win ? ' winner' : ''}</span></span>
+      <span class="win-mark" aria-hidden="true">✓</span>
+      <input class="score" type="number" inputmode="numeric" min="0" step="1"
+        data-r=${ri} data-m=${mi} data-side=${side} value=${m['s' + side] ?? ''}
+        onInput=${e => {
+          const displayed = scoreInput(ri, mi, side, e.target.value);
+          const target = displayed == null ? '' : String(displayed);
+          if (e.target.value !== target) e.target.value = target;
+        }}
+        aria-label=${`Court ${mi + 1}, side ${side === 'a' ? 1 : 2}, score for ${nameList}`} />
+    </div>`;
+  };
+  return html`
+  <div class="match" data-round=${ri} data-match=${mi}>
+    <div class="court"><span class="badge">Court ${mi + 1}</span>${warn}</div>
+    ${team(m.a, 'a')}
+    ${team(m.b, 'b')}
+  </div>`;
+}
+
+function violationTexts(rule, m, where, entry) {
+  const names = ids => ids.map(nameOf).join(' & ');
+  const { count, missing } = entry;
+  const dot = t => `${t.key}.${t.value}`;
+  const dotRule = rule.type === 'with' || rule.type === 'against';
+  if (dotRule) {
+    const a = dot(rule.a), b = dot(rule.b);
+    if (rule.type === 'with') return [`${names(m[where])} should ${rule.neg ? 'not ' : ''}partner ${a} with ${b}`];
+    return [`${names(m.a)} vs ${names(m.b)}: ${a} should ${rule.neg ? 'not ' : ''}face ${b}`];
+  }
+  if (rule.type === 'same' || rule.type === 'different') {
+    const rel = rule.type === 'same' ? 'the same' : 'different';
+    if (rule.scope === 'team') {
+      const team = names(m[where]);
+      if (entry.kind === 'missing') {
+        const clause = missing.length === m[where].length ? 'both have' : `${names(missing)} has`;
+        return [`${team}: ${clause} no ${rule.key}`];
+      }
+      return [`${team} should have ${rel} ${rule.key}`];
+    }
+    const match = `${names(m.a)} vs ${names(m.b)}`;
+    if (entry.kind === 'missing') {
+      return [`${match}: ${names(missing)} ${missing.length === 1 ? 'has' : 'have'} no ${rule.key}`];
+    }
+    return [`${match} should have ${rel} ${rule.key}`];
+  }
+  if (rule.type === 'repeat-partner') {
+    return [`${names(m[where])} have partnered before${count > 1 ? ` (${count} times)` : ''}`];
+  }
+  if (rule.type === 'repeat-opponent') {
+    if (entry.met?.length) {
+      return entry.met.map(([x, y, n]) => `${nameOf(x)} and ${nameOf(y)} have met before${n > 1 ? ` (${n} times)` : ''}`);
+    }
+    return ['Opponents have met before'];
+  }
+  return [rule.label];
+}
+
+function RoundSection({ ri, current, marks }) {
+  const round = state.rounds[ri];
+  const swapHint = swapGroupsFor(round).length >= 2 && html`<p class="hint swap-hint">Tap two names to swap them.</p>`;
+  const sel = selected && selected.ri === ri ? selected.slot : null;
+  const bench = round.bench.map((id, idx) => {
+    const slot = `b-${idx}`;
+    return html`<${Slot} key=${slot} ri=${ri} slot=${slot} id=${id} sel=${sel} can=${canSwapSlot(ri, slot)} />`;
+  });
+  return html`
+  <section class=${current ? 'current-round' : 'past-round'} data-round=${ri}>
+    <div class="round-head">
+      <h2 class="round-title" tabindex="-1">Round ${ri + 1}</h2>
+      <span class="round-sum" data-sum=${`round:${ri}`}>${roundSummary(ri)}</span>
+    </div>
+    <div class="round-body">
+      <div class="round-grid">
+        ${round.matches.map((m, mi) => html`<${MatchCard} key=${mi} m=${m} mi=${mi} ri=${ri} marks=${marks[mi]} />`)}
+        ${bench.length > 0 && html`
+        <div class="bench-card">
+          <div class="court"><span class="badge">Bench</span></div>
+          <div class="bench">${bench}</div>
+        </div>`}
+      </div>
+    </div>
+    <div class="round-actions">
+      ${swapHint}
+      <button type="button" class="icon-btn danger" onClick=${() => deleteRoundAction(ri)}
+        aria-label=${`Delete round ${ri + 1}`} title="Delete round"><${TRASH_ICON} /></button>
+    </div>
+  </section>`;
+}
+
+function HeaderActions({ back = false }) {
+  return html`
+  <nav class="header-actions" aria-label="Screens">
+    ${back
+      ? html`<button type="button" class="icon-btn" onClick=${() => showScreen('play')} aria-label="Back to Play" title="Back to Play"><${REMOVE_ICON} /></button>`
+      : html`<${Fragment}>
+          <button type="button" class="icon-btn" onClick=${() => { if (screen !== 'standings') showScreen('standings', 'standings-heading'); }} aria-label="Standings" title="Standings"><${STANDINGS_ICON} /></button>
+          <button type="button" class="icon-btn" onClick=${() => { if (screen !== 'setup') showScreen('setup', 'setup-heading'); }} aria-label="Setup" title="Setup"><${COG_ICON} /></button>
+        </${Fragment}>`}
+  </nav>`;
+}
+
+function PlayFooter() {
+  const { label, disabled, text, err } = footerHint();
+  return html`
+  <footer class="bar"><div class="inner">
+    <p class=${`hint${err ? ' error' : ''}`} id="next-hint" role="status" aria-live="polite">${text ? (err ? html`<${Alert} text=${text} />` : text) : null}</p>
+    <button class="primary" id="next" onClick=${nextRound} aria-describedby="next-hint" disabled=${!!disabled}>${label}</button>
+  </div></footer>`;
+}
+
+function PlayScreen() {
+  const last = state.rounds.length - 1;
+  const marks = roundViolationMarksAll(state.rounds, state);
+  const past = [];
+  for (let ri = last - 1; ri >= 0; ri--) past.push(ri);
+  return html`
+  <${Fragment}>
+    <header>
+      <div class="title"><h1 id="play-heading">RallyUp</h1><p class="sub">${playSummary(state)}</p></div>
+      <${HeaderActions} />
+    </header>
+    <${RoundSection} ri=${last} current=${true} marks=${marks[last]} />
+    ${past.length > 0 && html`
+    <details class="past-rounds">
+      <summary class="past-head">Past rounds (${past.length})</summary>
+      <div class="past-list">
+        ${past.map(ri => html`<${RoundSection} key=${ri} ri=${ri} current=${false} marks=${marks[ri]} />`)}
+      </div>
+    </details>`}
+    ${violationsAt && html`<${ViolationsDialog} ri=${violationsAt.ri} mi=${violationsAt.mi} onClose=${() => { violationsAt = null; refresh(); }} />`}
+    <${PlayFooter} />
+  </${Fragment}>`;
+}
+
+// --- standings ---
+function StandingsPills() {
+  const groups = standingsGroups(state.players, state.rounds, state.paused);
+  if (!groups.length) return null;
+  return html`
+  <div class="filters" role="group" aria-label="Filter standings by attribute">
+    ${groups.map(g => {
+      const open = standingsAttr === g.key;
+      const filtered = standingsFilter?.key === g.key ? standingsFilter.value : null;
+      return html`
+      <div class="filter-group" key=${g.key}>
+        <button type="button" class=${`filter-btn attr-btn${open ? ' active' : ''}`}
+          onClick=${() => {
+            if (standingsAttr === g.key) standingsAttr = null;
+            else { standingsAttr = g.key; if (standingsFilter && standingsFilter.key !== g.key) standingsFilter = null; }
+            refresh();
+          }} aria-expanded=${String(open)}>${g.key}</button>
+        ${open && html`
+        <div class="sub-filters">
+          ${g.values.map(v => {
+            const on = filtered === v.value;
+            return html`
+            <button type="button" key=${v.value} class=${`filter-btn value-btn${on ? ' active' : ''}`}
+              onClick=${() => {
+                standingsFilter = standingsFilter && standingsFilter.key === g.key && standingsFilter.value === v.value
+                  ? null : { key: g.key, value: v.value };
+                standingsAttr = g.key;
+                refresh();
+              }} aria-pressed=${String(on)}>
+              <span class="v-name">${v.value}</span>
+              <span class="v-stats"><span class="v-pct">${v.scored ? fmtPct(v.pct) : '–'}</span><span class="v-diff">${v.scored ? fmtDiff(v.diff) : '–'}</span></span>
+            </button>`;
+          })}
+        </div>`}
+      </div>`;
+    })}
+  </div>`;
+}
+
+function StandingsScreen() {
+  const paused = new Set(state.paused);
+  const all = computeStandings(state.players, state.rounds);
+  let rows = all;
+  if (standingsFilter) {
+    const { key, value } = standingsFilter;
+    const keys = new Map(state.players.map(p => [p.id, p.keys?.[key]]));
+    rows = rankStandings(all.filter(r => keys.get(r.id) === value));
+  }
+  return html`
+  <${Fragment}>
+    <header>
+      <div class="title"><h1 id="standings-heading" tabindex="-1">Standings</h1><p class="sub">${standingsSummary()}</p></div>
+      <${HeaderActions} back=${true} />
+    </header>
+    <${StandingsPills} />
+    <table class="standings">
+      <thead><tr>
+        <th scope="col">#</th>
+        <th scope="col">Player</th>
+        <th scope="col">Rounds</th>
+        <th scope="col">W-L-D</th>
+        <th scope="col">Win%</th>
+        <th scope="col">+/-</th>
+      </tr></thead>
+      <tbody>
+        ${rows.map(r => {
+          const scored = r.wins + r.losses + r.draws > 0;
+          return html`
+          <tr class="st-row" key=${r.id}>
+            <td class="st-rank">${r.rank}</td>
+            <td class="st-player">${r.name}${paused.has(r.id) && html` <span class="paused-tag">paused</span>`}</td>
+            <td class="st-rounds">${r.roundsPlayed}/${r.roundsActive}</td>
+            <td class="st-wld">${scored ? `${r.wins}-${r.losses}-${r.draws}` : '–'}</td>
+            <td class="st-pct">${scored ? fmtPct(r.pct) : '–'}</td>
+            <td class="st-diff">${scored ? fmtDiff(r.diff) : '–'}</td>
+          </tr>`;
+        })}
+      </tbody>
+    </table>
+  </${Fragment}>`;
+}
+
+function Banner() {
+  return html`
+  <div id="banner">
+    ${state.damaged && html`<p class="hint warn"><${Alert} text="Some saved data was damaged and skipped." /></p>`}
+    ${saveFailed && html`<p class="hint warn" role="alert"><${Alert} text="Could not save to this device; changes may be lost." /></p>`}
+  </div>`;
+}
+
+function App() {
+  const [, setTick] = useState(0);
+  bump = () => setTick(t => t + 1);
+  nameMap = new Map(state.players.map(p => [p.id, p.name]));
+  let body;
+  if (!started() || screen === 'setup') body = html`<${SetupScreen} />`;
+  else if (screen === 'standings') body = html`<${StandingsScreen} />`;
+  else body = html`<${PlayScreen} />`;
+  return html`<${Fragment}><${Banner} />${body}</${Fragment}>`;
+}
 
 doc?.defaultView?.addEventListener('hashchange', () => {
   applyRoute(parseRoute(readHash(), started()));
   errorMsg = '';
-  render();
+  refresh();
   scrollToTop();
 });
 
 if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
-if (doc) render();
+if (doc) {
+  render(html`<${App} />`, document.getElementById('app'));
+  setHash(currentRoute());
+}

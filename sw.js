@@ -1,5 +1,9 @@
 const CACHE = 'rallyup';
-const ASSETS = ['./', './index.html', './style.css', './app.js', './algo.js', './core.js', './manifest.webmanifest', './icon.svg', './apple-touch-icon.png', './icon-192.png', './icon-512.png'];
+const ASSETS = [
+  './', './index.html', './style.css', './app.js', './algo.js', './core.js',
+  './vendor/preact/dist/preact.module.js', './vendor/preact/hooks/dist/hooks.module.js', './vendor/htm/dist/htm.module.js',
+  './manifest.webmanifest', './icon.svg', './apple-touch-icon.png', './icon-192.png', './icon-512.png',
+];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));

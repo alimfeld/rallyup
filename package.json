@@ -3,6 +3,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node test.js"
+    "test": "node test.js",
+    "vendor": "node scripts/vendor.mjs",
+    "vendor:check": "node scripts/vendor.mjs --check",
+    "deps:update": "npm install -E preact@10 htm@3 && npm run vendor && npm test"
+  },
+  "dependencies": {
+    "htm": "3.1.1",
+    "preact": "10.29.8"
   }
 }
