@@ -1,8 +1,8 @@
 import { generateRound, canGenerate, minActiveUnits, computeStandings, isMatchDone, hasScore, parseRules, validateRules, needsScores, swapLastRound, recheckRounds, roundViolationMarks, defaultRules, TAG_RE } from './algo.js';
 
 const doc = typeof document !== 'undefined' ? document : null;
-const KEY = 'rallyup-v6';
-const BACKUP_KEY = 'rallyup-v6-damaged';
+const KEY = 'rallyup-v7';
+const BACKUP_KEY = 'rallyup-v7-damaged';
 const MODES = {
   rotating: { name: 'Doubles', desc: 'Two players per side, teams picked each round' },
   fixed: { name: 'Fixed sides', desc: 'One player or pair per side, same sides every round' },
@@ -19,25 +19,27 @@ export const clampCourts = (v, fallback = 2) => {
 const cleanName = s => String(s || '').trim().replace(/\s+/g, ' ');
 const normName = s => cleanName(s).toLowerCase();
 const cleanTag = t => (typeof t === 'string' && TAG_RE.test(t) ? t.toLowerCase() : null);
-const entryText = p => [p.name, ...(p.tags || []).map(t => '#' + t)].join(' ');
+const entryText = p => [p.name, ...Object.entries(p.keys || {}).map(([k, v]) => `${k}=${v}`)].join(' ');
 export const playersText = players => players.map(entryText).join('\n');
 
 export function parseEntryLine(line) {
   let s = cleanName(line);
   if (!s) return { error: 'Enter a name' };
   const tokens = s.split(' ');
-  const rawTags = [];
-  while (tokens.length && tokens[tokens.length - 1].startsWith('#')) rawTags.unshift(tokens.pop());
+  const raw = [];
+  while (tokens.length && tokens[tokens.length - 1].includes('=')) raw.unshift(tokens.pop());
   const name = tokens.join(' ').trim();
   if (!name) return { error: 'Enter a name' };
-  if (name.includes('#')) return { error: 'Tags must be trailing words starting with #' };
-  const tags = [];
-  for (const token of rawTags) {
-    const tag = cleanTag(token.slice(1));
-    if (!tag) return { error: `Invalid tag ${token}` };
-    if (!tags.includes(tag)) tags.push(tag);
+  if (name.includes('=')) return { error: 'Attributes must be trailing key=value words' };
+  const keys = {};
+  for (const token of raw) {
+    const eq = token.indexOf('=');
+    const k = cleanTag(token.slice(0, eq)), v = cleanTag(token.slice(eq + 1));
+    if (!k || !v) return { error: `Invalid attribute ${token}` };
+    if (Object.hasOwn(keys, k)) return { error: `Duplicate key ${k}` };
+    keys[k] = v;
   }
-  return { name, tags };
+  return { name, keys };
 }
 
 export function parseEntryLines(text) {
@@ -62,7 +64,7 @@ function appendPlayers(entries) {
   let n = state.players.length + 1;
   for (const e of entries) {
     while (state.players.some(p => p.id === 'p' + n)) n++;
-    state.players.push({ id: 'p' + n, name: e.name, tags: e.tags });
+    state.players.push({ id: 'p' + n, name: e.name, keys: e.keys });
   }
   return '';
 }
@@ -75,18 +77,21 @@ function readPlayers(raw) {
     if (!p || typeof p.id !== 'string' || !/^[\w-]+$/.test(p.id) || typeof p.name !== 'string') { damaged = true; continue; }
     if (seenIds.has(p.id)) { damaged = true; continue; }
     const name = cleanName(p.name);
-    if (!name || name.includes('#') || seen.has(normName(name))) { damaged = true; continue; }
-    const tags = [];
-    if (Array.isArray(p.tags)) {
-      for (const t of p.tags) {
-        const tag = cleanTag(t);
-        if (!tag) { damaged = true; continue; }
-        if (!tags.includes(tag)) tags.push(tag);
+    if (!name || name.includes('=') || seen.has(normName(name))) { damaged = true; continue; }
+    const keys = {};
+    if (p.keys != null) {
+      if (typeof p.keys !== 'object' || Array.isArray(p.keys)) damaged = true;
+      else {
+        for (const [rawKey, rawVal] of Object.entries(p.keys)) {
+          const key = cleanTag(rawKey), val = cleanTag(rawVal);
+          if (!key || !val || Object.hasOwn(keys, key)) { damaged = true; continue; }
+          keys[key] = val;
+        }
       }
-    } else if (p.tags != null) damaged = true;
+    }
     seen.add(normName(name));
     seenIds.add(p.id);
-    players.push({ id: p.id, name, tags });
+    players.push({ id: p.id, name, keys });
   }
   return { players, damaged };
 }
@@ -136,27 +141,27 @@ function readRounds(raw, ids, sideSize) {
       if (kept.length !== r.violations.length) damaged = true;
       violations = kept.map(v => (v.hard ? { rule: v.rule, count: v.count, hard: true } : { rule: v.rule, count: v.count }));
     } else if (r.violations != null) damaged = true;
-    let tags;
-    if (r.tags != null) {
-      if (typeof r.tags !== 'object' || Array.isArray(r.tags)) damaged = true;
+    let keys;
+    if (r.keys != null) {
+      if (typeof r.keys !== 'object' || Array.isArray(r.keys)) damaged = true;
       else {
-        tags = {};
-        for (const [id, list] of Object.entries(r.tags)) {
-          if (!Array.isArray(list)) { damaged = true; continue; }
+        keys = {};
+        for (const [id, obj] of Object.entries(r.keys)) {
+          if (!obj || typeof obj !== 'object' || Array.isArray(obj)) { damaged = true; continue; }
           if (!ids.has(id)) continue; // removed player: stale snapshot entry
-          const clean = [];
-          for (const t of list) {
-            const tag = cleanTag(t);
-            if (!tag) { damaged = true; continue; }
-            if (!clean.includes(tag)) clean.push(tag);
+          const clean = {};
+          for (const [rawKey, rawVal] of Object.entries(obj)) {
+            const key = cleanTag(rawKey), val = cleanTag(rawVal);
+            if (!key || !val) { damaged = true; continue; }
+            clean[key] = val;
           }
-          tags[id] = clean;
+          keys[id] = clean;
         }
       }
     }
     const out = { matches: r.matches.map(copyMatch), bench: [...r.bench], violations, charges };
     if (typeof r.rules === 'string') out.rules = r.rules;
-    if (tags) out.tags = tags;
+    if (keys) out.keys = keys;
     rounds.push(out);
   }
   return { rounds, damaged };
@@ -239,7 +244,7 @@ const minUnitsHint = s => {
   return `Need at least ${need} ${unit(s)}${plural(need)} (not paused).`;
 };
 
-const RULE_ERROR_HINT = 'Fix rules to continue.';
+const RULE_ERROR_HINT = 'Fix rules or players to continue.';
 
 // The footer hint is an alert when rules block the next step or a round failed to generate.
 const hintIsError = info => !!errorMsg || info.errors.length > 0;
@@ -306,18 +311,24 @@ const CHIP_ICONS = {
 };
 const HELP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6"/><circle cx="12" cy="17" r="1" fill="currentColor" stroke="none"/></svg>';
 const SHARE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>';
-function chipHTML(p) {
-  const paused = state.paused.includes(p.id);
-  const editing = editingId === p.id;
-  const canPause = participated(p.id);
-  const label = canPause ? `${paused ? 'Resume' : 'Pause'} ${esc(p.name)}` : `Remove ${esc(p.name)}`;
-  const tagsText = (p.tags || []).map(t => '#' + t).join(' ');
-  const icon = canPause ? (paused ? CHIP_ICONS.resume : CHIP_ICONS.pause) : CHIP_ICONS.remove;
-  const tags = tagsText ? `<span class="chip-tags">${p.tags.map(t => '#' + esc(t)).join(' ')}</span>` : '';
-  return `<li class="chip-wrap${paused ? ' paused' : ''}${editing ? ' editing' : ''}">
-    <button class="chip" data-action="edit-player" data-id="${esc(p.id)}" aria-label="Edit ${esc(p.name)}${tagsText ? ' ' + esc(tagsText) : ''}"><span><span class="chip-name">${esc(p.name)}</span>${tags}</span></button>
-    <button class="chip-action" data-action="${canPause ? 'toggle-pause' : 'remove-player'}" data-id="${esc(p.id)}" aria-label="${label}" title="${label}">${icon}</button>
-  </li>`;
+function rosterTableHTML() {
+  const list = sortPlayers(state.players);
+  const keyCols = [...new Set(list.flatMap(p => Object.keys(p.keys || {})))].sort((a, b) => a.localeCompare(b));
+  const rows = list.map(p => {
+    const paused = state.paused.includes(p.id);
+    const editing = editingId === p.id;
+    const canPause = participated(p.id);
+    const label = canPause ? `${paused ? 'Resume' : 'Pause'} ${p.name}` : `Remove ${p.name}`;
+    const icon = canPause ? (paused ? CHIP_ICONS.resume : CHIP_ICONS.pause) : CHIP_ICONS.remove;
+    const cells = keyCols.map(k => `<td class="attr-cell">${esc((p.keys || {})[k] ?? '')}</td>`).join('');
+    return `<tr class="roster-row${paused ? ' paused' : ''}${editing ? ' editing' : ''}" data-action="edit-player" data-id="${esc(p.id)}">
+      <td class="name-cell"><button type="button" class="roster-name" data-action="edit-player" data-id="${esc(p.id)}" aria-label="Edit ${esc(entryText(p))}">${esc(p.name)}</button></td>
+      ${cells}
+      <td class="action-cell"><button type="button" class="roster-action" data-action="${canPause ? 'toggle-pause' : 'remove-player'}" data-id="${esc(p.id)}" aria-label="${esc(label)}" title="${esc(label)}">${icon}</button></td>
+    </tr>`;
+  }).join('');
+  const head = `<tr><th scope="col">Name</th>${keyCols.map(k => `<th scope="col">${esc(k)}</th>`).join('')}<th scope="col"><span class="sr-only">Actions</span></th></tr>`;
+  return `<div class="roster-scroll"><table class="roster"><thead>${head}</thead><tbody>${rows}</tbody></table></div>`;
 }
 
 function rulesMsgHTML() {
@@ -330,15 +341,52 @@ function rulesMsgHTML() {
 
 
 const RULE_EXAMPLES = {
-  rotating: 'hard: #club1 with #club1\nhard: #club1 against #club2\n#f with #m\nbalance teams\nbalance matches',
-  fixed: 'hard: #club1 against #club2\nbalance matches',
+  rotating: 'team!: gender.m with gender.f\nteam: different gender\nmatch: different club\nteam: balance\nmatch: balance',
+  fixed: 'match!: different club\nmatch: different club\nmatch: balance',
 };
+
+function rulesHelpHTML(fixed) {
+  return `<dialog class="help-dialog full-screen" id="rules-help" aria-labelledby="rules-help-title">
+    <div class="dialog-head">
+      <h2 class="dialog-title" id="rules-help-title" tabindex="-1">Rule syntax</h2>
+      <button type="button" class="icon-btn" data-action="close-dialog" aria-label="Close" title="Close">${CHIP_ICONS.remove}</button>
+    </div>
+    <div class="help-body">
+      <p class="hint">One rule per line, top to bottom: higher lines win. <code>!</code> after the category makes a rule hard — it must never be broken.</p>
+      <h3>Attributes</h3>
+      <p class="hint">Each ${unit(state)} line ends with optional <code>key=value</code> words: <code>Alice gender=f club=1</code>. Keys and values use letters, digits, _ or -, case-insensitive, one value per key. Missing attributes show as blank cells and are ignored by <code>key.value</code> rules; <code>same</code>/<code>different</code> rules require the key on everyone — a missing key blocks round generation until the player is labelled/paused or the rule is changed.</p>
+      <h3>Examples</h3>
+      <pre class="rules-examples">${esc(RULE_EXAMPLES[fixed ? 'fixed' : 'rotating'])}</pre>
+      ${fixed ? '' : `<h3>team:</h3>
+      <ul class="hint dialog-list">
+        <li><code>team: same gender</code> / <code>team: different gender</code> — partners must share / differ in the attribute; missing attribute is a break.</li>
+        <li><code>team: gender.m with gender.f</code> / <code>team: gender.m not with gender.f</code> — require / forbid partnership between values; unlabelled players are unconstrained. Symmetric; values may mix keys.</li>
+        <li><code>team: balance</code> — even combined standings strength across teams (needs scores).</li>
+        <li><code>team: not repeat partner</code> — avoid repeat partners; unavoidable repeats spread out.</li>
+      </ul>`}
+      <h3>match:</h3>
+      <ul class="hint dialog-list">
+        <li><code>match: same club</code> / <code>match: different club</code> — every opposing pair must share / differ in the attribute; missing attribute is a break.</li>
+        <li><code>match: club.1 against club.2</code> / <code>match: club.1 not against club.2</code> — require / forbid matchups between values; unlabelled players are unconstrained. Symmetric; values may mix keys.</li>
+        <li><code>match: balance</code> — closest opponents within each match (needs scores).</li>
+        <li><code>match: not repeat opponent</code> — avoid repeat opponents; unavoidable repeats spread out.</li>
+      </ul>
+      <h3>fair:</h3>
+      <ul class="hint dialog-list">
+        <li><code>fair: bench</code> — avoid benching someone twice in a row, rest whoever has gone longest without a rest.</li>
+        <li><code>fair: time</code> — spread games played evenly; players joining or returning start level.</li>
+        <li><code>fair: burden</code> — spread unavoidable rule breaks across players.</li>
+      </ul>
+      <h3>Hard rules</h3>
+      <p class="hint">Add <code>!</code> after <code>team</code> or <code>match</code>: <code>team!: different gender</code>, <code>match!: club.1 against club.2</code>. Fair, balance and repeat rules cannot be hard, and balance objectives need all scores entered before the next round.</p>
+    </div>
+  </dialog>`;
+}
 
 function setupHTML() {
   const editing = editingId ? state.players.find(p => p.id === editingId) : null;
   const fixed = state.mode === 'fixed';
   const label = fixed ? 'Side' : 'Player';
-  const ruleExamples = RULE_EXAMPLES[fixed ? 'fixed' : 'rotating'];
   const info = rulesInfo();
   const shareLabelText = shareText();
   return `
@@ -355,13 +403,13 @@ function setupHTML() {
       <h2 class="section-title">${fixed ? 'Sides' : 'Players'} <span class="section-count">${state.players.length - state.paused.length} active${state.paused.length ? ` · ${state.paused.length} paused` : ''}</span></h2>
       <span class="sr-only" id="roster-status" role="status" aria-live="polite"></span>
     </div>
-    ${state.players.length ? `<ul class="chips">${sortPlayers(state.players).map(chipHTML).join('')}</ul>` : ''}
     <form class="add-row" id="add-player" autocomplete="off">
       <input id="player-input" value="${editing ? esc(entryText(editing)) : ''}" aria-label="${esc(editing ? 'Edit ' + unit(state) : label)}">
       <button type="submit">${editing ? 'Save' : 'Add'}</button>
       ${editing ? '<button type="button" class="ghost" data-action="cancel-edit">Cancel</button>' : ''}
     </form>
     <p class="hint error" id="add-error" role="alert">${addError ? alertHTML('error', addError) : ''}</p>
+    ${state.players.length ? rosterTableHTML() : ''}
     ${state.players.length ? `<div class="section-actions">
       ${!started() ? `<button type="button" class="ghost section-btn" data-action="delete-all-players">${TRASH_ICON}<span>Delete all</span></button>` : ''}
       <button type="button" class="ghost section-btn" data-action="export-players" aria-label="${esc(shareLabelText)} ${unit(state)}">${SHARE_ICON}<span class="share-label">${esc(shareLabelText)}</span></button>
@@ -373,26 +421,7 @@ function setupHTML() {
     <h2 class="section-title"><label for="rules">Rules</label> <span class="section-count" id="rules-count">${info.parsed.rules.length} rule${plural(info.parsed.rules.length)}</span></h2>
     <textarea id="rules" spellcheck="false" aria-describedby="rules-msg"${info.errors.length ? ' aria-invalid="true"' : ''}>${esc(state.rules)}</textarea>
     <div class="rules-msg" id="rules-msg">${rulesMsgHTML()}</div>
-    <dialog class="help-dialog" id="rules-help" aria-labelledby="rules-help-title">
-      <div class="dialog-head">
-        <h2 class="dialog-title" id="rules-help-title">Rule syntax</h2>
-        <button type="button" class="icon-btn" data-action="close-dialog" aria-label="Close" title="Close">${CHIP_ICONS.remove}</button>
-      </div>
-      <p class="hint">One rule per line, top to bottom: higher lines win. Built-in lines are prefilled in their default order; delete or move a line to disable or re-rank it. <code>hard:</code> rules must never be broken.</p>
-      <pre class="rules-examples">${esc(ruleExamples)}</pre>
-      <ul class="hint dialog-list">
-        ${fixed ? '' : '<li><code>#a with #b</code> / <code>#a not with #b</code> — require players with these tags to partner, or forbid it.</li>'}
-        <li><code>#a against #b</code> / <code>#a not against #b</code> — require teams with these tags to face each other, or forbid it.</li>
-        <li><code>equal games</code> — spread games played evenly; players joining or returning start level.</li>
-        <li><code>bench fairly</code> — avoid benching someone twice in a row, and rest whoever has gone longest without a rest.</li>
-        ${fixed ? '' : '<li><code>not repeat partner</code> — avoid repeat partners; unavoidable repeats spread out.</li>'}
-        <li><code>not repeat opponent</code> — avoid repeat opponents; unavoidable repeats spread out.</li>
-        <li><code>spread rule breaks</code> — spread unavoidable rule breaks across players.</li>
-        ${fixed ? '' : '<li><code>balance teams</code> — make teams as even as possible in combined standings strength.</li>'}
-        <li><code>balance matches</code> — make the two sides in each match close in standings strength.</li>
-      </ul>
-      <p class="hint">Fairness, repeat and balance rules cannot be hard. Balance objectives need all scores entered before the next round.</p>
-    </dialog>
+    ${rulesHelpHTML(fixed)}
     <div class="section-actions">
       <button type="button" class="ghost section-btn" id="clear-rules" data-action="clear-rules"${state.rules ? '' : ' hidden'}>${TRASH_ICON}<span>Clear</span></button>
       <button type="button" class="ghost section-btn" data-action="rules-help">${HELP_ICON}<span>Syntax</span></button>
@@ -507,23 +536,42 @@ function matchHTML(m, mi, ri, marks = { match: [], a: [], b: [] }) {
   return `<div class="match" data-round="${ri}" data-match="${mi}"><div class="court"><span class="badge">Court ${mi + 1}</span>${warn}</div>${team(m.a, 'a')}${team(m.b, 'b')}</div>`;
 }
 
-function violationText(rule, m, where, count) {
+function violationTexts(rule, m, where, entry) {
   const names = ids => ids.map(nameOf).join(' & ');
-  if (rule.type === 'with') {
-    const a = `#${rule.a}`, b = `#${rule.b}`;
-    return `${names(m[where])} should ${rule.neg ? 'not ' : ''}partner ${a} with ${b}`;
+  const { count, missing } = entry;
+  const dot = t => `${t.key}.${t.value}`;
+  const dotRule = rule.type === 'with' || rule.type === 'against';
+  if (dotRule) {
+    const a = dot(rule.a), b = dot(rule.b);
+    if (rule.type === 'with') return [`${names(m[where])} should ${rule.neg ? 'not ' : ''}partner ${a} with ${b}`];
+    return [`${names(m.a)} vs ${names(m.b)}: ${a} should ${rule.neg ? 'not ' : ''}face ${b}`];
   }
-  if (rule.type === 'against') {
-    const a = `#${rule.a}`, b = `#${rule.b}`;
-    return `${names(m.a)} vs ${names(m.b)}: ${a} should ${rule.neg ? 'not ' : ''}face ${b}`;
+  if (rule.type === 'same' || rule.type === 'different') {
+    const rel = rule.type === 'same' ? 'the same' : 'different';
+    if (rule.scope === 'team') {
+      const team = names(m[where]);
+      if (entry.kind === 'missing') {
+        const clause = missing.length === m[where].length ? 'both have' : `${names(missing)} has`;
+        return [`${team}: ${clause} no ${rule.key}`];
+      }
+      return [`${team} should have ${rel} ${rule.key}`];
+    }
+    const match = `${names(m.a)} vs ${names(m.b)}`;
+    if (entry.kind === 'missing') {
+      return [`${match}: ${names(missing)} ${missing.length === 1 ? 'has' : 'have'} no ${rule.key}`];
+    }
+    return [`${match} should have ${rel} ${rule.key}`];
   }
   if (rule.type === 'repeat-partner') {
-    return `${names(m[where])} have partnered before${count > 1 ? ` (${count} times)` : ''}`;
+    return [`${names(m[where])} have partnered before${count > 1 ? ` (${count} times)` : ''}`];
   }
   if (rule.type === 'repeat-opponent') {
-    return `${names(m.a)} vs ${names(m.b)} have met before${count > 1 ? ` (${count} times)` : ''}`;
+    if (entry.met?.length) {
+      return entry.met.map(([x, y, n]) => `${nameOf(x)} and ${nameOf(y)} have met before${n > 1 ? ` (${n} times)` : ''}`);
+    }
+    return ['Opponents have met before'];
   }
-  return rule.label;
+  return [rule.label];
 }
 
 function violationsHTML(ri, mi) {
@@ -531,15 +579,18 @@ function violationsHTML(ri, mi) {
   const m = round?.matches[mi];
   if (!m) return '';
   const marks = roundViolationMarks(round, state, state.rounds.slice(0, ri))[mi];
-  const items = [];
+  const entries = [];
   for (const where of ['match', 'a', 'b']) {
-    for (const e of marks[where] || []) {
-      items.push(`<li><strong>${e.rule.hard ? 'Hard' : 'Soft'}</strong> ${esc(violationText(e.rule, m, where, e.count))}</li>`);
-    }
+    for (const e of marks[where] || []) entries.push({ where, e });
+  }
+  entries.sort((x, y) => (y.e.rule.hard ? 1 : 0) - (x.e.rule.hard ? 1 : 0) || x.e.rule.line - y.e.rule.line);
+  const items = [];
+  for (const { where, e } of entries) {
+    for (const text of violationTexts(e.rule, m, where, e)) items.push(`<li>${esc(text)}</li>`);
   }
   if (!items.length) return '';
   return `<div class="dialog-head">
-    <h2 class="dialog-title" id="violations-title">Rule violations — Court ${mi + 1}</h2>
+    <h2 class="dialog-title" id="violations-title" tabindex="-1">Rule violations — Court ${mi + 1}</h2>
     <button type="button" class="icon-btn" data-action="close-dialog" aria-label="Close" title="Close">${CHIP_ICONS.remove}</button>
   </div>
   <ul class="dialog-list">${items.join('')}</ul>`;
@@ -888,17 +939,23 @@ function resetToSetup() {
 }
 
 doc?.addEventListener('click', e => {
-  if (e.target.matches?.('dialog.help-dialog')) { e.target.close(); return; }
+  if (e.target.matches?.('dialog.help-dialog:not(.full-screen)')) { e.target.close(); return; }
   const t = e.target.closest('[data-action]');
   if (!t) return;
   const { action } = t.dataset;
   if (action === 'next') nextRound();
-  else if (action === 'rules-help') document.getElementById('rules-help')?.showModal();
+  else if (action === 'rules-help') {
+    const dlg = document.getElementById('rules-help');
+    if (!dlg) return;
+    dlg.showModal();
+    dlg.querySelector('.dialog-title')?.focus();
+  }
   else if (action === 'show-violations') {
     const dlg = document.getElementById('violations-dialog');
     if (!dlg) return;
     dlg.innerHTML = violationsHTML(Number(t.dataset.round), Number(t.dataset.match));
     dlg.showModal();
+    dlg.querySelector('.dialog-title')?.focus();
   }
   else if (action === 'clear-rules') {
     if (!confirm('Clear all rules? Fairness and repeat defaults are removed too.')) return;
@@ -1025,7 +1082,7 @@ doc?.addEventListener('submit', e => {
     const duplicate = state.players.some(p => p.id !== editingId && normName(p.name) === normName(parsed.name));
     if (duplicate) { setAddError(`A ${unit(state)} with that name already exists`); return; }
     const p = state.players.find(x => x.id === editingId);
-    if (p) { p.name = parsed.name; p.tags = parsed.tags; }
+    if (p) { p.name = parsed.name; p.keys = parsed.keys; }
     editingId = null;
   } else {
     const err = appendPlayers([parsed]);

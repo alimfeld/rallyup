@@ -7,55 +7,55 @@ Minimal single-screen PWA to run a small tournament (pickleball, etc.).
 3. After Start, the Play header shows **Standings** and **Setup** icons; those screens show an **X** to return to Play (Setup edits apply live). **Clear all rounds & scores** lives at the bottom of Setup only after Start (keeps format, players and rules; resumes paused players and returns to Setup).
 4. **Play** shows the current round as cards (matches plus bench), with earlier rounds under **Past rounds**; latest first. Scores stay editable in any round.
 
-## Players and tags
+## Players and attributes
 
-Each entry is one line: a name plus optional trailing `#tags`.
+Each entry is one line: a name plus optional trailing `key=value` attributes.
 
 ```
-Alice #f #club1
-Bob #m #club2
-Alice & Bob #club1
+Alice gender=f club=1
+Bob gender=m club=2
+Alice & Bob club=1
 ```
 
-- `#` cannot appear in a name; tags are whitespace-separated words starting with `#`, case-insensitive, letters/digits/`_`/`-`. An entry with no tags is fine and unconstrained.
+- Attributes are trailing whitespace-separated `key=value` words; keys and values are case-insensitive, letters/digits/`_`/`-`, one value per key (a duplicate key on a line is an error). `=` cannot appear in a name. An entry with no attributes is fine and unconstrained.
 - In **Fixed sides**, each line is one side (a single player or a pair — opaque to the app). In **Doubles**, each line is one player.
-- Select a player or side chip to edit its name/tags; the icon on the chip pauses/resumes played players or removes unplayed ones. Played players can be paused/resumed or have tags edited at any time.
+- The roster shows a table: players as rows, attribute keys as columns (sorted; derived from the players), blank cells for missing values. Tap a row to edit it in the input; the action icon on the row pauses/resumes played players or removes unplayed ones. Paused rows stay visible and editable.
 
 ## Rules (optional)
 
-Rule syntax and examples are in the **Syntax** dialog next to the Rules heading. One rule per line, keywords case-insensitive, blank lines ignored. **Line order is priority: higher lines win.** Write `hard:` to enforce a tag rule; everything else is a soft preference. Built-in fairness and repeat rules are ordinary lines prefilled for a new tournament — delete a line to turn it off, move it to re-rank it.
+Rule syntax and examples are in the full-screen **Syntax** page next to the Rules heading. One rule per line, keywords case-insensitive, blank lines ignored. Every line starts with a category: `team:`, `match:` or `fair:`. **Line order is priority: higher lines win.** Add `!` after the category (`team!:`, `match!:`) to make a rule hard — it must never be broken; everything else is a soft preference. Built-in rules are ordinary lines prefilled for a new tournament — delete a line to turn it off, move it to re-rank it.
 
 ```
-hard: #m with #f
-#club1 against #club2
-#club1 not against #club1
-#m not with #m
-balance teams
-balance matches
+team!: gender.m with gender.f
+team: different gender
+match: different club
+team: balance
+match: balance
 ```
 
-- **`#a with #b` / `#a not with #b`** — partner rules (Doubles only), symmetric: every member tagged `#a` must have a partner tagged `#b` (and vice versa); `not` forbids the two tags being partners (same tag: no two `#a` partners).
-- **`#a against #b` / `#a not against #b`** — opponent rules (both modes), symmetric: teams tagged `#a` must face teams tagged `#b` (and vice versa); `not` forbids the matchup.
-- **`equal games`** — spread games played evenly; measured by rounds missed while eligible so late joiners and paused players start level.
-- **`bench fairly`** — avoid benching someone twice in a row while avoidable, then rest whoever has gone longest without a rest.
-- **`not repeat partner`** (Doubles only) / **`not repeat opponent`** — avoid repeat pairings; unavoidable repeats spread evenly.
-- **`spread rule breaks`** — spread unavoidable soft-rule violations across players over rounds.
-- **`balance teams` / `balance matches`** — standings objectives: even combined strength across all teams in the round (`balance teams`, Doubles only) or close opponents within each match (`balance matches`). Strength is combined standings rank; scores are required before generating the next round while either objective is present.
-- `#a with #b` and `#a against #b` are mutual, so strict cross-club matches need only `#club1 against #club2`; a team carrying both tags requires its partner/opponent to satisfy both.
+- **`team: same <key>` / `team: different <key>`** (Doubles only) — the two partners must share / differ in the attribute; every active player needs the key (a missing value is a rule break).
+- **`match: same <key>` / `match: different <key>`** — same relation over every opposing pair: `different` means no opposing pair shares the value, `same` means every opposing pair shares it (all four players in Doubles, both sides in Fixed). Every active player needs the key.
+- **`team: key.value with key.value` / `... not with ...`** (Doubles only) — explicit partner rules, symmetric: every player carrying the first value must partner the second value (and vice versa); `not` forbids the partnership; same value forbids two such partners. Values may mix keys. Players without the key are unconstrained.
+- **`match: key.value against key.value` / `... not against ...`** — explicit opponent rules (both modes), symmetric: teams carrying the first value must face the second (and vice versa); `not` forbids the matchup. Players without the key are unconstrained.
+- **`team: balance` / `match: balance`** — standings objectives: even combined strength across all teams in the round (`team: balance`, Doubles only) or close opponents within each match (`match: balance`). Strength is combined standings rank; scores are required before generating the next round while either objective is present.
+- **`fair: time`** — spread games played evenly; measured by rounds missed while eligible so late joiners and paused players start level.
+- **`fair: bench`** — avoid benching someone twice in a row while avoidable, then rest whoever has gone longest without a rest.
+- **`fair: burden`** — spread unavoidable soft-rule violations across players over rounds.
+- **`team: not repeat partner`** (Doubles only) / **`match: not repeat opponent`** — avoid repeat pairings; unavoidable repeats spread evenly.
 
-Default prefill for a new tournament (Doubles; Fixed sides omits `not repeat partner`):
+Default prefill for a new tournament (Doubles; Fixed sides omits `team: not repeat partner`):
 
 ```
-equal games
-bench fairly
-not repeat partner
-not repeat opponent
-spread rule breaks
+fair: time
+fair: bench
+team: not repeat partner
+match: not repeat opponent
+fair: burden
 ```
 
-Insert your own rule above `not repeat partner` (Fixed sides: `not repeat opponent`) to outrank repeats, above `bench fairly` to outrank fairness. Fairness, repeat and balance rules cannot be `hard:`.
+Insert your own rule above `team: not repeat partner` (Fixed sides: `match: not repeat opponent`) to outrank repeats, above `fair: bench` to outrank fairness. Fair, repeat and balance rules cannot be hard.
 
-**Validation:** syntax errors and mode-mismatched rules (partner rules / `balance teams` in Fixed sides) block Start; rules referencing tags no active player has show a warning only.
+**Validation:** syntax errors, mode-mismatched rules (any `team:` rule in Fixed sides), and a `same`/`different` rule whose key some active player lacks are errors that block Start and round generation until fixed by labelling/pausing the player or changing the rule; explicit rules referencing a value no active player has show a warning only.
 
 ## Scheduling behaviour
 
@@ -64,8 +64,8 @@ Insert your own rule above `not repeat partner` (Fixed sides: `not repeat oppone
 - When the candidate space is small the best arrangement is found exactly; larger fields use time-capped randomized search plus a hard-rule feasibility search.
 - Every soft rule that counts violations reports them: each match card shows a single warning on the court-badge line when any rule is violated (red if hard). Click it for a human-readable list of the violations on that court.
 - Rules can be edited before Start and between rounds, applying only to future rounds. If hard rules force fewer legal matches than courts, the round simply has fewer matches.
-- In the last round, players on a side with no score yet and on the bench can be hand-edited: select two of them to swap. Violations (hard rules shown in red) and charges are recalculated with the rules and player tags that round was generated under; swapping locks for a side as soon as its score is entered, and swapping is only available in the last round. Scores remain editable in any round.
-- State is saved in localStorage (`rallyup-v6`). No legacy compatibility.
+- In the last round, players on a side with no score yet and on the bench can be hand-edited: select two of them to swap. Violations (hard rules shown in red) and charges are recalculated with the rules and player attributes that round was generated under; swapping locks for a side as soon as its score is entered, and swapping is only available in the last round. Scores remain editable in any round.
+- State is saved in localStorage (`rallyup-v7`). No legacy compatibility.
 
 ## Run
 

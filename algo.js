@@ -39,29 +39,35 @@ export function computeStandings(players, rounds) {
 
 export const TAG_RE = /^[\p{L}\p{N}_-]+$/u;
 
-function parseTagToken(token) {
-  if (!token || token[0] !== '#') return null;
-  const body = token.slice(1);
-  return TAG_RE.test(body) ? body.toLowerCase() : null;
+const cleanAttr = v => (typeof v === 'string' && TAG_RE.test(v) ? v.toLowerCase() : null);
+
+function parseDot(token) {
+  const i = token.indexOf('.');
+  if (i < 1 || i !== token.lastIndexOf('.')) return null;
+  const key = cleanAttr(token.slice(0, i)), value = cleanAttr(token.slice(i + 1));
+  return key && value ? { key, value } : null;
 }
+const dotText = t => `${t.key}.${t.value}`;
 
 // Rules are one per line, top to bottom = highest to lowest soft priority:
-//   [hard:] #a [not] with|against #b
-//   equal games | bench fairly | not repeat partner | not repeat opponent
-//   spread rule breaks | balance teams | balance matches
+//   team!:|match!:|fair!: <body>
+//   team|match: same|different <key>
+//   team: key.value [not] with key.value   match: key.value [not] against key.value
+//   team: balance | team: not repeat partner | match: balance | match: not repeat opponent
+//   fair: bench | fair: time | fair: burden
 const BUILTIN_RULES = {
-  'equal games': { type: 'equal-games', label: 'equal games' },
-  'bench fairly': { type: 'bench-fairly', label: 'bench fairly' },
-  'not repeat partner': { type: 'repeat-partner', label: 'not repeat partner' },
-  'not repeat opponent': { type: 'repeat-opponent', label: 'not repeat opponent' },
-  'spread rule breaks': { type: 'spread-breaks', label: 'spread rule breaks' },
-  'balance teams': { type: 'balance-teams', label: 'balance teams' },
-  'balance matches': { type: 'balance-matches', label: 'balance matches' },
+  'team:balance': { type: 'balance-teams', category: 'team', label: 'team: balance' },
+  'team:not repeat partner': { type: 'repeat-partner', category: 'team', label: 'team: not repeat partner' },
+  'match:balance': { type: 'balance-matches', category: 'match', label: 'match: balance' },
+  'match:not repeat opponent': { type: 'repeat-opponent', category: 'match', label: 'match: not repeat opponent' },
+  'fair:bench': { type: 'bench-fairly', category: 'fair', label: 'fair: bench' },
+  'fair:time': { type: 'equal-games', category: 'fair', label: 'fair: time' },
+  'fair:burden': { type: 'spread-breaks', category: 'fair', label: 'fair: burden' },
 };
 
-const DEFAULT_RULES = ['equal games', 'bench fairly', 'not repeat partner', 'not repeat opponent', 'spread rule breaks'];
+const DEFAULT_RULES = ['fair: time', 'fair: bench', 'team: not repeat partner', 'match: not repeat opponent', 'fair: burden'];
 export function defaultRules(mode = 'rotating') {
-  return DEFAULT_RULES.filter(n => mode !== 'fixed' || n !== 'not repeat partner').join('\n');
+  return DEFAULT_RULES.filter(n => mode !== 'fixed' || n !== 'team: not repeat partner').join('\n');
 }
 
 export function parseRules(text) {
@@ -71,59 +77,83 @@ export function parseRules(text) {
     const line = idx + 1;
     const trimmed = raw.trim();
     if (!trimmed) return;
-    let hard = false, body = trimmed;
-    const prefix = trimmed.match(/^hard\s*:\s*(.*)$/i);
-    if (prefix) { hard = true; body = prefix[1].trim(); }
+    const head = trimmed.match(/^(team|match|fair)(!)?:\s*(.*)$/i);
+    if (!head) { errors.push({ line, message: 'Rule must start with team:, match: or fair:' }); return; }
+    const category = head[1].toLowerCase();
+    const hard = !!head[2];
+    const body = head[3].trim();
     if (!body) { errors.push({ line, message: 'Missing rule' }); return; }
+    if (hard && category === 'fair') { errors.push({ line, message: 'Fair rules cannot be hard' }); return; }
+    const norm = body.toLowerCase().replace(/\s+/g, ' ');
+    const builtin = BUILTIN_RULES[`${category}:${norm}`];
+    if (builtin) {
+      if (hard) { errors.push({ line, message: 'Balance and repeat rules cannot be hard' }); return; }
+      rules.push({ type: builtin.type, category, hard: false, line, label: builtin.label });
+      return;
+    }
+    const rel = body.match(/^(same|different)\s+(\S+)$/i);
+    if (rel) {
+      if (category === 'fair') { errors.push({ line, message: 'Unknown rule' }); return; }
+      const key = cleanAttr(rel[2]);
+      if (!key) { errors.push({ line, message: 'Keys use letters, digits, _ or -' }); return; }
+      const kind = rel[1].toLowerCase();
+      rules.push({ type: kind, scope: category, key, hard, category, line, label: `${category}${hard ? '!' : ''}: ${kind} ${key}` });
+      return;
+    }
     const parts = body.split(/\s+/);
     const lower = parts.map(x => x.toLowerCase());
-    const t1 = parseTagToken(parts[0]);
-    const t2 = parseTagToken(parts[parts.length - 1]);
-    const looksTagged = parts[0][0] === '#' || parts[parts.length - 1][0] === '#';
-    let rule = null;
-    if (looksTagged) {
-      let neg = false, assoc = null;
-      if (parts.length === 3 && (lower[1] === 'with' || lower[1] === 'against')) assoc = lower[1];
-      else if (parts.length === 4 && lower[1] === 'not' && (lower[2] === 'with' || lower[2] === 'against')) { neg = true; assoc = lower[2]; }
-      if (!assoc) errors.push({ line, message: 'Expected #a [not] with|against #b' });
-      else if (!t1 || !t2) errors.push({ line, message: 'Tags use letters, digits, _ or - after #' });
-      else {
-        rule = { type: assoc, a: t1, b: t2, neg, hard, line, label: `#${t1}${neg ? ' not' : ''} ${assoc} #${t2}` };
-      }
-    } else {
-      const builtin = BUILTIN_RULES[lower.join(' ')];
-      if (!builtin) errors.push({ line, message: 'Unknown rule' });
-      else if (hard) errors.push({ line, message: 'Objectives cannot be hard' });
-      else rule = { type: builtin.type, hard: false, line, label: builtin.label };
+    let neg = false, assoc = null;
+    if (parts.length === 3 && (lower[1] === 'with' || lower[1] === 'against')) assoc = lower[1];
+    else if (parts.length === 4 && lower[1] === 'not' && (lower[2] === 'with' || lower[2] === 'against')) { neg = true; assoc = lower[2]; }
+    if (!assoc) { errors.push({ line, message: 'Unknown rule' }); return; }
+    if ((category === 'team' && assoc !== 'with') || (category === 'match' && assoc !== 'against')) {
+      errors.push({ line, message: category === 'team' ? 'team rules use with' : 'match rules use against' });
+      return;
     }
-    if (rule) rules.push(rule);
+    const a = parseDot(parts[0]), b = parseDot(parts[parts.length - 1]);
+    if (!a || !b) { errors.push({ line, message: 'Values use key.value with letters, digits, _ or -' }); return; }
+    rules.push({
+      type: assoc, neg, a, b, hard, category, line,
+      label: `${category}${hard ? '!' : ''}: ${dotText(a)}${neg ? ' not' : ''} ${assoc} ${dotText(b)}`,
+    });
   });
   return { rules, errors };
 }
 
-export function validateRules(state, parsed = parseRules(state.rules)) {
+export function validateRules(state, parsed = parseRules(state.rules), opts = {}) {
   const mode = state.mode === 'fixed' ? 'fixed' : 'rotating';
   const errors = [...parsed.errors];
   for (const r of parsed.rules) {
-    if (mode === 'fixed' && (r.type === 'with' || r.type === 'repeat-partner')) {
-      errors.push({ line: r.line, message: 'Partner rules require Doubles' });
-    } else if (mode === 'fixed' && r.type === 'balance-teams') {
-      errors.push({ line: r.line, message: 'balance teams requires Doubles' });
-    }
+    if (mode === 'fixed' && r.category === 'team') errors.push({ line: r.line, message: 'Team rules require Doubles' });
   }
-  const activeTags = new Set();
-  for (const p of state.players || []) {
-    if ((state.paused || []).includes(p.id)) continue;
-    for (const t of p.tags || []) activeTags.add(t);
-  }
-  const missing = new Map();
-  for (const r of parsed.rules) {
-    for (const t of [r.a, r.b]) {
-      if (t && !activeTags.has(t) && !missing.has(t)) missing.set(t, r.line);
-    }
-  }
+  const active = (state.players || []).filter(p => !(state.paused || []).includes(p.id));
   const unit = mode === 'fixed' ? 'side' : 'player';
-  const warnings = [...missing].map(([tag, line]) => ({ line, message: `No active ${unit} has #${tag}` }));
+  const warnings = [];
+  const seenKey = new Set(), seenVal = new Set();
+  const names = list => {
+    const shown = list.slice(0, 3).join(', ');
+    return list.length > 3 ? `${shown} and ${list.length - 3} more` : shown;
+  };
+  for (const r of parsed.rules) {
+    if (r.type === 'same' || r.type === 'different') {
+      if (seenKey.has(r.key)) continue;
+      seenKey.add(r.key);
+      if (opts.skipRoster) continue;
+      const missing = active.filter(p => p.keys?.[r.key] === undefined).map(p => p.name);
+      if (missing.length) {
+        errors.push({ line: r.line, message: `${missing.length} active ${unit}${missing.length === 1 ? '' : 's'} ${missing.length === 1 ? 'has' : 'have'} no ${r.key}: ${names(missing)}` });
+      }
+    } else if (r.type === 'with' || r.type === 'against') {
+      for (const tok of [r.a, r.b]) {
+        const id = dotText(tok);
+        if (seenVal.has(id)) continue;
+        seenVal.add(id);
+        if (!active.some(p => p.keys?.[tok.key] === tok.value)) {
+          warnings.push({ line: r.line, message: `No active ${unit} has ${id}` });
+        }
+      }
+    }
+  }
   return { errors, warnings };
 }
 
@@ -268,56 +298,78 @@ export function canGenerate(state) {
   return (state.courts ?? 2) >= 1 && activeUnits(state).length >= minActiveUnits(state);
 }
 
-function teamHas(team, tag, hasTag) {
-  return team.some(id => hasTag(id, tag));
-}
+const tokenHas = (id, tok, getAttr) => getAttr(id, tok.key) === tok.value;
+const teamHas = (team, tok, getAttr) => team.some(id => tokenHas(id, tok, getAttr));
 
-function withOffends(rule, team, hasTag) {
+function withOffends(rule, team, getAttr) {
   if (team.length < 2) return false;
   const [x, y] = team;
-  const xa = hasTag(x, rule.a), xb = hasTag(x, rule.b);
-  const ya = hasTag(y, rule.a), yb = hasTag(y, rule.b);
+  const xa = tokenHas(x, rule.a, getAttr), xb = tokenHas(x, rule.b, getAttr);
+  const ya = tokenHas(y, rule.a, getAttr), yb = tokenHas(y, rule.b, getAttr);
   return rule.neg
     ? (xa && yb) || (ya && xb)
     : (xa && !yb) || (xb && !ya) || (ya && !xb) || (yb && !xa);
 }
 
-function againstOffence(rule, A, B, hasTag) {
+function againstOffence(rule, A, B, getAttr) {
   if (!rule.neg) {
-    const offA = (teamHas(A, rule.a, hasTag) && !teamHas(B, rule.b, hasTag)) ||
-      (teamHas(A, rule.b, hasTag) && !teamHas(B, rule.a, hasTag));
-    const offB = (teamHas(B, rule.a, hasTag) && !teamHas(A, rule.b, hasTag)) ||
-      (teamHas(B, rule.b, hasTag) && !teamHas(A, rule.a, hasTag));
+    const offA = (teamHas(A, rule.a, getAttr) && !teamHas(B, rule.b, getAttr)) ||
+      (teamHas(A, rule.b, getAttr) && !teamHas(B, rule.a, getAttr));
+    const offB = (teamHas(B, rule.a, getAttr) && !teamHas(A, rule.b, getAttr)) ||
+      (teamHas(B, rule.b, getAttr) && !teamHas(A, rule.a, getAttr));
     return { offA, offB };
   }
-  const both = (teamHas(A, rule.a, hasTag) && teamHas(B, rule.b, hasTag)) ||
-    (teamHas(A, rule.b, hasTag) && teamHas(B, rule.a, hasTag));
+  const both = (teamHas(A, rule.a, getAttr) && teamHas(B, rule.b, getAttr)) ||
+    (teamHas(A, rule.b, getAttr) && teamHas(B, rule.a, getAttr));
   return { offA: both, offB: both };
 }
 
-// Round tag snapshots are plain { id: [tag] } objects; anything else falls back to live players.
+// Round key snapshots are plain { id: { key: value } } objects; anything else falls back to live players.
 function roundSnapshot(round) {
-  return round?.tags && typeof round.tags === 'object' && !Array.isArray(round.tags) ? round.tags : null;
+  return round?.keys && typeof round.keys === 'object' && !Array.isArray(round.keys) ? round.keys : null;
 }
 
-function tagHasher(snapshot, state) {
-  const tagSets = snapshot
-    ? new Map(Object.entries(snapshot).map(([id, tags]) => [id, new Set(tags || [])]))
-    : new Map((state?.players || []).map(p => [p.id, new Set(p.tags || [])]));
-  return (id, tag) => !!tagSets.get(id)?.has(tag);
+function attrGetter(snapshot, state) {
+  const map = snapshot
+    ? new Map(Object.entries(snapshot).map(([id, keys]) => [id, keys && typeof keys === 'object' ? keys : {}]))
+    : new Map((state?.players || []).map(p => [p.id, p.keys || {}]));
+  return (id, key) => map.get(id)?.[key];
 }
 
-// marks, when given, collects per-match/per-side { rule, count } entries for roundViolationMarks.
-function countRuleViolations(rule, matches, hasTag, history, marks = null) {
+// Team-scope relative rule: missing values are offences; otherwise compare the partners.
+function teamRelOffence(rule, team, getAttr) {
+  if (team.length < 2) return null;
+  const missing = team.filter(id => getAttr(id, rule.key) === undefined);
+  if (missing.length) return { missing };
+  const vals = team.map(id => getAttr(id, rule.key));
+  const allSame = vals.every(v => v === vals[0]);
+  return (rule.type === 'same' ? !allSame : allSame) ? {} : null;
+}
+
+// Match-scope relative rule over every opposing pair: missing values are offences.
+function matchRelOffence(rule, A, B, getAttr) {
+  const missing = [...A, ...B].filter(id => getAttr(id, rule.key) === undefined);
+  if (missing.length) return { missing };
+  for (const x of A) for (const y of B) {
+    const eq = getAttr(x, rule.key) === getAttr(y, rule.key);
+    if (rule.type === 'same' ? !eq : eq) return {};
+  }
+  return null;
+}
+
+// marks, when given, collects per-match/per-side { rule, count, ... } entries for roundViolationMarks.
+function countRuleViolations(rule, matches, getAttr, history, marks = null) {
   let count = 0;
   const unitCharges = [];
   const addCharge = (team, n = 1) => unitCharges.push([team, n]);
-  const mark = (mi, where, n = 1) => { if (marks) marks[mi][where].push({ rule, count: n }); };
+  const mark = (mi, where, n = 1, extra = null) => {
+    if (marks) marks[mi][where].push({ rule, count: n, ...(extra || {}) });
+  };
 
   if (rule.type === 'with') {
     matches.forEach((m, mi) => {
       for (const side of ['a', 'b']) {
-        if (withOffends(rule, m[side], hasTag)) {
+        if (withOffends(rule, m[side], getAttr)) {
           count++;
           addCharge(m[side]);
           mark(mi, side);
@@ -326,7 +378,7 @@ function countRuleViolations(rule, matches, hasTag, history, marks = null) {
     });
   } else if (rule.type === 'against') {
     matches.forEach((m, mi) => {
-      const { offA, offB } = againstOffence(rule, m.a, m.b, hasTag);
+      const { offA, offB } = againstOffence(rule, m.a, m.b, getAttr);
       if (offA || offB) {
         mark(mi, 'match');
         if (rule.neg) { count++; addCharge(m.a); addCharge(m.b); }
@@ -337,6 +389,33 @@ function countRuleViolations(rule, matches, hasTag, history, marks = null) {
         }
       }
     });
+  } else if (rule.type === 'same' || rule.type === 'different') {
+    if (rule.scope === 'team') {
+      matches.forEach((m, mi) => {
+        for (const side of ['a', 'b']) {
+          const off = teamRelOffence(rule, m[side], getAttr);
+          if (off) {
+            count++;
+            addCharge(m[side]);
+            mark(mi, side, 1, off.missing ? { kind: 'missing', missing: off.missing } : null);
+          }
+        }
+      });
+    } else {
+      matches.forEach((m, mi) => {
+        const off = matchRelOffence(rule, m.a, m.b, getAttr);
+        if (!off) return;
+        count++;
+        if (off.missing) {
+          if (m.a.some(id => off.missing.includes(id))) addCharge(m.a);
+          if (m.b.some(id => off.missing.includes(id))) addCharge(m.b);
+          mark(mi, 'match', 1, { kind: 'missing', missing: off.missing });
+        } else {
+          addCharge(m.a); addCharge(m.b);
+          mark(mi, 'match');
+        }
+      });
+    }
   } else if (rule.type === 'repeat-partner') {
     matches.forEach((m, mi) => {
       for (const side of ['a', 'b']) {
@@ -348,21 +427,25 @@ function countRuleViolations(rule, matches, hasTag, history, marks = null) {
   } else if (rule.type === 'repeat-opponent') {
     matches.forEach((m, mi) => {
       let n = 0;
-      for (const x of m.a) for (const y of m.b) n += history.opp(x, y);
-      if (n) { count += n; addCharge(m.a, n); addCharge(m.b, n); mark(mi, 'match', n); }
+      const met = marks ? [] : null;
+      for (const x of m.a) for (const y of m.b) {
+        const k = history.opp(x, y);
+        if (k) { n += k; if (met) met.push([x, y, k]); }
+      }
+      if (n) { count += n; addCharge(m.a, n); addCharge(m.b, n); mark(mi, 'match', n, met ? { met } : null); }
     });
   }
   return { count, unitCharges };
 }
 
 // Attribute each rule break to a match (against / repeat-opponent rules) or a side
-// (with / repeat-partner rules), using the round's rules/tags snapshot and prior rounds.
+// (with / repeat-partner rules), using the round's rules/keys snapshot and prior rounds.
 export function roundViolationMarks(round, state, priorRounds = []) {
   const matches = round?.matches || [];
-  const hasTag = tagHasher(roundSnapshot(round), state);
+  const getAttr = attrGetter(roundSnapshot(round), state);
   const marks = matches.map(() => ({ match: [], a: [], b: [] }));
   const history = pairHistory(priorRounds);
-  for (const r of parseRules(round?.rules || '').rules) countRuleViolations(r, matches, hasTag, history, marks);
+  for (const r of parseRules(round?.rules || '').rules) countRuleViolations(r, matches, getAttr, history, marks);
   return marks;
 }
 
@@ -379,7 +462,7 @@ function balanceValue(rule, strengths) {
 }
 
 function makeEvaluator(ctx) {
-  const { rules, hasTag, history, ranks, activeIds, missed, preferPlay, lastBench, histBurden } = ctx;
+  const { rules, getAttr, history, ranks, activeIds, missed, preferPlay, lastBench, histBurden } = ctx;
   const strength = team => team.reduce((s, id) => s + (ranks.get(id) || 0), 0);
 
   // Each rule contributes one block of cost entries, blocks compared in rule order.
@@ -418,7 +501,7 @@ function makeEvaluator(ctx) {
       } else if (r.type === 'spread-breaks') {
         blocks.push(null); // filled in once all charges are known
       } else {
-        const { count, unitCharges } = countRuleViolations(r, matches, hasTag, history);
+        const { count, unitCharges } = countRuleViolations(r, matches, getAttr, history);
         if (r.hard) {
           if (!count) continue;
           if (!outcomes) return null;
@@ -442,9 +525,11 @@ function makeEvaluator(ctx) {
 }
 
 // Find a hard-feasible round for large fields when random sampling misses it.
-function makeHardFinder(activeIds, mode, hardRules, hasTag) {
+function makeHardFinder(activeIds, mode, hardRules, getAttr) {
   const withRules = hardRules.filter(r => r.type === 'with');
+  const teamRel = hardRules.filter(r => (r.type === 'same' || r.type === 'different') && r.scope === 'team');
   const againstRules = hardRules.filter(r => r.type === 'against');
+  const matchRel = hardRules.filter(r => (r.type === 'same' || r.type === 'different') && r.scope === 'match');
   let units;
   if (mode === 'fixed') {
     units = activeIds.map(id => [id]);
@@ -453,14 +538,17 @@ function makeHardFinder(activeIds, mode, hardRules, hasTag) {
     for (let i = 0; i < activeIds.length; i++) {
       for (let j = i + 1; j < activeIds.length; j++) {
         const team = [activeIds[i], activeIds[j]];
-        if (!withRules.some(r => withOffends(r, team, hasTag))) units.push(team);
+        if (withRules.some(r => withOffends(r, team, getAttr))) continue;
+        if (teamRel.some(r => teamRelOffence(r, team, getAttr))) continue;
+        units.push(team);
       }
     }
   }
-  const compatible = (a, b) => !againstRules.some(r => {
-    const { offA, offB } = againstOffence(r, a, b, hasTag);
-    return offA || offB;
-  });
+  const compatible = (a, b) =>
+    !againstRules.some(r => {
+      const { offA, offB } = againstOffence(r, a, b, getAttr);
+      return offA || offB;
+    }) && !matchRel.some(r => matchRelOffence(r, a, b, getAttr));
 
   return function find(k, rng) {
     if (units.length < 2 * k) return null;
@@ -505,10 +593,10 @@ function makeHardFinder(activeIds, mode, hardRules, hasTag) {
 }
 
 // Shared by generation and manual-edit re-checks so both judge rules identically.
-function buildContext(state, rounds, rulesText = state.rules, tagSnapshot = null) {
+function buildContext(state, rounds, rulesText = state.rules, keySnapshot = null) {
   const text = rulesText || '';
   const parsed = parseRules(text);
-  const validation = validateRules(state, parsed);
+  const validation = validateRules(state, parsed, { skipRoster: !!keySnapshot });
   if (validation.errors.length) return null;
   const mode = state.mode === 'fixed' ? 'fixed' : 'rotating';
   const active = activeUnits(state);
@@ -518,45 +606,59 @@ function buildContext(state, rounds, rulesText = state.rules, tagSnapshot = null
   const hardRules = rules.filter(r => r.hard);
 
   const counts = new Map();
-  const eligible = new Map();
   const lastBench = new Map();
   const histBurden = new Map();
+  // Rounds missed while eligible, seeded across late joiners and returning players
+  // so they start level with the current roster instead of entering with a 0 backlog.
+  const missed = new Map(activeIds.map(id => [id, 0]));
+  const wasPresent = new Map(activeIds.map(id => [id, false]));
   rounds.forEach((r, i) => {
     const present = new Set(r.bench || []);
+    const played = new Set();
     for (const m of r.matches) {
-      for (const id of m.a) { counts.set(id, (counts.get(id) || 0) + 1); present.add(id); }
-      for (const id of m.b) { counts.set(id, (counts.get(id) || 0) + 1); present.add(id); }
+      for (const id of m.a) { counts.set(id, (counts.get(id) || 0) + 1); present.add(id); played.add(id); }
+      for (const id of m.b) { counts.set(id, (counts.get(id) || 0) + 1); present.add(id); played.add(id); }
     }
-    for (const id of present) eligible.set(id, (eligible.get(id) || 0) + 1);
     for (const id of r.bench || []) lastBench.set(id, i + 1);
+    const here = activeIds.filter(id => present.has(id));
+    const level = here.reduce((max, id) => (wasPresent.get(id) ? Math.max(max, missed.get(id)) : max), 0);
+    for (const id of here) {
+      if (!wasPresent.get(id)) missed.set(id, level);
+      if (!played.has(id)) missed.set(id, missed.get(id) + 1);
+      wasPresent.set(id, true);
+    }
+    for (const id of activeIds) if (!present.has(id)) wasPresent.set(id, false);
     for (const [id, n] of Object.entries(r.charges || {})) {
       if (Number.isInteger(n) && n > 0) histBurden.set(id, (histBurden.get(id) || 0) + n);
     }
   });
-  // Rounds missed while eligible, so late joiners and paused players start level.
-  const missed = new Map(activeIds.map(id => [id, (eligible.get(id) || 0) - (counts.get(id) || 0)]));
-  // Anyone absent from the latest round (new or back from a pause) counts as just rested.
   const lastRound = rounds[rounds.length - 1];
-  if (lastRound) {
-    const present = new Set([...(lastRound.bench || []), ...lastRound.matches.flatMap(m => [...m.a, ...m.b])]);
-    for (const id of activeIds) if (!present.has(id)) lastBench.set(id, rounds.length);
+  const presentLast = lastRound
+    ? new Set([...(lastRound.bench || []), ...lastRound.matches.flatMap(m => [...m.a, ...m.b])])
+    : null;
+  if (presentLast) {
+    // Anyone absent from the latest round (new or back from a pause) counts as just rested.
+    for (const id of activeIds) if (!presentLast.has(id)) lastBench.set(id, rounds.length);
+    const peers = activeIds.filter(id => presentLast.has(id));
+    const level = peers.reduce((m, id) => Math.max(m, missed.get(id)), 0);
+    for (const id of activeIds) if (!presentLast.has(id)) missed.set(id, level);
   }
   const preferPlay = new Set(rounds.length ? (rounds[rounds.length - 1].bench || []) : []);
   const history = pairHistory(rounds);
-  const hasTag = tagHasher(tagSnapshot, state);
+  const getAttr = attrGetter(keySnapshot, state);
   const standings = computeStandings(active, rounds);
   const ranks = new Map(standings.map(row => [row.id, row.rank]));
   const evaluate = makeEvaluator({
-    rules, hasTag, history, ranks, activeIds, missed, preferPlay, lastBench, histBurden,
+    rules, getAttr, history, ranks, activeIds, missed, preferPlay, lastBench, histBurden,
   });
-  return { mode, active, activeIds, activeSet, evaluate, counts, rules, rulesText: text, hardRules, hasTag };
+  return { mode, active, activeIds, activeSet, evaluate, counts, rules, rulesText: text, hardRules, getAttr };
 }
 
 export function generateRound(state, rng = Math.random) {
   const rounds = state.rounds || [];
   const ctx = buildContext(state, rounds);
   if (!ctx) return null;
-  const { mode, active, activeIds, activeSet, evaluate, counts, rulesText, hardRules, hasTag } = ctx;
+  const { mode, active, activeIds, activeSet, evaluate, counts, rulesText, hardRules, getAttr } = ctx;
   const maxK = Math.floor(Math.min(state.courts ?? 2, Math.floor(active.length / (mode === 'fixed' ? 2 : 4))));
   if (maxK < 1) return null;
   let findHard = null;
@@ -576,7 +678,7 @@ export function generateRound(state, rng = Math.random) {
     } else {
       for (let trial = 0; trial < SAMPLE_TRIALS; trial++) consider(sampleCandidate(activeIds, k, mode, counts, rng));
       if (!best && hardRules.length) {
-        if (!findHard) findHard = makeHardFinder(activeIds, mode, hardRules, hasTag);
+        if (!findHard) findHard = makeHardFinder(activeIds, mode, hardRules, getAttr);
         for (let trial = 0; trial < SAMPLE_TRIALS; trial++) {
           const matches = findHard(k, rng);
           if (!matches) break;
@@ -595,7 +697,7 @@ export function generateRound(state, rng = Math.random) {
       violations: res.outcomes || [],
       charges,
       rules: rulesText,
-      tags: Object.fromEntries((state.players || []).map(p => [p.id, (p.tags || []).slice()])),
+      keys: Object.fromEntries((state.players || []).map(p => [p.id, { ...(p.keys || {}) }])),
     };
   }
   return null;
