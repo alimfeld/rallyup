@@ -4,6 +4,7 @@ import { hasScore } from './standings.js';
 
 export const STORE_KEY = 'rallyup-v7';
 export const BACKUP_KEY = 'rallyup-v7-damaged';
+export const UNDO_KEY = 'rallyup-v7-undo';
 
 // --- persisted schema ---
 
@@ -221,4 +222,17 @@ export function importState(text) {
   const parsed = parseState(raw);
   if (parsed.damaged) return { error: 'That file does not contain valid RallyUp data.' };
   return { state: parsed };
+}
+
+/**
+ * @param {string | null | undefined} raw
+ * @returns {import('./types').UndoEntry | null}
+ */
+export function parseUndoEntry(raw) {
+  try {
+    const e = JSON.parse(raw || 'null');
+    if (!e || typeof e.state !== 'string' || typeof e.label !== 'string') return null;
+    if (parseState(e.state).damaged) return null;
+    return { state: e.state, label: e.label };
+  } catch { return null; }
 }

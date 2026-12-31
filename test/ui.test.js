@@ -4,7 +4,7 @@ import { emptyState, addPlayers, setRulesText, parseEntryLine } from '../src/mod
 import { defaultRules } from '../src/rules.js';
 import { createApp, reduce, derived, screenOf, hashFor, canUndo, UNDO_LIMIT, initialView } from '../src/ui.js';
 import { roundViolationMarksAll } from '../src/derive.js';
-import { parseState } from '../src/storage.js';
+import { parseState, serializeState } from '../src/storage.js';
 
 const addPlayersByName = (s, names) => addPlayers(s, names.map(name => ({ name, keys: {} })));
 
@@ -160,6 +160,73 @@ test('undo stack is capped and external state clears it', () => {
   assert.equal(screenOf(app), 'setup');
   // sanitises stale view selections
   assert.equal(app.view.selected, null);
+});
+
+test('score and rules edits undo per focus session and do not roll back other fields', () => {
+  let app = startedApp();
+  app = reduce(app, { type: 'nextRound', seed: 1 });
+  const before = app.state.rounds[0].matches[0].sa;
+  const stackBefore = app.undo.length;
+  app = reduce(app, { type: 'score', ri: 0, mi: 0, side: 'a', raw: '1' });
+  app = reduce(app, { type: 'score', ri: 0, mi: 0, side: 'a', raw: '11' });
+  assert.equal(app.undo.length, stackBefore + 1);
+  assert.equal(app.undo[app.undo.length - 1].label, 'change score');
+  app = reduce(app, { type: 'endEdit' });
+  app = reduce(app, { type: 'score', ri: 0, mi: 0, side: 'b', raw: '5' });
+  assert.equal(app.undo.length, stackBefore + 2);
+  app = reduce(app, { type: 'undo' });
+  assert.equal(app.state.rounds[0].matches[0].sb, undefined);
+  assert.equal(app.state.rounds[0].matches[0].sa, 11);
+  app = reduce(app, { type: 'undo' });
+  assert.equal(app.state.rounds[0].matches[0].sa, before);
+
+  const rulesBefore = app.state.rulesText;
+  app = reduce(app, { type: 'rulesInput', value: 'fair: time' });
+  app = reduce(app, { type: 'rulesInput', value: 'fair: time\nfair: bench' });
+  assert.equal(app.undo[app.undo.length - 1].label, 'edit rules');
+  const afterRules = app.state.rulesText;
+  app = reduce(app, { type: 'endEdit' });
+  app = reduce(app, { type: 'playerInput', value: 'P1' });
+  app = reduce(app, { type: 'submitPlayer' });
+  assert.equal(app.state.players.length, 5);
+  app = reduce(app, { type: 'undo' });
+  assert.equal(app.state.players.length, 4);
+  assert.equal(app.state.rulesText, afterRules);
+  app = reduce(app, { type: 'undo' });
+  assert.equal(app.state.rulesText, rulesBefore);
+});
+
+test('destructive actions toast with undo label; toast clears on next change and confirms undo', () => {
+  let app = startedApp();
+  app = reduce(app, { type: 'nextRound', seed: 2 });
+  app = reduce(app, { type: 'deleteRound', ri: 0 });
+  assert.equal(app.view.toast.text, 'Deleted round 1');
+  assert.equal(app.view.toast.undoable, true);
+  assert.equal(app.undo[app.undo.length - 1].label, 'delete round 1');
+  app = reduce(app, { type: 'undo' });
+  assert.equal(app.state.rounds.length, 1);
+  assert.equal(app.view.toast.text, 'Undid: delete round 1');
+  assert.equal(app.view.toast.undoable, false);
+  app = reduce(app, { type: 'togglePause', id: app.state.players[0].id });
+  assert.equal(app.view.toast, null);
+  app = reduce(app, { type: 'removePlayer', id: app.state.players[1].id });
+  assert.equal(app.view.toast.text, 'Removed B');
+  app = reduce(app, { type: 'dismissToast', seq: app.view.toast.seq });
+  assert.equal(app.view.toast, null);
+});
+
+test('import pushes the pre-import state onto undo instead of clearing it', () => {
+  let app = startedApp();
+  app = reduce(app, { type: 'nextRound', seed: 1 });
+  const before = serializeState(app.state);
+  const incoming = emptyState();
+  incoming.players = [{ id: 'x1', name: 'X', keys: {} }];
+  app = reduce(app, { type: 'importState', state: incoming });
+  assert.equal(app.state.players[0].name, 'X');
+  assert.equal(app.view.toast.text, 'Imported tournament');
+  assert.equal(app.undo[app.undo.length - 1].label, 'import tournament');
+  app = reduce(app, { type: 'undo' });
+  assert.equal(serializeState(app.state), before);
 });
 
 test('derived snapshot matches direct derivations and is cached per state object', () => {

@@ -1,5 +1,5 @@
 import { emptyState } from './model.js';
-import { STORE_KEY, BACKUP_KEY, parseState, serializeState } from './storage.js';
+import { STORE_KEY, BACKUP_KEY, UNDO_KEY, parseState, parseUndoEntry, serializeState } from './storage.js';
 import { createApp, reduce, hashFor } from './ui.js';
 import { mountApp } from './app.js';
 
@@ -16,11 +16,32 @@ function load() {
 
 const readHash = () => { try { return location.hash; } catch { return ''; } };
 
+function loadUndo() {
+  try {
+    const entry = parseUndoEntry(localStorage.getItem(UNDO_KEY));
+    return entry ? [entry] : [];
+  } catch { return []; }
+}
+
 let app = reduce(createApp(load()), { type: 'route', hash: readHash() });
+const restoredUndo = loadUndo();
+if (restoredUndo.length) app = { ...app, undo: restoredUndo };
 const listeners = new Set();
 /** @type {ReturnType<typeof setTimeout> | null} */
 let saveTimer = null;
 let lastSaved = serializeState(app.state);
+const undoJson = u => (u.length ? JSON.stringify(u[u.length - 1]) : '');
+let lastUndo = undoJson(app.undo);
+
+function saveUndo() {
+  const json = undoJson(app.undo);
+  if (json === lastUndo) return;
+  lastUndo = json;
+  try {
+    if (json) localStorage.setItem(UNDO_KEY, json);
+    else localStorage.removeItem(UNDO_KEY);
+  } catch {}
+}
 
 function flushSave() {
   if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
@@ -52,6 +73,7 @@ function dispatch(action) {
   const next = reduce(app, action);
   if (next === app) return;
   app = next;
+  saveUndo();
   if (app.state !== prevState) queueSave();
   syncHash();
   for (const fn of listeners) fn(app);

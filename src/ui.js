@@ -1,13 +1,12 @@
 import {
   emptyState, parseEntryLine, parseEntryLines, addPlayers, editPlayer, removePlayer, togglePaused,
   setMode, setScore, setRulesText, rulesInfo, blockReason, footerState, minUnitsHint, parseRoute,
-  parseSlot, entryText, clampCourts, MODES,
+  parseSlot, entryText, clampCourts, MODES, unit, plural,
 } from './model.js';
 import { defaultRules, labelOf } from './rules.js';
 import { parseState, serializeState } from './storage.js';
-import { generateRound, swapRound, rngFromSeed, canGenerate } from './schedule.js';
+import { generateRound, swapRound, rngFromSeed } from './schedule.js';
 import { roundViolationMarksAll } from './derive.js';
-import { hasScore } from './standings.js';
 
 export const UNDO_LIMIT = 20;
 export const randomSeed = () => Math.floor(Math.random() * 0x100000000);
@@ -18,6 +17,7 @@ export function initialView() {
     screen: 'setup', editingId: null, selected: null, addError: '', errorMsg: '',
     playerInput: '', rulesHelpOpen: false, violationsAt: null,
     standingsAttr: null, standingsFilter: null, saveFailed: false,
+    editKey: null, toast: null,
     fx: { seq: 0, focus: null, scrollTop: false },
   };
 }
@@ -77,8 +77,12 @@ function nextApp(app) {
   return { state: { ...app.state }, view: { ...app.view }, undo: app.undo };
 }
 
-function pushUndo(next, app) {
-  next.undo = [...app.undo, serializeState(app.state)].slice(-UNDO_LIMIT);
+function pushUndo(next, app, label) {
+  next.undo = [...app.undo, { state: serializeState(app.state), label }].slice(-UNDO_LIMIT);
+}
+
+function showToast(next, text, undoable = false) {
+  next.view.toast = { seq: (next.view.toast?.seq || 0) + 1, text, undoable };
 }
 
 const clonePlayers = state => state.players.map(p => ({ ...p, keys: { ...(p.keys || {}) } }));
@@ -107,7 +111,7 @@ function sanitizeView(v, s) {
  * @param {import('./types').Action} action
  * @returns {import('./types').App}
  */
-export function reduce(app, action) {
+function applyAction(app, action) {
   const { state, view } = app;
   switch (action.type) {
     case 'route': {
@@ -125,9 +129,12 @@ export function reduce(app, action) {
       return next;
     }
     case 'rulesInput': {
+      if (action.value === state.rulesText) return app;
       const next = nextApp(app);
       setRulesText(next.state, action.value);
       next.view.errorMsg = '';
+      if (view.editKey !== 'rules') pushUndo(next, app, 'edit rules');
+      next.view.editKey = 'rules';
       return next;
     }
     case 'playerInput': {
@@ -158,7 +165,7 @@ export function reduce(app, action) {
         view: { ...view, editingId: null, addError: '', errorMsg: '', playerInput: '' },
         undo: app.undo,
       };
-      pushUndo(next, app);
+      pushUndo(next, app, view.editingId ? `edit ${parsed.name}` : `add ${parsed.name}`);
       setFx(next.view, { kind: 'entry' });
       return next;
     }
@@ -175,23 +182,26 @@ export function reduce(app, action) {
         view: { ...view, editingId: null, addError: '', errorMsg: '', playerInput: '' },
         undo: app.undo,
       };
-      pushUndo(next, app);
+      pushUndo(next, app, `paste ${entries.length} ${unit(state)}${plural(entries.length)}`);
       setFx(next.view, { kind: 'entry' });
       return next;
     }
     case 'clearPlayers': {
       if (!state.players.length) return app;
+      const n = state.players.length;
       const next = {
         state: { ...state, players: [], paused: [] },
         view: { ...view, editingId: null, addError: '', errorMsg: '', playerInput: '' },
         undo: app.undo,
       };
-      pushUndo(next, app);
+      pushUndo(next, app, `delete all ${n} ${unit(state)}${plural(n)}`);
+      showToast(next, `Deleted all ${n} ${unit(state)}${plural(n)}`, true);
       setFx(next.view, { kind: 'id', id: 'setup-heading' });
       return next;
     }
     case 'removePlayer': {
-      if (!state.players.some(p => p.id === action.id)) return app;
+      const p = state.players.find(x => x.id === action.id);
+      if (!p) return app;
       const draft = { ...state, players: clonePlayers(state) };
       removePlayer(draft, action.id);
       const next = {
@@ -202,13 +212,15 @@ export function reduce(app, action) {
         },
         undo: app.undo,
       };
-      pushUndo(next, app);
+      pushUndo(next, app, `remove ${p.name}`);
+      showToast(next, `Removed ${p.name}`, true);
       setFx(next.view, { kind: 'id', id: 'setup-heading' });
       return next;
     }
     case 'togglePause': {
       const p = state.players.find(x => x.id === action.id);
       if (!p) return app;
+      const wasPaused = state.paused.includes(action.id);
       const draft = { ...state, paused: [...state.paused] };
       togglePaused(draft, action.id);
       const next = {
@@ -216,7 +228,7 @@ export function reduce(app, action) {
         view: { ...view, editingId: null, addError: '', errorMsg: '' },
         undo: app.undo,
       };
-      pushUndo(next, app);
+      pushUndo(next, app, `${wasPaused ? 'resume' : 'pause'} ${p.name}`);
       return next;
     }
     case 'setMode': {
@@ -224,7 +236,7 @@ export function reduce(app, action) {
       const draft = { ...state };
       setMode(draft, action.mode);
       const next = { state: draft, view: { ...view, errorMsg: '' }, undo: app.undo };
-      pushUndo(next, app);
+      pushUndo(next, app, 'change format');
       return next;
     }
     case 'setCourts': {
@@ -233,13 +245,17 @@ export function reduce(app, action) {
       const next = {
         state: { ...state, courts }, view: { ...view, errorMsg: '' }, undo: app.undo,
       };
-      pushUndo(next, app);
+      pushUndo(next, app, 'change courts');
       return next;
     }
     case 'score': {
+      if (!state.rounds[action.ri]?.matches[action.mi]) return app;
+      const key = `score:${action.ri}:${action.mi}:${action.side}`;
       const draft = { ...state };
+      const next = { state: draft, view: { ...view, errorMsg: '', editKey: key }, undo: app.undo };
+      if (view.editKey !== key) pushUndo(next, app, 'change score');
       setScore(draft, action.ri, action.mi, action.side, action.raw);
-      return { state: draft, view: { ...view, errorMsg: '' }, undo: app.undo };
+      return next;
     }
     case 'nextRound': {
       const info = rulesInfo(state);
@@ -255,7 +271,7 @@ export function reduce(app, action) {
         view: { ...view, selected: null, screen: 'play', errorMsg: '' },
         undo: app.undo,
       };
-      pushUndo(next, app);
+      pushUndo(next, app, `generate round ${draft.rounds.length}`);
       setFx(next.view, { kind: 'round', ri: draft.rounds.length - 1 }, true);
       return next;
     }
@@ -273,7 +289,7 @@ export function reduce(app, action) {
           draft.rounds[ri] = cloned;
           if (swapRound(draft, ri, parseSlot(view.selected.slot), parseSlot(slot))) {
             const next = { state: draft, view: { ...view, selected: null, errorMsg: '' }, undo: app.undo };
-            pushUndo(next, app);
+            pushUndo(next, app, 'swap players');
             setFx(next.view, { kind: 'slot', ri, slot });
             return next;
           }
@@ -294,7 +310,8 @@ export function reduce(app, action) {
         view: { ...view, selected: null, errorMsg: '', violationsAt: null },
         undo: app.undo,
       };
-      pushUndo(next, app);
+      pushUndo(next, app, `delete round ${ri + 1}`);
+      showToast(next, `Deleted round ${ri + 1}`, true);
       if (draft.rounds.length) setFx(next.view, { kind: 'round', ri: Math.min(ri, draft.rounds.length - 1) });
       else setFx(next.view, { kind: 'id', id: 'setup-heading' });
       return next;
@@ -310,7 +327,8 @@ export function reduce(app, action) {
         },
         undo: app.undo,
       };
-      pushUndo(next, app);
+      pushUndo(next, app, 'clear all rounds');
+      showToast(next, 'Cleared all rounds and scores', true);
       setFx(next.view, { kind: 'id', id: 'setup-heading' }, true);
       return next;
     }
@@ -318,7 +336,8 @@ export function reduce(app, action) {
       const next = nextApp(app);
       setRulesText(next.state, defaultRules(state.mode));
       next.view.errorMsg = '';
-      pushUndo(next, app);
+      pushUndo(next, app, 'reset rules');
+      showToast(next, 'Replaced rules with defaults', true);
       setFx(next.view, { kind: 'rules' });
       return next;
     }
@@ -359,8 +378,10 @@ export function reduce(app, action) {
         view: sanitizeView({
           ...initialView(), screen: started(imported) ? 'play' : 'setup', fx: view.fx,
         }, imported),
-        undo: [],
+        undo: app.undo,
       };
+      pushUndo(next, app, 'import tournament');
+      showToast(next, 'Imported tournament', true);
       setFx(next.view, null, true);
       return next;
     }
@@ -369,26 +390,51 @@ export function reduce(app, action) {
       /** @type {import('./types').App} */
       const next = {
         state: incoming,
-        view: sanitizeView({ ...view, screen: started(incoming) ? screenOf(app) : 'setup', errorMsg: '' }, incoming),
+        view: sanitizeView({ ...view, screen: started(incoming) ? screenOf(app) : 'setup', errorMsg: '', toast: null }, incoming),
         undo: [],
       };
       return next;
     }
+    case 'endEdit':
+      return view.editKey ? { ...app, view: { ...view, editKey: null } } : app;
+    case 'dismissToast': {
+      if (!view.toast || (action.seq != null && view.toast.seq !== action.seq)) return app;
+      return { ...app, view: { ...view, toast: null } };
+    }
     case 'undo': {
       if (!app.undo.length) return app;
       const prev = app.undo[app.undo.length - 1];
-      const restored = parseState(prev);
+      const restored = parseState(prev.state);
       const undo = app.undo.slice(0, -1);
       if (restored.damaged) return { ...app, undo };
       const nextView = sanitizeView({
         ...view,
         screen: started(restored) ? view.screen : 'setup',
         selected: null, editingId: null, playerInput: '', addError: '', errorMsg: '',
-        violationsAt: null, rulesHelpOpen: false,
+        violationsAt: null, rulesHelpOpen: false, editKey: null,
+        toast: { seq: (view.toast?.seq || 0) + 1, text: `Undid: ${prev.label}`, undoable: false },
       }, restored);
       return { state: restored, view: nextView, undo };
     }
     default:
       return app;
   }
+}
+
+/**
+ * @param {import('./types').App} app
+ * @param {import('./types').Action} action
+ * @returns {import('./types').App}
+ */
+export function reduce(app, action) {
+  let next = applyAction(app, action);
+  if (next === app) return app;
+  if (action.type === 'rulesInput' || action.type === 'score') return next;
+  const stateChanged = next.state !== app.state;
+  if (stateChanged && next.view.toast && next.view.toast === app.view.toast) {
+    next = { ...next, view: { ...next.view, toast: null } };
+  }
+  const leftField = stateChanged || action.type === 'route' || action.type === 'nav' || action.type === 'undo';
+  if (leftField && next.view.editKey) next = { ...next, view: { ...next.view, editKey: null } };
+  return next;
 }

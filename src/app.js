@@ -249,7 +249,7 @@ function RosterTable() {
           <td class="action-cell"><button type="button" class="roster-action" onClick=${e => {
             e.stopPropagation();
             if (canPause) dispatch({ type: 'togglePause', id: p.id });
-            else if (confirm(`Remove ${p.name}?`)) dispatch({ type: 'removePlayer', id: p.id });
+            else dispatch({ type: 'removePlayer', id: p.id });
           }} aria-label=${label} title=${label}>${icon}</button></td>
         </tr>`;
       })}
@@ -322,11 +322,7 @@ function SetupScreen() {
       ${state.players.length > 0 && html`<${RosterTable} />`}
       ${state.players.length > 0 && !isStarted && html`
       <div class="section-actions">
-        <button type="button" class="ghost section-btn" onClick=${() => {
-          const n = state.players.length;
-          if (!n || !confirm(`Delete all ${n} ${unit(state)}${plural(n)}?`)) return;
-          dispatch({ type: 'clearPlayers' });
-        }}><${TRASH_ICON} /><span>Delete all</span></button>
+        <button type="button" class="ghost section-btn" onClick=${() => dispatch({ type: 'clearPlayers' })}><${TRASH_ICON} /><span>Delete all</span></button>
       </div>`}
     </section>
     </div>
@@ -334,13 +330,12 @@ function SetupScreen() {
     <section class="setup-section">
       <h2 class="section-title"><label for="rules">Rules</label> <span class="section-count" id="rules-count">${info.rules.length} rule${plural(info.rules.length)}</span></h2>
       <textarea id="rules" spellcheck="false" aria-describedby="rules-msg" aria-invalid=${info.errors.length ? 'true' : 'false'}
-        value=${state.rulesText} onInput=${e => dispatch({ type: 'rulesInput', value: e.target.value })}></textarea>
+        value=${state.rulesText} onInput=${e => dispatch({ type: 'rulesInput', value: e.target.value })}
+        onBlur=${() => dispatch({ type: 'endEdit' })}></textarea>
       <div class="rules-msg" id="rules-msg"><${RulesMsg} /></div>
       ${view.rulesHelpOpen && html`<${HelpDialog} onClose=${() => dispatch({ type: 'closeRulesHelp' })} />`}
       <div class="section-actions">
-        <button type="button" class="ghost section-btn" id="defaults-rules" hidden=${state.rulesText === defaultRules(state.mode)} onClick=${() => {
-          if (confirm('Replace rules with the defaults?')) dispatch({ type: 'defaultsRules' });
-        }}><${DEFAULT_ICON} /><span>Defaults</span></button>
+        <button type="button" class="ghost section-btn" id="defaults-rules" hidden=${state.rulesText === defaultRules(state.mode)} onClick=${() => dispatch({ type: 'defaultsRules' })}><${DEFAULT_ICON} /><span>Defaults</span></button>
         <button type="button" class="ghost section-btn" onClick=${() => dispatch({ type: 'openRulesHelp' })}><${HELP_ICON} /><span>Syntax</span></button>
       </div>
     </section>
@@ -356,9 +351,7 @@ function SetupScreen() {
     <section class="setup-section">
       <h3 class="section-title">Danger zone</h3>
       <div class="section-actions">
-        <button type="button" class="ghost section-btn danger" onClick=${() => {
-          if (confirm('Clear all rounds and scores? Players, rules and courts stay.')) dispatch({ type: 'clearRounds' });
-        }}><${TRASH_ICON} /><span>Clear all rounds & scores</span></button>
+        <button type="button" class="ghost section-btn danger" onClick=${() => dispatch({ type: 'clearRounds' })}><${TRASH_ICON} /><span>Clear all rounds & scores</span></button>
       </div>
     </section>`}
     </div>
@@ -412,6 +405,7 @@ function MatchCard({ m, mi, ri, marks }) {
           const target = score == null ? '' : String(score);
           if (e.target.value !== target) e.target.value = target;
         }}
+        onBlur=${() => dispatch({ type: 'endEdit' })}
         aria-label=${`Court ${mi + 1}, side ${side === 'a' ? 1 : 2}, score for ${nameList}`} />
     </div>`;
   };
@@ -490,31 +484,32 @@ function RoundSection({ ri, current, marks }) {
     <div class="round-actions">
       ${swapHint}
       <div class="round-btns">
-        <button type="button" class="icon-btn danger" onClick=${() => {
-          const scored = round.matches.some(isMatchDone);
-          const later = ri < state.rounds.length - 1;
-          if (!confirm(`Delete round ${ri + 1}${scored ? ' and its scores' : ''}?${later ? ' Later rounds and standings will be affected.' : ''}`)) return;
-          dispatch({ type: 'deleteRound', ri });
-        }} aria-label=${`Delete round ${ri + 1}`} title="Delete round"><${TRASH_ICON} /></button>
+        <button type="button" class="icon-btn danger" onClick=${() => dispatch({ type: 'deleteRound', ri })} aria-label=${`Delete round ${ri + 1}`} title="Delete round"><${TRASH_ICON} /></button>
       </div>
     </div>
   </section>`;
 }
 
+function UndoButton() {
+  const { app, dispatch } = useCtx();
+  if (!canUndo(app)) return null;
+  const label = `Undo: ${app.undo[app.undo.length - 1].label}`;
+  return html`<button type="button" class="icon-btn" onClick=${() => dispatch({ type: 'undo' })} aria-label=${label} title=${label}><${UNDO_ICON} /></button>`;
+}
+
 function HeaderActions({ back = false }) {
   const { app, dispatch } = useCtx();
-  const undo = canUndo(app);
   if (back) {
     return html`
     <nav class="header-actions" aria-label="Screens">
-      ${undo && html`<button type="button" class="icon-btn" onClick=${() => dispatch({ type: 'undo' })} aria-label="Undo" title="Undo"><${UNDO_ICON} /></button>`}
+      <${UndoButton} />
       <button type="button" class="icon-btn" onClick=${() => dispatch({ type: 'nav', screen: 'play' })} aria-label="Back to Play" title="Back to Play"><${REMOVE_ICON} /></button>
     </nav>`;
   }
-  if (!started(app.state) && !undo) return null;
+  if (!started(app.state) && !canUndo(app)) return null;
   return html`
   <nav class="header-actions" aria-label="Screens">
-    ${undo && html`<button type="button" class="icon-btn" onClick=${() => dispatch({ type: 'undo' })} aria-label="Undo" title="Undo"><${UNDO_ICON} /></button>`}
+    <${UndoButton} />
     <button type="button" class="icon-btn" onClick=${() => { if (screenOf(app) !== 'standings') dispatch({ type: 'nav', screen: 'standings', focusId: 'standings-heading' }); }} aria-label="Standings" title="Standings"><${STANDINGS_ICON} /></button>
     <button type="button" class="icon-btn" onClick=${() => { if (screenOf(app) !== 'setup') dispatch({ type: 'nav', screen: 'setup', focusId: 'setup-heading' }); }} aria-label="Setup" title="Setup"><${COG_ICON} /></button>
   </nav>`;
@@ -644,6 +639,22 @@ function StandingsScreen() {
   </${Fragment}>`;
 }
 
+function ToastBar() {
+  const { app, dispatch } = useCtx();
+  const toast = app.view.toast;
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => dispatch({ type: 'dismissToast', seq: toast.seq }), 5000);
+    return () => clearTimeout(t);
+  }, [toast?.seq]);
+  if (!toast) return null;
+  return html`
+  <div class="toast" role="status" aria-live="polite">
+    <span>${toast.text}</span>
+    ${toast.undoable && html`<button type="button" class="toast-undo" onClick=${() => dispatch({ type: 'undo' })}>Undo</button>`}
+  </div>`;
+}
+
 function Banner() {
   const { app } = useCtx();
   const state = app.state;
@@ -687,7 +698,7 @@ export function mountApp(store) {
     const names = useMemo(() => new Map(app.state.players.map(p => [p.id, p.name])), [app.state.players]);
     const ctx = useMemo(() => ({ app, dispatch: store.dispatch, names }), [app, names]);
     useEffect(() => { applyFx(app); }, [app.view.fx]);
-    return html`<${Ctx.Provider} value=${ctx}><${Banner} /><${Body} /></${Ctx.Provider}>`;
+    return html`<${Ctx.Provider} value=${ctx}><${Banner} /><${ToastBar} /><${Body} /></${Ctx.Provider}>`;
   }
   const container = document.getElementById('app');
   if (container) render(html`<${Root} />`, container);

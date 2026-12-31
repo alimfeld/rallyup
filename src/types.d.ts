@@ -49,6 +49,9 @@ export interface TournamentState {
 
 export interface Focus { kind: 'entry' | 'id' | 'rules' | 'round' | 'slot'; id?: string; ri?: number; slot?: string }
 
+export interface UndoEntry { state: string; label: string }
+export interface Toast { seq: number; text: string; undoable: boolean }
+
 export interface View {
   screen: 'setup' | 'play' | 'standings';
   editingId: string | null;
@@ -61,10 +64,12 @@ export interface View {
   standingsAttr: string | null;
   standingsFilter: { key: string; value: string } | null;
   saveFailed: boolean;
+  editKey: string | null;
+  toast: Toast | null;
   fx: { seq: number; focus: Focus | null; scrollTop: boolean };
 }
 
-export interface App { state: TournamentState; view: View; undo: string[] }
+export interface App { state: TournamentState; view: View; undo: UndoEntry[] }
 
 export interface Action { type: string; [key: string]: any }
 

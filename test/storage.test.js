@@ -13,7 +13,7 @@ import {
   roundCharges, roundViolations, roundViolationMarks, roundViolationMarksAll,
 } from '../src/derive.js';
 import {
-  parseState, serializeState, importState,
+  parseState, serializeState, importState, parseUndoEntry,
 } from '../src/storage.js';
 import {
   footerState, modeLabel, parseEntryLine, parseEntryLines, playersText,
@@ -24,6 +24,16 @@ import {
 import {
   ids, players, gamesPlayed, allIds, seeded, pairKey, R, withRules,
 } from './helpers.js';
+
+test('parseUndoEntry accepts a valid snapshot and rejects damaged ones', () => {
+  const s = emptyState();
+  s.players = [{ id: 'p1', name: 'Alice', keys: {} }];
+  const entry = { state: serializeState(s), label: 'add Alice' };
+  assert.deepEqual(parseUndoEntry(JSON.stringify(entry)), entry);
+  assert.equal(parseUndoEntry('not json'), null);
+  assert.equal(parseUndoEntry(JSON.stringify({ ...entry, state: 'null' })), null);
+  assert.equal(parseUndoEntry(JSON.stringify({ state: entry.state })), null);
+});
 
 test('parseState validates the new schema only', () => {
   const raw = JSON.stringify({
