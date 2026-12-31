@@ -254,15 +254,37 @@ textarea {
 .slot.editable { cursor: pointer; min-width: 24px; }
 .slot.editable.selected { background: var(--accent); color: var(--accent-ink); }
 .slot.editable.target { background: color-mix(in srgb, var(--accent) 15%, transparent); }
-/* standings leaderboard */
-.leaderboard { list-style: none; margin: 0; padding: 0; }
-.lb-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; row-gap: 2px; align-items: baseline; padding: 10px 0; border-bottom: 1px solid var(--line); }
-.lb-name { min-width: 0; font-weight: 600; font-size: 1.05rem; overflow-wrap: anywhere; }
-.lb-rank { color: var(--muted); font-weight: 400; }
-.lb-pct, .lb-diff, .lb-sub { font-variant-numeric: tabular-nums; }
-.lb-pct { font-weight: 700; text-align: right; font-size: 1.15rem; }
-.lb-sub, .lb-diff { font-size: .9rem; color: var(--muted); }
-.lb-diff { text-align: right; }
+/* standings */
+.filters { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; align-items: flex-start; }
+.filter-group { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.filter-btn { border-radius: 10px; padding: 8px 12px; font-size: .95rem; display: inline-flex; align-items: center; gap: 8px; }
+.filter-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.attr-btn { font-weight: 600; }
+.filter-btn.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.sub-filters { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.value-btn .v-name { font-weight: 600; }
+.value-btn .v-stats { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.value-btn .v-pct { font-weight: 700; }
+.value-btn .v-diff { color: var(--muted); font-size: .85em; min-width: 3.5ch; text-align: center; }
+table.standings { width: 100%; }
+.standings, .standings tbody { display: block; }
+.standings thead { display: none; }
+.standings tr {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: "rank player pct diff" ". rounds wld wld";
+  column-gap: 10px; row-gap: 2px; align-items: center;
+  padding: 10px 0; border-bottom: 1px solid var(--line);
+}
+.standings td { padding: 0; border: 0; }
+.standings .st-rank { grid-area: rank; color: var(--muted); font-variant-numeric: tabular-nums; }
+.standings .st-player { grid-area: player; min-width: 0; font-weight: 600; font-size: 1.05rem; overflow-wrap: anywhere; }
+.standings .st-rounds { grid-area: rounds; }
+.standings .st-wld { grid-area: wld; text-align: right; }
+.standings .st-pct { grid-area: pct; font-weight: 700; font-size: 1.15rem; text-align: right; }
+.standings .st-diff { grid-area: diff; text-align: center; }
+.standings .st-rounds, .standings .st-wld, .standings .st-diff { font-size: .9rem; color: var(--muted); }
+.standings .st-rounds, .standings .st-wld, .standings .st-pct, .standings .st-diff { font-variant-numeric: tabular-nums; }
 .paused-tag { margin-left: 6px; font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
 
 footer.bar {
@@ -358,16 +380,20 @@ header .sub { margin: 0; font-size: clamp(.9rem, .8rem + .3vw, 1.1rem); color: v
     padding-left: max(24px, env(safe-area-inset-left, 0px));
     padding-right: max(24px, env(safe-area-inset-right, 0px));
   }
-  .lb-row {
-    grid-template-columns: minmax(0, 1fr) 110px 240px 90px;
-    align-items: center;
-    column-gap: 18px;
-    padding: 12px 0;
-    min-height: 48px;
-  }
-  .lb-name { font-size: 1.15rem; }
-  .lb-pct { font-size: 1.3rem; }
-  .lb-sub, .lb-diff { font-size: 1rem; }
+  .standings { display: table; border-collapse: collapse; }
+  .standings thead { display: table-header-group; }
+  .standings tbody { display: table-row-group; }
+  .standings tr { display: table-row; }
+  .standings th, .standings td { display: table-cell; padding: 12px 8px; border: 0; text-align: left; vertical-align: middle; }
+  .standings th { font-size: .9rem; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--line); }
+  .standings .st-rank { width: 2.5em; text-align: right; }
+  .standings th:first-child { width: 2.5em; text-align: right; }
+  .standings th:nth-child(n+3),
+  .standings .st-rounds, .standings .st-wld, .standings .st-pct { text-align: right; white-space: nowrap; }
+  .standings th:last-child, .standings .st-diff { text-align: center; }
+  .standings .st-player { font-size: 1.15rem; }
+  .standings .st-pct { font-size: 1.3rem; }
+  .standings .st-rounds, .standings .st-wld, .standings .st-diff { font-size: 1rem; }
   /* equal card heights only matter once the grid has multiple columns */
   .match, .bench-card { min-height: clamp(140px, 21vh, 230px); }
   .team .names, .bench { min-height: 2.4em; }

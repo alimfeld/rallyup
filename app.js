@@ -1,4 +1,4 @@
-import { generateRound, canGenerate, minActiveUnits, computeStandings, isMatchDone, hasScore, parseRules, validateRules, needsScores, swapLastRound, recheckRounds, roundViolationMarks, roundViolationMarksAll, defaultRules, TAG_RE } from './algo.js';
+import { generateRound, canGenerate, minActiveUnits, computeStandings, rankStandings, standingsGroups, isMatchDone, hasScore, parseRules, validateRules, needsScores, swapLastRound, recheckRounds, roundViolationMarks, roundViolationMarksAll, defaultRules, TAG_RE } from './algo.js';
 
 const doc = typeof document !== 'undefined' ? document : null;
 const KEY = 'rallyup-v7';
@@ -280,7 +280,10 @@ export function parseRoute(hash, canPlay = true) {
   return r === 'standings' || r === 'setup' ? r : 'play';
 }
 let screen = 'setup';
+let standingsAttr = null; // expanded attribute filter button
+let standingsFilter = null; // { key, value } active attribute filter
 function applyRoute(route) {
+  if (route !== 'standings') resetStandingsFilter();
   screen = route === 'standings' || route === 'setup' ? route : 'play';
 }
 applyRoute(parseRoute(readHash(), started() && !initialRulesError));
@@ -637,28 +640,62 @@ function roundBodyHTML(ri, marks) {
 const fmtPct = p => Math.round(p * 1000) / 10 + '%';
 const fmtDiff = d => d > 0 ? '+' + d : String(d);
 
+function resetStandingsFilter() { standingsAttr = null; standingsFilter = null; }
+
+function standingsPillsHTML() {
+  const groups = standingsGroups(state.players, state.rounds, state.paused);
+  if (!groups.length) return '';
+  const html = groups.map(g => {
+    const open = standingsAttr === g.key;
+    const filtered = standingsFilter?.key === g.key ? standingsFilter.value : null;
+    const subs = open ? `<div class="sub-filters">${g.values.map(v => {
+      const on = filtered === v.value;
+      return `<button type="button" class="filter-btn value-btn${on ? ' active' : ''}" data-action="filter-value" data-key="${esc(g.key)}" data-value="${esc(v.value)}" aria-pressed="${on}">
+        <span class="v-name">${esc(v.value)}</span>
+        <span class="v-stats"><span class="v-pct">${v.scored ? fmtPct(v.pct) : '–'}</span><span class="v-diff">${v.scored ? fmtDiff(v.diff) : '–'}</span></span>
+      </button>`;
+    }).join('')}</div>` : '';
+    return `<div class="filter-group">
+      <button type="button" class="filter-btn attr-btn${open ? ' active' : ''}" data-action="toggle-attr" data-key="${esc(g.key)}" aria-expanded="${open}">${esc(g.key)}</button>${subs}
+    </div>`;
+  }).join('');
+  return `<div class="filters" role="group" aria-label="Filter standings by attribute">${html}</div>`;
+}
+
 function standingsBodyHTML() {
   const paused = new Set(state.paused);
-  const rows = computeStandings(state.players, state.rounds)
-    .map(r => {
-      const scored = r.wins + r.losses + r.draws > 0;
-      const tag = paused.has(r.id) ? ' <span class="paused-tag">paused</span>' : '';
-      const doneCount = r.wins + r.losses + r.draws;
-      const progress = !r.played ? 'no matches'
-        : doneCount === r.played ? `${r.played} match${r.played === 1 ? '' : 'es'}`
-        : `${doneCount}/${r.played} scored`;
-      const record = doneCount ? `${r.wins}W-${r.losses}L-${r.draws}D · ${progress}` : progress;
-      return `<li class="lb-row">
-        <span class="lb-name"><span class="lb-rank">${r.rank}.</span> ${esc(r.name)}${tag}</span>
-        <span class="lb-pct">${scored ? fmtPct(r.pct) : '–'}</span>
-        <span class="lb-sub">${record}</span>
-        <span class="lb-diff">${scored ? fmtDiff(r.diff) : ''}</span>
-      </li>`;
-    })
-    .join('');
+  const all = computeStandings(state.players, state.rounds);
+  let rows = all;
+  if (standingsFilter) {
+    const { key, value } = standingsFilter;
+    const keys = new Map(state.players.map(p => [p.id, p.keys?.[key]]));
+    rows = rankStandings(all.filter(r => keys.get(r.id) === value));
+  }
+  const body = rows.map(r => {
+    const scored = r.wins + r.losses + r.draws > 0;
+    const tag = paused.has(r.id) ? ' <span class="paused-tag">paused</span>' : '';
+    return `<tr class="st-row">
+      <td class="st-rank">${r.rank}</td>
+      <td class="st-player">${esc(r.name)}${tag}</td>
+      <td class="st-rounds">${r.roundsPlayed}/${r.roundsActive}</td>
+      <td class="st-wld">${scored ? `${r.wins}-${r.losses}-${r.draws}` : '–'}</td>
+      <td class="st-pct">${scored ? fmtPct(r.pct) : '–'}</td>
+      <td class="st-diff">${scored ? fmtDiff(r.diff) : '–'}</td>
+    </tr>`;
+  }).join('');
   return `
-  <p class="hint">Ranked by win %, then point diff.</p>
-  <ol class="leaderboard">${rows}</ol>`;
+  ${standingsPillsHTML()}
+  <table class="standings">
+    <thead><tr>
+      <th scope="col">#</th>
+      <th scope="col">Player</th>
+      <th scope="col">Rounds</th>
+      <th scope="col">W-L-D</th>
+      <th scope="col">Win%</th>
+      <th scope="col">+/-</th>
+    </tr></thead>
+    <tbody>${body}</tbody>
+  </table>`;
 }
 
 const TRASH_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18"/><path d="M8 5V3h8v2"/><path d="M19 5l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 5"/><path d="M10 10v6M14 10v6"/></svg>';
@@ -937,6 +974,7 @@ function syncRound(ri) {
 }
 
 function showScreen(next, focusId) {
+  if (next !== 'standings') resetStandingsFilter();
   screen = next;
   errorMsg = '';
   render();
@@ -945,6 +983,7 @@ function showScreen(next, focusId) {
 }
 
 function resetToSetup() {
+  resetStandingsFilter();
   state.rounds = [];
   state.paused = [];
   selected = null;
@@ -1000,11 +1039,26 @@ doc?.addEventListener('click', e => {
   }
   else if (action === 'back-to-play') {
     if (screen === 'play') return;
+    resetStandingsFilter();
     screen = 'play';
     errorMsg = '';
     render();
     scrollToTop();
     focusRound(state.rounds.length - 1);
+  }
+  else if (action === 'toggle-attr') {
+    const key = t.dataset.key;
+    if (standingsAttr === key) standingsAttr = null;
+    else { standingsAttr = key; if (standingsFilter && standingsFilter.key !== key) standingsFilter = null; }
+    render();
+    document.querySelector(`[data-action="toggle-attr"][data-key="${key}"]`)?.focus();
+  }
+  else if (action === 'filter-value') {
+    const { key, value } = t.dataset;
+    standingsFilter = standingsFilter && standingsFilter.key === key && standingsFilter.value === value ? null : { key, value };
+    standingsAttr = key;
+    render();
+    document.querySelector(`[data-action="filter-value"][data-key="${key}"][data-value="${value}"]`)?.focus();
   }
   else if (action === 'export-players') exportPlayers();
   else if (action === 'swap') {
