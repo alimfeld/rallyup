@@ -227,9 +227,10 @@ textarea {
   overflow-wrap: anywhere;
 }
 .amp { color: var(--muted); font-weight: 400; }
-.rule-flag { flex: none; display: inline-flex; width: 1rem; height: 1rem; color: var(--muted); opacity: .55; }
-.rule-flag.hard { color: var(--danger); opacity: .8; }
-.rule-flag svg { width: 100%; height: 100%; }
+.rule-warn { margin-left: auto; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; padding: 0; border: 0; background: none; color: var(--muted); opacity: .75; cursor: pointer; }
+.rule-warn:hover, .rule-warn:focus-visible { opacity: 1; }
+.rule-warn.hard { color: var(--danger); opacity: .9; }
+.rule-warn svg { width: 100%; height: 100%; }
 .win-mark { flex: none; width: 1.1em; text-align: center; visibility: hidden; color: var(--accent); }
 .team.winner .win-mark { visibility: visible; }
 .team input.score {

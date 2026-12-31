@@ -1,15 +1,15 @@
-import { generateRound, canGenerate, minActiveUnits, computeStandings, isMatchDone, hasScore, parseRules, validateRules, needsScores, swapLastRound, recheckRounds, roundViolationMarks, TAG_RE } from './algo.js';
+import { generateRound, canGenerate, minActiveUnits, computeStandings, isMatchDone, hasScore, parseRules, validateRules, needsScores, swapLastRound, recheckRounds, roundViolationMarks, defaultRules, TAG_RE } from './algo.js';
 
 const doc = typeof document !== 'undefined' ? document : null;
-const KEY = 'rallyup-v5';
-const BACKUP_KEY = 'rallyup-v5-damaged';
+const KEY = 'rallyup-v6';
+const BACKUP_KEY = 'rallyup-v6-damaged';
 const MODES = {
-  rotating: { name: 'Rotating partners', desc: 'Two players per side, new partners each round' },
+  rotating: { name: 'Doubles', desc: 'Two players per side, teams picked each round' },
   fixed: { name: 'Fixed sides', desc: 'One player or pair per side, same sides every round' },
 };
 
 function emptyState() {
-  return { mode: 'rotating', courts: 2, players: [], paused: [], rules: '', rounds: [] };
+  return { mode: 'rotating', courts: 2, players: [], paused: [], rules: defaultRules('rotating'), rounds: [] };
 }
 
 export const clampCourts = (v, fallback = 2) => {
@@ -330,7 +330,7 @@ function rulesMsgHTML() {
 
 
 const RULE_EXAMPLES = {
-  rotating: 'hard: #club1 with #club1\nhard: #club2 with #club2\nhard: #club1 against #club2\nsoft 2: #f with #m\nbalance teams\nbalance matches',
+  rotating: 'hard: #club1 with #club1\nhard: #club1 against #club2\n#f with #m\nbalance teams\nbalance matches',
   fixed: 'hard: #club1 against #club2\nbalance matches',
 };
 
@@ -378,15 +378,20 @@ function setupHTML() {
         <h2 class="dialog-title" id="rules-help-title">Rule syntax</h2>
         <button type="button" class="icon-btn" data-action="close-dialog" aria-label="Close" title="Close">${CHIP_ICONS.remove}</button>
       </div>
-      <p class="hint">One rule per line. No prefix means soft priority 1; <code>hard:</code> must never be broken; <code>soft N:</code> sets priority (higher number first). Fairness and no-repeat are built in.</p>
+      <p class="hint">One rule per line, top to bottom: higher lines win. Built-in lines are prefilled in their default order; delete or move a line to disable or re-rank it. <code>hard:</code> rules must never be broken.</p>
       <pre class="rules-examples">${esc(ruleExamples)}</pre>
       <ul class="hint dialog-list">
         ${fixed ? '' : '<li><code>#a with #b</code> / <code>#a not with #b</code> — require players with these tags to partner, or forbid it.</li>'}
         <li><code>#a against #b</code> / <code>#a not against #b</code> — require teams with these tags to face each other, or forbid it.</li>
+        <li><code>equal games</code> — spread games played evenly; players joining or returning start level.</li>
+        <li><code>bench fairly</code> — avoid benching someone twice in a row, and rest whoever has gone longest without a rest.</li>
+        ${fixed ? '' : '<li><code>not repeat partner</code> — avoid repeat partners; unavoidable repeats spread out.</li>'}
+        <li><code>not repeat opponent</code> — avoid repeat opponents; unavoidable repeats spread out.</li>
+        <li><code>spread rule breaks</code> — spread unavoidable rule breaks across players.</li>
         ${fixed ? '' : '<li><code>balance teams</code> — make teams as even as possible in combined standings strength.</li>'}
         <li><code>balance matches</code> — make the two sides in each match close in standings strength.</li>
       </ul>
-      <p class="hint">Balance objectives need all scores entered before the next round.</p>
+      <p class="hint">Fairness, repeat and balance rules cannot be hard. Balance objectives need all scores entered before the next round.</p>
     </dialog>
     <div class="section-actions">
       <button type="button" class="ghost section-btn" id="clear-rules" data-action="clear-rules"${state.rules ? '' : ' hidden'}>${TRASH_ICON}<span>Clear</span></button>
@@ -479,16 +484,13 @@ const sideWins = (m, side) => {
 const WARN_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9.5V14"/><circle cx="12" cy="17.5" r="1" fill="currentColor" stroke="none"/></svg>';
 const alertHTML = (cls, text) => `${WARN_ICON}<span>${esc(text)}</span>`;
 
-function flagHTML(rules) {
-  if (!rules.length) return '';
-  const hard = rules.some(r => r.hard);
-  const text = rules.map(r => `${r.hard ? 'Hard' : 'Soft'}: ${r.label}`).join(' · ');
-  return `<span class="rule-flag${hard ? ' hard' : ''}" role="img" aria-label="Rule violated: ${esc(text)}" title="${esc(text)}">${WARN_ICON}</span>`;
-}
-
 function matchHTML(m, mi, ri, marks = { match: [], a: [], b: [] }) {
   const sel = selected && selected.ri === ri ? selected.slot : null;
   const last = ri === state.rounds.length - 1;
+  const entries = [...(marks.match || []), ...(marks.a || []), ...(marks.b || [])];
+  const warn = entries.length
+    ? `<button type="button" class="rule-warn${entries.some(e => e.rule.hard) ? ' hard' : ''}" data-action="show-violations" data-round="${ri}" data-match="${mi}" aria-label="Show rule violations" title="Rule violations">${WARN_ICON}</button>`
+    : '';
   const team = (ids, side) => {
     const names = esc(ids.map(nameOf).join(' & '));
     const shown = ids.map((id, idx) => {
@@ -498,12 +500,49 @@ function matchHTML(m, mi, ri, marks = { match: [], a: [], b: [] }) {
     return `
     <div class="team${sideWins(m, side) ? ' winner' : ''}" data-side="${side}">
       <span class="names">${shown}<span class="winner-sr sr-only">${sideWins(m, side) ? ' winner' : ''}</span></span>
-      ${flagHTML(marks[side])}
       <span class="win-mark" aria-hidden="true">✓</span>
       <input class="score" type="number" inputmode="numeric" min="0" step="1" data-r="${ri}" data-m="${mi}" data-side="${side}" value="${m['s' + side] ?? ''}" aria-label="Court ${mi + 1}, side ${side === 'a' ? 1 : 2}, score for ${names}">
     </div>`;
   };
-  return `<div class="match" data-round="${ri}" data-match="${mi}"><div class="court"><span class="badge">Court ${mi + 1}</span>${flagHTML(marks.match)}</div>${team(m.a, 'a')}${team(m.b, 'b')}</div>`;
+  return `<div class="match" data-round="${ri}" data-match="${mi}"><div class="court"><span class="badge">Court ${mi + 1}</span>${warn}</div>${team(m.a, 'a')}${team(m.b, 'b')}</div>`;
+}
+
+function violationText(rule, m, where, count) {
+  const names = ids => ids.map(nameOf).join(' & ');
+  if (rule.type === 'with') {
+    const a = `#${rule.a}`, b = `#${rule.b}`;
+    return `${names(m[where])} should ${rule.neg ? 'not ' : ''}partner ${a} with ${b}`;
+  }
+  if (rule.type === 'against') {
+    const a = `#${rule.a}`, b = `#${rule.b}`;
+    return `${names(m.a)} vs ${names(m.b)}: ${a} should ${rule.neg ? 'not ' : ''}face ${b}`;
+  }
+  if (rule.type === 'repeat-partner') {
+    return `${names(m[where])} have partnered before${count > 1 ? ` (${count} times)` : ''}`;
+  }
+  if (rule.type === 'repeat-opponent') {
+    return `${names(m.a)} vs ${names(m.b)} have met before${count > 1 ? ` (${count} times)` : ''}`;
+  }
+  return rule.label;
+}
+
+function violationsHTML(ri, mi) {
+  const round = state.rounds[ri];
+  const m = round?.matches[mi];
+  if (!m) return '';
+  const marks = roundViolationMarks(round, state, state.rounds.slice(0, ri))[mi];
+  const items = [];
+  for (const where of ['match', 'a', 'b']) {
+    for (const e of marks[where] || []) {
+      items.push(`<li><strong>${e.rule.hard ? 'Hard' : 'Soft'}</strong> ${esc(violationText(e.rule, m, where, e.count))}</li>`);
+    }
+  }
+  if (!items.length) return '';
+  return `<div class="dialog-head">
+    <h2 class="dialog-title" id="violations-title">Rule violations — Court ${mi + 1}</h2>
+    <button type="button" class="icon-btn" data-action="close-dialog" aria-label="Close" title="Close">${CHIP_ICONS.remove}</button>
+  </div>
+  <ul class="dialog-list">${items.join('')}</ul>`;
 }
 
 function roundSummary(ri) {
@@ -519,7 +558,7 @@ function roundBodyHTML(ri) {
     const slot = `b-${idx}`;
     return slotHTML(ri, slot, id, sel, canSwapSlot(ri, slot), last);
   }).join('');
-  const marks = roundViolationMarks(round, state);
+  const marks = roundViolationMarks(round, state, state.rounds.slice(0, ri));
   const benchCard = bench
     ? `<div class="bench-card"><div class="court"><span class="badge">Bench</span></div><div class="bench">${bench}</div></div>`
     : '';
@@ -617,6 +656,7 @@ function playHTML() {
   </header>
   ${roundSectionHTML(last, true)}
   ${pastHTML}
+  <dialog class="help-dialog" id="violations-dialog" aria-labelledby="violations-title"></dialog>
   ${playFooterHTML()}`;
 }
 
@@ -854,8 +894,14 @@ doc?.addEventListener('click', e => {
   const { action } = t.dataset;
   if (action === 'next') nextRound();
   else if (action === 'rules-help') document.getElementById('rules-help')?.showModal();
+  else if (action === 'show-violations') {
+    const dlg = document.getElementById('violations-dialog');
+    if (!dlg) return;
+    dlg.innerHTML = violationsHTML(Number(t.dataset.round), Number(t.dataset.match));
+    dlg.showModal();
+  }
   else if (action === 'clear-rules') {
-    if (!confirm('Clear all rules?')) return;
+    if (!confirm('Clear all rules? Fairness and repeat defaults are removed too.')) return;
     state.rules = '';
     errorMsg = '';
     save(); render();
@@ -991,7 +1037,9 @@ doc?.addEventListener('submit', e => {
 doc?.addEventListener('change', e => {
   const t = e.target;
   if (t.matches('input[type=radio]') && t.name === 'mode') {
+    const old = state.mode;
     state.mode = t.value;
+    if (!started() && state.rules === defaultRules(old)) state.rules = defaultRules(state.mode);
     errorMsg = '';
     save(); render();
     document.querySelector(`input[name="mode"][value="${t.value}"]`)?.focus();

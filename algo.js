@@ -45,11 +45,25 @@ function parseTagToken(token) {
   return TAG_RE.test(body) ? body.toLowerCase() : null;
 }
 
-// Rules are one per line:
-//   [hard:|soft [N]:] #a [not] with|against #b
-//   [soft [N]:] balance teams|matches
-// No-repeat partner/opponent are built-in soft defaults, not rules.
-// Unmarked rules are soft priority 1; higher N is more important.
+// Rules are one per line, top to bottom = highest to lowest soft priority:
+//   [hard:] #a [not] with|against #b
+//   equal games | bench fairly | not repeat partner | not repeat opponent
+//   spread rule breaks | balance teams | balance matches
+const BUILTIN_RULES = {
+  'equal games': { type: 'equal-games', label: 'equal games' },
+  'bench fairly': { type: 'bench-fairly', label: 'bench fairly' },
+  'not repeat partner': { type: 'repeat-partner', label: 'not repeat partner' },
+  'not repeat opponent': { type: 'repeat-opponent', label: 'not repeat opponent' },
+  'spread rule breaks': { type: 'spread-breaks', label: 'spread rule breaks' },
+  'balance teams': { type: 'balance-teams', label: 'balance teams' },
+  'balance matches': { type: 'balance-matches', label: 'balance matches' },
+};
+
+const DEFAULT_RULES = ['equal games', 'bench fairly', 'not repeat partner', 'not repeat opponent', 'spread rule breaks'];
+export function defaultRules(mode = 'rotating') {
+  return DEFAULT_RULES.filter(n => mode !== 'fixed' || n !== 'not repeat partner').join('\n');
+}
+
 export function parseRules(text) {
   const rules = [], errors = [];
   const lines = String(text || '').split(/\r?\n/);
@@ -57,18 +71,9 @@ export function parseRules(text) {
     const line = idx + 1;
     const trimmed = raw.trim();
     if (!trimmed) return;
-    let hard = false, priority = 1, body = trimmed;
-    const prefix = trimmed.match(/^(hard|soft(?:\s+[+-]?\d+)?)\s*:\s*(.*)$/i);
-    if (prefix) {
-      const head = prefix[1].toLowerCase();
-      body = prefix[2].trim();
-      if (head === 'hard') { hard = true; priority = null; }
-      else {
-        const num = head.match(/^soft\s+([+-]?\d+)$/);
-        priority = num ? Number(num[1]) : 1;
-        if (priority < 1) { errors.push({ line, message: 'Priority must be a positive integer' }); return; }
-      }
-    }
+    let hard = false, body = trimmed;
+    const prefix = trimmed.match(/^hard\s*:\s*(.*)$/i);
+    if (prefix) { hard = true; body = prefix[1].trim(); }
     if (!body) { errors.push({ line, message: 'Missing rule' }); return; }
     const parts = body.split(/\s+/);
     const lower = parts.map(x => x.toLowerCase());
@@ -83,14 +88,13 @@ export function parseRules(text) {
       if (!assoc) errors.push({ line, message: 'Expected #a [not] with|against #b' });
       else if (!t1 || !t2) errors.push({ line, message: 'Tags use letters, digits, _ or - after #' });
       else {
-        rule = { type: assoc, a: t1, b: t2, neg, hard, priority, line, label: `#${t1}${neg ? ' not' : ''} ${assoc} #${t2}` };
+        rule = { type: assoc, a: t1, b: t2, neg, hard, line, label: `#${t1}${neg ? ' not' : ''} ${assoc} #${t2}` };
       }
-    } else if (lower[0] === 'balance' && lower.length === 2 && (lower[1] === 'teams' || lower[1] === 'matches')) {
-      const type = lower[1] === 'teams' ? 'balance-teams' : 'balance-matches';
-      if (hard) errors.push({ line, message: 'Objectives cannot be hard' });
-      else rule = { type, hard: false, priority, line, label: `balance ${lower[1]}` };
     } else {
-      errors.push({ line, message: 'Unknown rule' });
+      const builtin = BUILTIN_RULES[lower.join(' ')];
+      if (!builtin) errors.push({ line, message: 'Unknown rule' });
+      else if (hard) errors.push({ line, message: 'Objectives cannot be hard' });
+      else rule = { type: builtin.type, hard: false, line, label: builtin.label };
     }
     if (rule) rules.push(rule);
   });
@@ -101,10 +105,10 @@ export function validateRules(state, parsed = parseRules(state.rules)) {
   const mode = state.mode === 'fixed' ? 'fixed' : 'rotating';
   const errors = [...parsed.errors];
   for (const r of parsed.rules) {
-    if (mode === 'fixed' && r.type === 'with') {
-      errors.push({ line: r.line, message: 'Partner rules require Rotating partners' });
+    if (mode === 'fixed' && (r.type === 'with' || r.type === 'repeat-partner')) {
+      errors.push({ line: r.line, message: 'Partner rules require Doubles' });
     } else if (mode === 'fixed' && r.type === 'balance-teams') {
-      errors.push({ line: r.line, message: 'balance teams requires Rotating partners' });
+      errors.push({ line: r.line, message: 'balance teams requires Doubles' });
     }
   }
   const activeTags = new Set();
@@ -303,11 +307,12 @@ function tagHasher(snapshot, state) {
   return (id, tag) => !!tagSets.get(id)?.has(tag);
 }
 
-// marks, when given, collects per-match/per-side offending rules for roundViolationMarks.
+// marks, when given, collects per-match/per-side { rule, count } entries for roundViolationMarks.
 function countRuleViolations(rule, matches, hasTag, history, marks = null) {
   let count = 0;
   const unitCharges = [];
   const addCharge = (team, n = 1) => unitCharges.push([team, n]);
+  const mark = (mi, where, n = 1) => { if (marks) marks[mi][where].push({ rule, count: n }); };
 
   if (rule.type === 'with') {
     matches.forEach((m, mi) => {
@@ -315,7 +320,7 @@ function countRuleViolations(rule, matches, hasTag, history, marks = null) {
         if (withOffends(rule, m[side], hasTag)) {
           count++;
           addCharge(m[side]);
-          if (marks) marks[mi][side].push(rule);
+          mark(mi, side);
         }
       }
     });
@@ -323,7 +328,7 @@ function countRuleViolations(rule, matches, hasTag, history, marks = null) {
     matches.forEach((m, mi) => {
       const { offA, offB } = againstOffence(rule, m.a, m.b, hasTag);
       if (offA || offB) {
-        if (marks) marks[mi].match.push(rule);
+        mark(mi, 'match');
         if (rule.neg) { count++; addCharge(m.a); addCharge(m.b); }
         else {
           count++;
@@ -333,27 +338,31 @@ function countRuleViolations(rule, matches, hasTag, history, marks = null) {
       }
     });
   } else if (rule.type === 'repeat-partner') {
-    for (const m of matches) for (const team of [m.a, m.b]) {
-      const n = team.length === 2 ? history.partner(team[0], team[1]) : 0;
-      if (n) { count += n; addCharge(team, n); }
-    }
+    matches.forEach((m, mi) => {
+      for (const side of ['a', 'b']) {
+        const team = m[side];
+        const n = team.length === 2 ? history.partner(team[0], team[1]) : 0;
+        if (n) { count += n; addCharge(team, n); mark(mi, side, n); }
+      }
+    });
   } else if (rule.type === 'repeat-opponent') {
-    for (const m of matches) {
+    matches.forEach((m, mi) => {
       let n = 0;
       for (const x of m.a) for (const y of m.b) n += history.opp(x, y);
-      if (n) { count += n; addCharge(m.a, n); addCharge(m.b, n); }
-    }
+      if (n) { count += n; addCharge(m.a, n); addCharge(m.b, n); mark(mi, 'match', n); }
+    });
   }
   return { count, unitCharges };
 }
 
-// Attribute each rule break to a match (against rules) or a side (with rules),
-// using the round's rules/tags snapshot.
-export function roundViolationMarks(round, state) {
+// Attribute each rule break to a match (against / repeat-opponent rules) or a side
+// (with / repeat-partner rules), using the round's rules/tags snapshot and prior rounds.
+export function roundViolationMarks(round, state, priorRounds = []) {
   const matches = round?.matches || [];
   const hasTag = tagHasher(roundSnapshot(round), state);
   const marks = matches.map(() => ({ match: [], a: [], b: [] }));
-  for (const r of parseRules(round?.rules || '').rules) countRuleViolations(r, matches, hasTag, null, marks);
+  const history = pairHistory(priorRounds);
+  for (const r of parseRules(round?.rules || '').rules) countRuleViolations(r, matches, hasTag, history, marks);
   return marks;
 }
 
@@ -370,35 +379,20 @@ function balanceValue(rule, strengths) {
 }
 
 function makeEvaluator(ctx) {
-  const { rules, mode, hasTag, history, ranks, activeIds, counts, preferPlay, lastBench, histBurden } = ctx;
+  const { rules, hasTag, history, ranks, activeIds, missed, preferPlay, lastBench, histBurden } = ctx;
   const strength = team => team.reduce((s, id) => s + (ranks.get(id) || 0), 0);
-  // Each soft rule gets its own cost slot, ordered by priority then rule order.
-  const softRules = rules.filter(r => !r.hard && !r.default)
-    .sort((a, b) => b.priority - a.priority || a.line - b.line);
-  const softSlot = new Map(softRules.map((r, i) => [r, i]));
 
-  // Cost order: equal games, avoid back-to-back bench, longest rested,
-  // soft rules (priority then line), built-in repeat defaults, player burden.
+  // Each rule contributes one block of cost entries, blocks compared in rule order.
   return function evaluate(matches, withSummary = false) {
     const selected = new Set();
     for (const m of matches) {
       for (const id of m.a) selected.add(id);
       for (const id of m.b) selected.add(id);
     }
-    const finalCounts = activeIds.map(id => (counts.get(id) || 0) + (selected.has(id) ? 1 : 0));
-    finalCounts.sort((a, b) => a - b);
-    const cost = finalCounts.map(c => -c);
-    let pref = 0;
-    for (const id of preferPlay) if (selected.has(id)) pref++;
-    cost.push(-pref);
-    let benchSum = 0;
-    for (const id of activeIds) if (!selected.has(id)) benchSum += lastBench.get(id) || 0;
-    cost.push(benchSum);
-
     const charges = new Map();
-    const softCost = softRules.map(() => 0);
-    let defPartner = 0, defOpp = 0;
+    const chargeTeam = (team, n = 1) => { for (const id of team) charges.set(id, (charges.get(id) || 0) + n); };
     const outcomes = withSummary ? [] : null;
+    const blocks = [];
     let strengths = null;
     const getStrengths = () => {
       if (!strengths) {
@@ -407,36 +401,42 @@ function makeEvaluator(ctx) {
       }
       return strengths;
     };
-    const chargeTeam = (team, n = 1) => { for (const id of team) charges.set(id, (charges.get(id) || 0) + n); };
 
     for (const r of rules) {
-      if (r.type === 'balance-teams' || r.type === 'balance-matches') {
-        softCost[softSlot.get(r)] += balanceValue(r, getStrengths());
-        continue;
-      }
-      const { count, unitCharges } = countRuleViolations(r, matches, hasTag, history);
-      if (!count) continue;
-      if (r.hard) {
-        if (!outcomes) return null;
-        outcomes.push({ rule: r.label, count, hard: true });
-        continue;
-      }
-      for (const [team, n] of unitCharges) chargeTeam(team, n);
-      if (r.default) {
-        if (r.type === 'repeat-partner') defPartner += count;
-        else defOpp += count;
+      if (r.type === 'equal-games') {
+        const list = activeIds.map(id => (missed.get(id) || 0) + (selected.has(id) ? 0 : 1));
+        list.sort((a, b) => b - a);
+        blocks.push(list);
+      } else if (r.type === 'bench-fairly') {
+        let pref = 0;
+        for (const id of preferPlay) if (selected.has(id)) pref++;
+        let benchSum = 0;
+        for (const id of activeIds) if (!selected.has(id)) benchSum += lastBench.get(id) || 0;
+        blocks.push([-pref, benchSum]);
+      } else if (r.type === 'balance-teams' || r.type === 'balance-matches') {
+        blocks.push([balanceValue(r, getStrengths())]);
+      } else if (r.type === 'spread-breaks') {
+        blocks.push(null); // filled in once all charges are known
       } else {
-        softCost[softSlot.get(r)] += count;
-        if (outcomes) outcomes.push({ rule: r.label, count });
+        const { count, unitCharges } = countRuleViolations(r, matches, hasTag, history);
+        if (r.hard) {
+          if (!count) continue;
+          if (!outcomes) return null;
+          outcomes.push({ rule: r.label, count, hard: true });
+          continue;
+        }
+        if (count) {
+          for (const [team, n] of unitCharges) chargeTeam(team, n);
+          if (outcomes) outcomes.push({ rule: r.label, count });
+        }
+        blocks.push([count]);
       }
     }
 
-    cost.push(...softCost);
-    if (mode === 'rotating') cost.push(defPartner);
-    cost.push(defOpp);
     const burdens = activeIds.map(id => (histBurden.get(id) || 0) + (charges.get(id) || 0));
     burdens.sort((a, b) => b - a);
-    cost.push(...burdens);
+    const cost = [];
+    for (const block of blocks) cost.push(...(block || burdens));
     return { cost, charges, outcomes, selected };
   };
 }
@@ -514,31 +514,40 @@ function buildContext(state, rounds, rulesText = state.rules, tagSnapshot = null
   const active = activeUnits(state);
   const activeIds = active.map(p => p.id);
   const activeSet = new Set(activeIds);
-  const rules = parsed.rules.slice();
-  if (mode === 'rotating') rules.push({ type: 'repeat-partner', hard: false, priority: null, default: true, line: 0, label: 'not repeat partner' });
-  rules.push({ type: 'repeat-opponent', hard: false, priority: null, default: true, line: 0, label: 'not repeat opponent' });
+  const rules = parsed.rules;
   const hardRules = rules.filter(r => r.hard);
 
   const counts = new Map();
+  const eligible = new Map();
   const lastBench = new Map();
   const histBurden = new Map();
   rounds.forEach((r, i) => {
+    const present = new Set(r.bench || []);
     for (const m of r.matches) {
-      for (const id of m.a) counts.set(id, (counts.get(id) || 0) + 1);
-      for (const id of m.b) counts.set(id, (counts.get(id) || 0) + 1);
+      for (const id of m.a) { counts.set(id, (counts.get(id) || 0) + 1); present.add(id); }
+      for (const id of m.b) { counts.set(id, (counts.get(id) || 0) + 1); present.add(id); }
     }
+    for (const id of present) eligible.set(id, (eligible.get(id) || 0) + 1);
     for (const id of r.bench || []) lastBench.set(id, i + 1);
     for (const [id, n] of Object.entries(r.charges || {})) {
       if (Number.isInteger(n) && n > 0) histBurden.set(id, (histBurden.get(id) || 0) + n);
     }
   });
+  // Rounds missed while eligible, so late joiners and paused players start level.
+  const missed = new Map(activeIds.map(id => [id, (eligible.get(id) || 0) - (counts.get(id) || 0)]));
+  // Anyone absent from the latest round (new or back from a pause) counts as just rested.
+  const lastRound = rounds[rounds.length - 1];
+  if (lastRound) {
+    const present = new Set([...(lastRound.bench || []), ...lastRound.matches.flatMap(m => [...m.a, ...m.b])]);
+    for (const id of activeIds) if (!present.has(id)) lastBench.set(id, rounds.length);
+  }
   const preferPlay = new Set(rounds.length ? (rounds[rounds.length - 1].bench || []) : []);
   const history = pairHistory(rounds);
   const hasTag = tagHasher(tagSnapshot, state);
   const standings = computeStandings(active, rounds);
   const ranks = new Map(standings.map(row => [row.id, row.rank]));
   const evaluate = makeEvaluator({
-    rules, mode, hasTag, history, ranks, activeIds, counts, preferPlay, lastBench, histBurden,
+    rules, hasTag, history, ranks, activeIds, missed, preferPlay, lastBench, histBurden,
   });
   return { mode, active, activeIds, activeSet, evaluate, counts, rules, rulesText: text, hardRules, hasTag };
 }

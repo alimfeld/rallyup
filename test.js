@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert';
 import {
   generateRound, computeStandings, canGenerate, isMatchDone, hasScore,
-  parseRules, validateRules, needsScores, swapLastRound, recheckRounds, roundViolationMarks,
+  parseRules, validateRules, needsScores, swapLastRound, recheckRounds, roundViolationMarks, defaultRules,
 } from './algo.js';
 import { parseState, footerState, modeLabel, parseEntryLine, parseEntryLines, playersText, swapSlotEnabled, scoreFromInput, clampCourts, parseSlot, playSummary, sortPlayers, parseRoute } from './app.js';
 
@@ -45,33 +45,47 @@ test('multi-line entry paste', () => {
 test('rule parser and validation', () => {
   const parsed = parseRules([
     'hard: #m with #f',
-    'soft 2: #club1 against #club2',
+    '#club1 against #club2',
     '#a not with #b',
+    'equal games',
     'balance teams',
-    'soft 3: balance matches',
+    'bench fairly',
+    'not repeat partner',
+    'not repeat opponent',
+    'spread rule breaks',
+    'balance matches',
   ].join('\n'));
   assert.deepEqual(parsed.errors, []);
-  assert.equal(parsed.rules.length, 5);
-  assert.deepEqual(parsed.rules.map(r => [r.type, r.hard, r.priority]), [
-    ['with', true, null], ['against', false, 2], ['with', false, 1],
-    ['balance-teams', false, 1], ['balance-matches', false, 3],
+  assert.deepEqual(parsed.rules.map(r => [r.type, r.hard]), [
+    ['with', true], ['against', false], ['with', false], ['equal-games', false],
+    ['balance-teams', false], ['bench-fairly', false], ['repeat-partner', false],
+    ['repeat-opponent', false], ['spread-breaks', false], ['balance-matches', false],
   ]);
   assert.equal(parsed.rules[2].neg, true);
   assert.equal(parsed.rules[0].label, '#m with #f');
+  assert.equal(defaultRules('rotating'), 'equal games\nbench fairly\nnot repeat partner\nnot repeat opponent\nspread rule breaks');
+  assert.equal(defaultRules('fixed'), 'equal games\nbench fairly\nnot repeat opponent\nspread rule breaks');
+  assert.deepEqual(parseRules(defaultRules()).errors, []);
 
-  const bad = parseRules('hard: balance teams\nsoft 0: #m with #f\n#m with\n#m#f\nwat\nnot repeat partner\nhard: not repeat opponent');
+  const bad = parseRules('hard: balance teams\n#m with\n#m#f\nwat\nhard: not repeat partner\nsoft 2: #m with #f');
   assert.equal(bad.rules.length, 0);
-  assert.equal(bad.errors.length, 7);
-  const negative = parseRules('soft -1: #m with #f');
-  assert.deepEqual(negative.errors, [{ line: 1, message: 'Priority must be a positive integer' }]);
-  assert.equal(negative.rules.length, 0);
+  assert.deepEqual(bad.errors.map(e => e.message), [
+    'Objectives cannot be hard',
+    'Expected #a [not] with|against #b',
+    'Expected #a [not] with|against #b',
+    'Unknown rule',
+    'Objectives cannot be hard',
+    'Expected #a [not] with|against #b',
+  ]);
 
   const fixed = { mode: 'fixed', paused: [], players: [{ id: 'p1', name: 'A', tags: ['m'] }] };
-  const check = validateRules(fixed, parseRules('hard: #m with #f\nbalance teams\n#club1 against #club2'));
+  const check = validateRules(fixed, parseRules('hard: #m with #f\nbalance teams\nnot repeat partner\n#club1 against #club2'));
   assert.deepEqual(check.errors.map(e => e.message), [
-    'Partner rules require Rotating partners',
-    'balance teams requires Rotating partners',
+    'Partner rules require Doubles',
+    'balance teams requires Doubles',
+    'Partner rules require Doubles',
   ]);
+  assert.deepEqual(validateRules({ mode: 'fixed', paused: [], players: fixed.players }, parseRules(defaultRules('fixed'))).errors, []);
   assert.ok(check.warnings.some(w => w.message.includes('#club1')));
   assert.ok(check.warnings.every(w => w.message.startsWith('No active side has')));
   assert.ok(!check.warnings.some(w => w.message.includes('#m')));
@@ -82,11 +96,11 @@ test('needsScores is true only for balance objectives', () => {
   const base = { rules: '', mode: 'rotating', players: [], paused: [] };
   assert.equal(needsScores(base, parseRules('hard: #m with #f')), false);
   assert.equal(needsScores(base, parseRules('balance matches')), true);
-  assert.equal(needsScores(base, parseRules('soft 2: balance teams')), true);
+  assert.equal(needsScores(base, parseRules('balance teams')), true);
 });
 
-test('zero-config rotating doubles: fair bench, no repeated partners', () => {
-  const state = { mode: 'rotating', courts: 2, players: players(10), paused: [], rules: '', rounds: [] };
+test('default rules rotating doubles: fair bench, no repeated partners', () => {
+  const state = { mode: 'rotating', courts: 2, players: players(10), paused: [], rules: defaultRules('rotating'), rounds: [] };
   for (let i = 0; i < 4; i++) state.rounds.push(generateRound(state, seeded(i + 1)));
   for (const r of state.rounds) {
     assert.equal(r.matches.length, 2);
@@ -100,21 +114,44 @@ test('zero-config rotating doubles: fair bench, no repeated partners', () => {
 });
 
 test('exact-budget fields are searched exactly (rng-independent)', () => {
-  const rot = { mode: 'rotating', courts: 2, players: players(10), paused: [], rules: '', rounds: [] };
+  const rot = { mode: 'rotating', courts: 2, players: players(10), paused: [], rules: defaultRules('rotating'), rounds: [] };
   assert.deepEqual(generateRound(rot, seeded(1)), generateRound(rot, seeded(2)));
-  const fix = { mode: 'fixed', courts: 4, players: players(12), paused: [], rules: '', rounds: [] };
+  const fix = { mode: 'fixed', courts: 4, players: players(12), paused: [], rules: defaultRules('fixed'), rounds: [] };
   assert.deepEqual(generateRound(fix, seeded(1)), generateRound(fix, seeded(2)));
 });
 
-test('implicit default rules never show as violations', () => {
-  const state = { mode: 'rotating', courts: 1, players: players(4), paused: [], rules: '', rounds: [] };
+test('default rules report violations uniformly when unavoidable', () => {
+  const state = { mode: 'rotating', courts: 1, players: players(4), paused: [], rules: defaultRules('rotating'), rounds: [] };
   for (let i = 0; i < 4; i++) state.rounds.push(generateRound(state, seeded(i + 1)));
-  for (const r of state.rounds) assert.deepEqual(r.violations, []);
+  assert.ok(state.rounds[3].violations.some(v => v.rule === 'not repeat partner'));
+  const fine = { mode: 'rotating', courts: 2, players: players(10), paused: [], rules: defaultRules('rotating'), rounds: [] };
+  for (let i = 0; i < 3; i++) fine.rounds.push(generateRound(fine, seeded(i + 1)));
+  for (const r of fine.rounds) assert.deepEqual(r.violations, []);
+});
+
+test('fairness counts only eligible rounds: late joiners and returning players are on equal footing', () => {
+  const s = { mode: 'rotating', courts: 1, players: players(4), paused: [], rules: 'equal games\nbench fairly', rounds: [] };
+  s.rounds.push(generateRound(s, seeded(1)));
+  s.rounds.push(generateRound(s, seeded(2)));
+  s.players.push({ id: 'p5', name: 'p5', tags: [] });
+  const r3 = generateRound(s, seeded(3));
+  s.rounds.push(r3);
+  assert.ok(!r3.bench.includes('p5'), 'newcomer plays first');
+  const r4 = generateRound(s, seeded(4));
+  assert.ok(r4.bench.includes('p5'), 'newcomer is then on equal footing with everyone');
+
+  const t = { mode: 'rotating', courts: 1, players: players(5), paused: [], rules: 'equal games\nbench fairly', rounds: [] };
+  for (let i = 0; i < 2; i++) t.rounds.push(generateRound(t, seeded(10 + i)));
+  t.paused = ['p5'];
+  for (let i = 0; i < 2; i++) t.rounds.push(generateRound(t, seeded(20 + i)));
+  t.paused = [];
+  const back = generateRound(t, seeded(30));
+  assert.ok(!back.bench.includes('p5'), 'returning player plays first round back');
 });
 
 test('unavoidable repeats spread over pairings instead of sticking to one', () => {
   const ps = ['A', 'B', 'C', 'D'].map((n, i) => ({ id: 'p' + (i + 1), name: n, tags: [] }));
-  const rot = { mode: 'rotating', courts: 1, players: ps, paused: [], rules: '', rounds: [] };
+  const rot = { mode: 'rotating', courts: 1, players: ps, paused: [], rules: defaultRules('rotating'), rounds: [] };
   for (let i = 0; i < 6; i++) rot.rounds.push(generateRound(rot, seeded(i + 1)));
   const partners = new Map();
   const matchings = new Set();
@@ -127,7 +164,7 @@ test('unavoidable repeats spread over pairings instead of sticking to one', () =
   assert.equal(partners.size, 6);
   for (const n of partners.values()) assert.equal(n, 2);
 
-  const fix = { mode: 'fixed', courts: 2, players: ps, paused: [], rules: '', rounds: [] };
+  const fix = { mode: 'fixed', courts: 2, players: ps, paused: [], rules: defaultRules('fixed'), rounds: [] };
   for (let i = 0; i < 6; i++) fix.rounds.push(generateRound(fix, seeded(i + 1)));
   const opps = new Map();
   for (const r of fix.rounds) for (const m of r.matches) {
@@ -138,8 +175,8 @@ test('unavoidable repeats spread over pairings instead of sticking to one', () =
   for (const n of opps.values()) assert.equal(n, 2);
 });
 
-test('zero-config fixed sides: one side per line, bench fairness, avoids repeat opponents', () => {
-  const state = { mode: 'fixed', courts: 2, players: players(6), paused: [], rules: '', rounds: [] };
+test('default rules fixed sides: one side per line, bench fairness, avoids repeat opponents', () => {
+  const state = { mode: 'fixed', courts: 2, players: players(6), paused: [], rules: defaultRules('fixed'), rounds: [] };
   for (let i = 0; i < 3; i++) state.rounds.push(generateRound(state, seeded(i + 2)));
   for (const r of state.rounds) {
     assert.equal(r.matches.length, 2);
@@ -180,13 +217,28 @@ test('roundViolationMarks puts against breaks on the match and with breaks on th
     ],
   };
   const marks = roundViolationMarks(round, { players: [], mode: 'rotating' });
-  assert.deepEqual(marks[0].match.map(r => r.label), ['#club1 against #club2']);
+  assert.deepEqual(marks[0].match.map(e => e.rule.label), ['#club1 against #club2']);
   assert.deepEqual(marks[0].a, []);
-  assert.deepEqual(marks[0].b.map(r => r.label), ['#m with #f']);
-  assert.deepEqual(marks[1].match.map(r => [r.label, !!r.hard]), [['#club1 against #club2', false]]);
+  assert.deepEqual(marks[0].b.map(e => e.rule.label), ['#m with #f']);
+  assert.deepEqual(marks[1].match.map(e => [e.rule.label, !!e.rule.hard]), [['#club1 against #club2', false]]);
   assert.deepEqual(marks[1].a, []);
   assert.deepEqual(marks[1].b, []);
-  assert.deepEqual(marks[2].match.map(r => [r.label, r.hard]), [['#a not against #b', true]]);
+  assert.deepEqual(marks[2].match.map(e => [e.rule.label, e.rule.hard]), [['#a not against #b', true]]);
+});
+
+test('roundViolationMarks marks repeat rules with counts', () => {
+  const round = {
+    rules: defaultRules('rotating'),
+    tags: { p1: [], p2: [], p3: [], p4: [] },
+    matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'] }],
+  };
+  const prior = [{ matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'] }], bench: [] }];
+  const marks = roundViolationMarks(round, { players: [], mode: 'rotating' }, prior);
+  assert.equal(marks[0].a[0].rule.type, 'repeat-partner');
+  assert.equal(marks[0].a[0].count, 1);
+  assert.equal(marks[0].b[0].rule.type, 'repeat-partner');
+  assert.equal(marks[0].match[0].rule.type, 'repeat-opponent');
+  assert.equal(marks[0].match[0].count, 4);
 });
 
 test('soft violations are reported and charged; hard rules never break', () => {
@@ -236,10 +288,10 @@ test('symmetric against + not against; hard constraints can reduce match count',
   }
 });
 
-test('balance teams checks Rotating partners only; pairs strong with weak', () => {
+test('balance teams checks Doubles only; pairs strong with weak', () => {
   const ps = players(4);
   const round = { matches: [{ a: ['p1', 'p2'], b: ['p3', 'p4'], sa: 11, sb: 5 }], bench: [] };
-  const state = { mode: 'rotating', courts: 1, players: ps, paused: [], rules: 'soft 2: balance teams', rounds: [round] };
+  const state = { mode: 'rotating', courts: 1, players: ps, paused: [], rules: 'balance teams', rounds: [round] };
   const r = generateRound(state, seeded(1));
   assert.equal(r.matches.length, 1);
   for (const team of [r.matches[0].a, r.matches[0].b]) {
@@ -257,7 +309,7 @@ test('balance matches picks closest opponents after fairness', () => {
     { matches: [{ a: ['p2'], b: ['p3'], sa: 5, sb: 4 }], bench: ['p1', 'p4'] },
     { matches: [{ a: ['p1'], b: ['p2'], sa: 5, sb: 3 }], bench: ['p3', 'p4'] },
   ];
-  const state = { mode: 'fixed', courts: 1, players: ps, paused: [], rules: 'balance matches', rounds };
+  const state = { mode: 'fixed', courts: 1, players: ps, paused: [], rules: defaultRules('fixed') + '\nbalance matches', rounds };
   const r = generateRound(state, seeded(2));
   assert.deepEqual([...r.matches[0].a, ...r.matches[0].b].sort(), ['p3', 'p4']);
 });
@@ -273,7 +325,7 @@ test('tied standings players count as equal strength for balance objectives', ()
   };
   const used = new Set(prev.matches.flatMap(m => [pairKey(...m.a), pairKey(...m.b)]));
   for (let seed = 1; seed <= 20; seed++) {
-    const state = { mode: 'rotating', courts: 2, players: ps, paused: [], rules: 'balance teams', rounds: [prev] };
+    const state = { mode: 'rotating', courts: 2, players: ps, paused: [], rules: defaultRules('rotating') + '\nbalance teams', rounds: [prev] };
     const r = generateRound(state, seeded(seed));
     assert.equal(r.matches.length, 2);
     for (const m of r.matches) for (const team of [m.a, m.b]) {
@@ -282,7 +334,7 @@ test('tied standings players count as equal strength for balance objectives', ()
   }
 });
 
-test('same-priority rules are separate criteria, not mixed units', () => {
+test('rule order is priority; criteria are never mixed units', () => {
   const ps = [
     { id: 'p1', name: 'p1', tags: ['a'] },
     { id: 'p2', name: 'p2', tags: [] },
@@ -310,7 +362,7 @@ test('violation burden is spread across rounds', () => {
     matches: [{ a: ['a', 'f'], b: ['b', 'g'] }, { a: ['c', 'h'], b: ['d', 'e'] }],
     bench: [], charges: { a: 1, b: 1 }, violations: [],
   };
-  const state = { mode: 'rotating', courts: 2, players: ps, paused: [], rules: '#m with #f', rounds: [prev] };
+  const state = { mode: 'rotating', courts: 2, players: ps, paused: [], rules: '#m with #f\nspread rule breaks', rounds: [prev] };
   const r = generateRound(state, seeded(7));
   assert.equal(r.matches.length, 2);
   const charged = Object.keys(r.charges).sort();
@@ -357,7 +409,7 @@ test('standings, match done, canGenerate, modeLabel', () => {
   assert.equal(scoreFromInput('1e999'), null);
   assert.equal(scoreFromInput('abc'), null);
   assert.equal(modeLabel({ mode: 'fixed' }), 'Fixed sides');
-  assert.equal(modeLabel({ mode: 'rotating' }), 'Rotating partners');
+  assert.equal(modeLabel({ mode: 'rotating' }), 'Doubles');
 });
 
 test('parseState validates the new schema only', () => {
@@ -500,7 +552,7 @@ test('footerState: rule errors, score gating only with objectives, player minimu
 
 test('screen sublines', () => {
   const base = { mode: 'rotating', courts: 2, players: players(4), paused: [], rules: '', rounds: [] };
-  assert.equal(playSummary(base), 'Rotating partners · 2 courts · 4 players');
+  assert.equal(playSummary(base), 'Doubles · 2 courts · 4 players');
   assert.equal(playSummary({ ...base, mode: 'fixed', courts: 1, players: players(2), paused: ['p1'] }), 'Fixed sides · 1 court · 2 sides · 1 paused');
 });
 
