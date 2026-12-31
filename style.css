@@ -100,7 +100,7 @@ header { display: flex; flex-wrap: wrap; align-items: center; justify-content: s
 .setup-section { display: flex; flex-direction: column; gap: 8px; }
 .section-head { display: flex; align-items: center; gap: 8px; }
 .section-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
-.section-title { flex: 1; display: flex; align-items: baseline; gap: 4px; margin: 0; font-size: 1.05rem; font-weight: 600; color: var(--ink); }
+.section-title { flex: 1; display: flex; align-items: center; gap: 4px; margin: 0; font-size: 1.05rem; font-weight: 600; color: var(--ink); }
 .section-count { margin-left: auto; font-size: .85rem; font-weight: 400; color: var(--muted); }
 button.section-btn { flex: none; display: inline-flex; align-items: center; gap: 4px; border: 0; padding: 6px 10px; font-size: .95rem; white-space: nowrap; }
 .section-btn svg { width: 14px; height: 14px; flex: none; }
@@ -183,7 +183,7 @@ textarea {
 }
 #banner:empty { display: none; }
 
-.round-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 10px; }
+.round-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 10px; }
 .round-title { margin: 0; font-size: clamp(1.35rem, 1.1rem + 1vw, 2.1rem); font-weight: 700; }
 .round-title:focus { outline: none; }
 .round-sum { margin-left: auto; font-size: clamp(.9rem, .8rem + .3vw, 1.1rem); color: var(--muted); font-variant-numeric: tabular-nums; }
