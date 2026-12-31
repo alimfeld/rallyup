@@ -1,7 +1,7 @@
 import {
   emptyState, entriesError, addPlayers, editPlayer, togglePaused, participated,
-  setMode, scoreFromInput, rulesInfo, blockReason, footerState, minUnitsHint,
-  clampCourts, clearRounds, deleteRound, removePlayer,
+  setMode, rulesInfo, blockReason, footerState, minUnitsHint,
+  clampCourts, clearRounds, deleteRound, removePlayer, setScore,
 } from './model.js';
 import { MODES, defaultRules } from './modes.js';
 import { labelOf } from './rules.js';
@@ -11,22 +11,19 @@ import { roundViolationMarksAll } from './derive.js';
 export const UNDO_LIMIT = 20;
 export const randomSeed = () => Math.floor(Math.random() * 0x100000000);
 
-/** @returns {import('./types').View} */
-export function initialView() {
-  return { screen: 'play', errorMsg: '', saveFailed: false };
-}
+// Destructive actions are undoable; any other state change clears the pending undo.
+const UNDOABLE = new Set(['removePlayer', 'clearPlayers', 'deleteRound', 'clearRounds', 'defaultsRules', 'importState']);
 
 /**
  * @param {import('./types').TournamentState} [state]
- * @param {import('./types').View} [view]
  * @returns {import('./types').App}
  */
-export function createApp(state = emptyState(), view = initialView()) {
-  return { state, view, undo: [] };
+export function createApp(state = emptyState()) {
+  return { state, undo: [] };
 }
 
 const started = s => s.rounds.length > 0;
-export const screenOf = app => (!started(app.state) ? 'setup' : app.view.screen);
+export const screenOf = (state, screen = 'play') => (!started(state) ? 'setup' : screen);
 export const canUndo = app => app.undo.length > 0;
 
 /** @param {import('./types').TournamentState} state */
@@ -39,7 +36,8 @@ export function derived(state) {
   };
 }
 
-function noRoundMessage(state, info) {
+export function noRoundMessage(state) {
+  const info = rulesInfo(state);
   const hard = info.rules.filter(r => r.hard);
   return hard.length
     ? `No round satisfies hard rules: ${hard.map(labelOf).join('; ')}.`
@@ -88,10 +86,9 @@ function applyState(state, action) {
       const m = state.rounds[action.ri]?.matches[action.mi];
       if (!m) return false;
       const field = 's' + action.side;
-      const score = scoreFromInput(action.raw);
-      if ((m[field] ?? null) === score) return false;
-      if (score === null) delete m[field]; else m[field] = score;
-      return true;
+      const prev = m[field] ?? null;
+      setScore(state, action.ri, action.mi, action.side, action.raw);
+      return (m[field] ?? null) !== prev;
     }
     case 'swap':
       return swapRound(state, action.ri, action.a, action.b);
@@ -117,34 +114,20 @@ function applyState(state, action) {
  */
 export function reduce(app, action) {
   switch (action.type) {
-    case 'nav': {
-      const screen = action.screen === 'standings' || action.screen === 'setup' ? action.screen : 'play';
-      return { ...app, view: { ...app.view, screen, errorMsg: '' } };
-    }
-    case 'saveResult': {
-      const failed = !!action.failed;
-      if (app.view.saveFailed === failed) return app;
-      return { ...app, view: { ...app.view, saveFailed: failed } };
-    }
     case 'undo': {
       if (!app.undo.length) return app;
-      const prev = app.undo[app.undo.length - 1];
-      return { state: prev.state, view: { ...app.view, errorMsg: '' }, undo: app.undo.slice(0, -1) };
+      return { state: app.undo[app.undo.length - 1].state, undo: app.undo.slice(0, -1) };
     }
     case 'nextRound': {
       const info = rulesInfo(app.state);
       if (blockReason(app.state, info)) return app;
       const seed = action.seed ?? randomSeed();
       const round = generateRound(app.state, rngFromSeed(seed));
-      if (!round) return { ...app, view: { ...app.view, errorMsg: noRoundMessage(app.state, info) } };
-      return {
-        state: { ...app.state, rounds: [...app.state.rounds, round] },
-        view: { ...app.view, screen: 'play', errorMsg: '' },
-        undo: [],
-      };
+      if (!round) return app;
+      return { state: { ...app.state, rounds: [...app.state.rounds, round] }, undo: [] };
     }
     case 'externalState':
-      return { state: action.state, view: { ...app.view, errorMsg: '' }, undo: [] };
+      return { state: action.state, undo: [] };
   }
   const nextState = action.type === 'importState'
     ? action.state
@@ -153,9 +136,8 @@ export function reduce(app, action) {
       return applyState(draft, action) ? draft : null;
     })();
   if (!nextState) return app;
-  const undo = action.undo
-    ? [...app.undo, { state: app.state, message: action.undo }].slice(-UNDO_LIMIT)
+  const undo = UNDOABLE.has(action.type)
+    ? [...app.undo, { state: app.state, message: action.undo || '' }].slice(-UNDO_LIMIT)
     : [];
-  const screen = action.type === 'clearRounds' ? 'setup' : app.view.screen;
-  return { state: nextState, view: { ...app.view, screen, errorMsg: '' }, undo };
+  return { state: nextState, undo };
 }

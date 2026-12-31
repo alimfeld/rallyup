@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert';
 import { emptyState, addPlayers, parseEntryLine, entriesError } from '../src/model.js';
 import { defaultRules } from '../src/modes.js';
-import { createApp, reduce, derived, screenOf, canUndo, UNDO_LIMIT, initialView } from '../src/ui.js';
+import { createApp, reduce, derived, screenOf, canUndo, noRoundMessage, UNDO_LIMIT } from '../src/ui.js';
 import { roundViolationMarksAll } from '../src/derive.js';
 import { parseState, serializeState } from '../src/storage.js';
 
@@ -14,19 +14,13 @@ function startedApp(names = ['A', 'B', 'C', 'D']) {
   return createApp(s);
 }
 
-test('screens: unstarted is always setup; started opens on play and navigates', () => {
+test('screens: unstarted is always setup; a started tournament uses the view screen', () => {
   let app = startedApp();
-  assert.equal(screenOf(app), 'setup');
-  let started = reduce(app, { type: 'nextRound', seed: 7 });
-  assert.equal(screenOf(started), 'play');
-  started = reduce(started, { type: 'nav', screen: 'standings' });
-  assert.equal(screenOf(started), 'standings');
-  started = reduce(started, { type: 'nav', screen: 'setup' });
-  assert.equal(screenOf(started), 'setup');
-  started = reduce(started, { type: 'nav', screen: 'play' });
-  assert.equal(screenOf(started), 'play');
-  // a reloaded app (fresh view) shows play once a tournament has started
-  assert.equal(screenOf(createApp(started.state)), 'play');
+  assert.equal(screenOf(app.state, 'standings'), 'setup');
+  app = reduce(app, { type: 'nextRound', seed: 7 });
+  assert.equal(screenOf(app.state, 'play'), 'play');
+  assert.equal(screenOf(app.state, 'standings'), 'standings');
+  assert.equal(screenOf(app.state, 'setup'), 'setup');
 });
 
 test('players: add, duplicate error, edit, pause, remove, clear, undo', () => {
@@ -173,7 +167,7 @@ test('deleteRound and clearRounds are undoable; clearRounds returns to setup', (
 
   app = reduce(app, { type: 'clearRounds', undo: 'Cleared all rounds and scores' });
   assert.equal(app.state.rounds.length, 0);
-  assert.equal(screenOf(app), 'setup');
+  assert.equal(screenOf(app.state), 'setup');
   app = reduce(app, { type: 'undo' });
   assert.equal(app.state.rounds.length, 2);
 });
@@ -187,7 +181,7 @@ test('undo stack is capped and external state clears it', () => {
   const incoming = { ...emptyState() };
   app = reduce(app, { type: 'externalState', state: incoming });
   assert.equal(app.undo.length, 0);
-  assert.equal(screenOf(app), 'setup');
+  assert.equal(screenOf(app.state), 'setup');
 });
 
 test('non-destructive changes clear pending undo and are not undoable', () => {
@@ -220,7 +214,7 @@ test('non-destructive changes clear pending undo and are not undoable', () => {
   assert.equal(app.state.players[0].paused, true);
 });
 
-test('destructive undo stacks, survives navigation, and clears on constructive action', () => {
+test('destructive undo stacks and clears on constructive action', () => {
   let app = startedApp();
   app = reduce(app, { type: 'nextRound', seed: 2 });
   app = reduce(app, { type: 'nextRound', seed: 3 });
@@ -229,8 +223,6 @@ test('destructive undo stacks, survives navigation, and clears on constructive a
   app = reduce(app, { type: 'deleteRound', ri: 0, undo: 'Deleted round 1' });
   assert.equal(app.undo.length, 2);
   assert.equal(app.undo[app.undo.length - 1].message, 'Deleted round 1');
-  app = reduce(app, { type: 'nav', screen: 'standings' });
-  app = reduce(app, { type: 'nav', screen: 'setup' });
   assert.equal(app.undo.length, 2);
   app = reduce(app, { type: 'undo' });
   assert.equal(app.state.rounds.length, 1);
@@ -288,15 +280,14 @@ test('parseState round-trips an app state after edits', () => {
   assert.deepEqual(parsed.rounds[0], app.state.rounds[0]);
 });
 
-test('view-only actions never touch persisted state and save failure is tracked', () => {
-  const app = startedApp();
-  let next = reduce(app, { type: 'nav', screen: 'standings' });
-  assert.strictEqual(next.state, app.state);
-  assert.equal(next.view.screen, 'standings');
-  next = reduce(next, { type: 'saveResult', failed: true });
-  assert.equal(next.view.saveFailed, true);
-  assert.strictEqual(reduce(next, { type: 'saveResult', failed: true }), next);
-  assert.equal(initialView().screen, 'play');
+test('failed round generation leaves the app unchanged and names the hard rules', () => {
+  const s = emptyState();
+  addPlayers(s, ['A', 'B', 'C', 'D'].map(name => ({ name, keys: { club: 'a' } })));
+  let app = createApp(s);
+  app = reduce(app, { type: 'rulesInput', value: 'fair: time\nmatch!: club.a against club.b' });
+  const failed = reduce(app, { type: 'nextRound', seed: 1 });
+  assert.strictEqual(failed, app);
+  assert.match(noRoundMessage(app.state), /No round satisfies hard rules: match!: club\.a against club\.b/);
 });
 
 test('app view module loads without a DOM (module-level smoke)', async () => {

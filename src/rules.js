@@ -479,14 +479,48 @@ export function needsScores(state, rules = parseRulesCached(state?.rulesText ?? 
   return rules.some(r => RULE_TYPES[r.type]?.needsScores);
 }
 
+const HELP_TITLES = {
+  team: 'team: (Doubles only)',
+  match: 'match:',
+  balance: 'balance: (needs scores)',
+  fair: 'fair:',
+  variety: 'variety:',
+};
+
+const RULE_EXAMPLES = {
+  doubles: [
+    ['Mixed doubles (soft)', 'Players need a gender attribute, e.g. gender=m or gender=f.', 'team: different gender'],
+    ['Club versus (hard)', 'Players need a club attribute, e.g. club=a.', 'team!: same club\nmatch!: different club'],
+  ],
+  fixed: [
+    ['Club versus (hard)', 'Sides need a club attribute, e.g. club=a.', 'match!: different club'],
+  ],
+};
+
 // Help page rows, grouped by category in display order.
 export function ruleHelp(mode = 'doubles') {
   const order = ['team', 'match', 'balance', 'fair', 'variety'];
   const fixed = mode === 'fixed';
   return order.map(category => ({
     category,
+    title: HELP_TITLES[category],
     items: Object.values(RULE_TYPES)
       .filter(t => t.category === category && t.help && !(fixed && t.doublesOnly))
       .map(t => ({ syntax: t.syntax, help: t.help })),
   })).filter(section => section.items.length);
+}
+
+// Everything the Syntax dialog renders, so the prose and the rule table stay in one place.
+export function ruleHelpPage(mode = 'doubles') {
+  const fixed = mode === 'fixed';
+  const unit = MODES[fixed ? 'fixed' : 'doubles'].unit;
+  const side = fixed ? 'Sides' : 'Players';
+  return {
+    intro: 'One rule per line, top to bottom: higher lines win. Categories: team:, match:, balance:, fair:, variety:.',
+    attributes: `${side} can have optional key=value attributes, set in the ${side} section. team: and match: rules test them; other categories do not.`,
+    sections: ruleHelp(mode),
+    requirement: `same/different rules require the key on every active ${unit} — a missing key blocks generation. key.value rules ignore ${unit}s without the key.`,
+    hard: 'Add ! after team or match (team!:, match!:); only those categories can be hard. A hard rule must never be broken; all other rules are soft preferences.',
+    examples: RULE_EXAMPLES[fixed ? 'fixed' : 'doubles'],
+  };
 }

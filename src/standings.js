@@ -60,8 +60,7 @@ export function computeStandings(players, rounds) {
 // Attribute values that can be filtered on standings: keys every active player
 // has a value for, with at least two distinct values. Each value aggregates the
 // game-weighted win % and point diff of all players holding it.
-export function standingsGroups(players, rounds) {
-  const rows = computeStandings(players, rounds);
+export function standingsGroups(players, rounds, rows = computeStandings(players, rounds)) {
   const byId = new Map(players.map(p => [p.id, p]));
   const active = players.filter(p => !p.paused);
   const keys = [...new Set(players.flatMap(p => Object.keys(p.keys || {})))].sort((a, b) => a.localeCompare(b));
@@ -86,4 +85,26 @@ export function standingsGroups(players, rounds) {
     groups.push({ key, values });
   }
   return groups;
+}
+
+// Everything the Standings screen renders, in one pass.
+/**
+ * @param {import('./types').Player[]} players
+ * @param {import('./types').Round[]} rounds
+ * @param {{ key: string, value: string } | null} [filter]
+ */
+export function standingsView(players, rounds, filter = null) {
+  const all = computeStandings(players, rounds);
+  const total = rounds.reduce((n, r) => n + r.matches.length, 0);
+  const done = rounds.reduce((n, r) => n + r.matches.filter(isMatchDone).length, 0);
+  const summary = done ? `${done}/${total} matches scored · ${rounds.length} round${rounds.length === 1 ? '' : 's'}` : 'No scores yet';
+  const groups = standingsGroups(players, rounds, all);
+  if (filter) {
+    const group = groups.find(g => g.key === filter.key && g.values.some(v => v.value === filter.value));
+    if (group) {
+      const keys = new Map(players.map(p => [p.id, p.keys?.[filter.key]]));
+      return { summary, groups, rows: rankStandings(all.filter(r => keys.get(r.id) === filter.value)), filter };
+    }
+  }
+  return { summary, groups, rows: all, filter: null };
 }

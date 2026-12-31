@@ -15,40 +15,37 @@ function load() {
 }
 
 let app = createApp(load());
+let saveFailed = false;
 const listeners = new Set();
-/** @type {ReturnType<typeof setTimeout> | null} */
-let saveTimer = null;
 let lastSaved = serializeState(app.state);
 
-function flushSave() {
-  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
-  const json = serializeState(app.state);
-  if (json === lastSaved) return;
-  try {
-    localStorage.setItem(STORE_KEY, json);
-    lastSaved = json;
-    dispatch({ type: 'saveResult', failed: false });
-  } catch {
-    dispatch({ type: 'saveResult', failed: true });
-  }
-}
+const snapshot = () => ({ app, saveFailed });
+function notify() { for (const fn of listeners) fn(snapshot()); }
 
-function queueSave() {
-  if (saveTimer) clearTimeout(saveTimer);
-  saveTimer = setTimeout(flushSave, 250);
+// The payload is tiny and localStorage writes are synchronous, so save on every change.
+function save() {
+  const json = serializeState(app.state);
+  if (json === lastSaved) {
+    if (saveFailed) { saveFailed = false; notify(); }
+    return;
+  }
+  let failed = false;
+  try { localStorage.setItem(STORE_KEY, json); lastSaved = json; } catch { failed = true; }
+  if (failed !== saveFailed) { saveFailed = failed; notify(); }
 }
 
 function dispatch(action) {
   const prevState = app.state;
   const next = reduce(app, action);
-  if (next === app) return;
+  if (next === app) return app;
   app = next;
-  if (app.state !== prevState) queueSave();
-  for (const fn of listeners) fn(app);
+  notify();
+  if (app.state !== prevState) save();
+  return app;
 }
 
 const store = {
-  get: () => app,
+  get: snapshot,
   dispatch,
   subscribe(fn) {
     listeners.add(fn);
@@ -57,10 +54,6 @@ const store = {
 };
 
 if (typeof window !== 'undefined') {
-  window.addEventListener('pagehide', flushSave);
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') flushSave();
-  });
   // Adopt changes made in another tab instead of silently overwriting them.
   window.addEventListener('storage', e => {
     if (e.key !== STORE_KEY || e.newValue == null || e.newValue === lastSaved) return;

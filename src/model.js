@@ -20,6 +20,12 @@ export const plural = n => (n === 1 ? '' : 's');
 export const entryText = p => [p.name, ...Object.entries(p.keys || {}).map(([k, v]) => `${k}=${v}`)].join(' ');
 export const playersText = players => players.map(entryText).join('\n');
 
+export function parseAttr(token) {
+  const eq = token.indexOf('=');
+  const key = cleanTag(token.slice(0, eq)), value = cleanTag(token.slice(eq + 1));
+  return key && value ? { key, value } : null;
+}
+
 export function parseEntryLine(line) {
   const s = cleanName(line);
   if (!s) return { error: 'Enter a name' };
@@ -31,11 +37,10 @@ export function parseEntryLine(line) {
   if (name.includes('=')) return { error: 'Attributes must be trailing key=value words' };
   const keys = {};
   for (const token of raw) {
-    const eq = token.indexOf('=');
-    const k = cleanTag(token.slice(0, eq)), v = cleanTag(token.slice(eq + 1));
-    if (!k || !v) return { error: `Invalid attribute ${token}` };
-    if (Object.hasOwn(keys, k)) return { error: `Duplicate key ${k}` };
-    keys[k] = v;
+    const attr = parseAttr(token);
+    if (!attr) return { error: `Invalid attribute ${token}` };
+    if (Object.hasOwn(keys, attr.key)) return { error: `Duplicate key ${attr.key}` };
+    keys[attr.key] = attr.value;
   }
   return { name, keys };
 }
@@ -185,7 +190,7 @@ export const slotKey = slot => (slot.bench !== undefined ? `b-${slot.bench}` : `
 export const sameSlot = (a, b) => !!a && !!b && slotKey(a) === slotKey(b);
 const slotGroup = slot => (slot.bench !== undefined ? 'b' : `${slot.mi}-${slot.side}`);
 
-function swapGroups(round) {
+export function swapGroups(round) {
   const groups = [];
   round.matches.forEach((m, mi) => {
     for (const side of ['a', 'b']) {
@@ -194,10 +199,6 @@ function swapGroups(round) {
   });
   if (round.bench.length) groups.push('b');
   return groups;
-}
-
-export function swapGroupsFor(round) {
-  return swapGroups(round);
 }
 
 // A slot can be swapped only with a different unscored team or the bench.

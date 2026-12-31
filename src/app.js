@@ -2,15 +2,15 @@ import { h, render, Fragment, createContext } from 'preact';
 import { useState, useEffect, useRef, useContext, useMemo } from 'preact/hooks';
 import htm from 'htm';
 import {
-  entryText, unit, plural, swapGroupsFor, playSummary, scoreFromInput,
+  entryText, unit, plural, swapGroups, playSummary, scoreFromInput, sortPlayers,
   swapSlotEnabled, participated, parseEntryLine, parseEntryLines, entriesError, playerEditError,
   slotKey, sameSlot,
 } from './model.js';
 import { MODES, modeOf, defaultRules } from './modes.js';
-import { describeViolation, ruleHelp } from './rules.js';
-import { computeStandings, rankStandings, standingsGroups, isMatchDone, hasScore } from './standings.js';
+import { describeViolation, ruleHelpPage } from './rules.js';
+import { isMatchDone, hasScore, standingsView } from './standings.js';
 import { serializeState, importState } from './storage.js';
-import { screenOf, derived } from './ui.js';
+import { screenOf, derived, noRoundMessage } from './ui.js';
 
 const html = htm.bind(h);
 /** @type {import('preact').Context<import('./types').AppCtx>} */
@@ -54,13 +54,6 @@ function roundSummary(state, ri) {
   const r = state.rounds[ri];
   const done = r.matches.filter(isMatchDone).length;
   return `${done}/${r.matches.length} scored`;
-}
-
-function standingsSummary(state) {
-  const total = state.rounds.reduce((n, r) => n + r.matches.length, 0);
-  const done = state.rounds.reduce((n, r) => n + r.matches.filter(isMatchDone).length, 0);
-  if (!done) return 'No scores yet';
-  return `${done}/${total} matches scored · ${state.rounds.length} round${plural(state.rounds.length)}`;
 }
 
 function downloadText(text, filename, type) {
@@ -148,53 +141,31 @@ function ViolationsDialog({ ri, mi, marks, onClose }) {
 }
 
 // --- setup ---
-const RULE_EXAMPLES = {
-  doubles: [
-    ['Mixed doubles (soft)', 'Players need a gender attribute, e.g. gender=m or gender=f.', 'team: different gender'],
-    ['Club versus (hard)', 'Players need a club attribute, e.g. club=a.', 'team!: same club\nmatch!: different club'],
-  ],
-  fixed: [
-    ['Club versus (hard)', 'Sides need a club attribute, e.g. club=a.', 'match!: different club'],
-  ],
-};
-
-const HELP_TITLES = {
-  team: 'team: (Doubles only)',
-  match: 'match:',
-  balance: 'balance: (needs scores)',
-  fair: 'fair:',
-  variety: 'variety:',
-};
-
 function RulesHelpBody() {
   const { app } = useCtx();
-  const state = app.state;
-  const fixed = state.mode === 'fixed';
-  const examples = RULE_EXAMPLES[fixed ? 'fixed' : 'doubles']
-    .map(([title, note, text], i) => html`<${Fragment} key=${i}>
-      <p class="hint"><strong>${title}</strong> — ${note}</p>
-      <pre class="rules-examples">${text}</pre>
-    </${Fragment}>`);
-  const sections = ruleHelp(state.mode).map(({ category, items }) => html`
-    <${Fragment} key=${category}>
-      <h3>${HELP_TITLES[category]}</h3>
-      <ul class="hint dialog-list">
-        ${items.map((it, i) => html`<li key=${i}>
-          ${it.syntax.map((s, j) => html`<${Fragment} key=${j}>${j > 0 && ' / '}<code>${s}</code></${Fragment}>`)} — ${it.help}
-        </li>`)}
-      </ul>
-    </${Fragment}>`);
+  const page = ruleHelpPage(app.state.mode);
   return html`
     <${Fragment}>
-      <p class="hint">One rule per line, top to bottom: higher lines win. Categories: <code>team:</code>, <code>match:</code>, <code>balance:</code>, <code>fair:</code>, <code>variety:</code>.</p>
+      <p class="hint">${page.intro}</p>
       <h3>Attributes</h3>
-      <p class="hint">${fixed ? 'Sides' : 'Players'} can have optional <code>key=value</code> attributes, set in the ${fixed ? 'Sides' : 'Players'} section. <code>team:</code> and <code>match:</code> rules test them; other categories do not.</p>
-      ${sections}
-      <p class="hint"><code>same</code>/<code>different</code> rules require the key on every active ${unit(state)} — a missing key blocks generation. <code>key.value</code> rules ignore ${unit(state)}s without the key.</p>
+      <p class="hint">${page.attributes}</p>
+      ${page.sections.map(({ category, title, items }) => html`
+        <${Fragment} key=${category}>
+          <h3>${title}</h3>
+          <ul class="hint dialog-list">
+            ${items.map((it, i) => html`<li key=${i}>
+              ${it.syntax.map((s, j) => html`<${Fragment} key=${j}>${j > 0 && ' / '}<code>${s}</code></${Fragment}>`)} — ${it.help}
+            </li>`)}
+          </ul>
+        </${Fragment}>`)}
+      <p class="hint">${page.requirement}</p>
       <h3>Hard rules</h3>
-      <p class="hint">Add <code>!</code> after <code>team</code> or <code>match</code> (<code>team!:</code>, <code>match!:</code>); only those categories can be hard. A hard rule must never be broken; all other rules are soft preferences.</p>
+      <p class="hint">${page.hard}</p>
       <h3>Examples</h3>
-      ${examples}
+      ${page.examples.map(([title, note, text], i) => html`<${Fragment} key=${i}>
+        <p class="hint"><strong>${title}</strong> — ${note}</p>
+        <pre class="rules-examples">${text}</pre>
+      </${Fragment}>`)}
     </${Fragment}>`;
 }
 
@@ -210,7 +181,7 @@ function RulesMsg() {
 function RosterTable({ editingId, onEdit, onAction }) {
   const { app } = useCtx();
   const state = app.state;
-  const list = [...state.players].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
+  const list = sortPlayers(state.players);
   const keyCols = [...new Set(list.flatMap(p => Object.keys(p.keys || {})))].sort((a, b) => a.localeCompare(b));
   return html`
   <div class="roster-scroll"><table class="roster">
@@ -436,7 +407,7 @@ function RoundSection({ ri, current, marks, sel, onSlot, onDelete, titleRef }) {
   const { app } = useCtx();
   const state = app.state;
   const round = state.rounds[ri];
-  const swapHint = swapGroupsFor(round).length >= 2 && html`<p class="hint swap-hint">Tap two names to swap them.</p>`;
+  const swapHint = swapGroups(round).length >= 2 && html`<p class="hint swap-hint">Tap two names to swap them.</p>`;
   const bench = round.bench.map((id, idx) => {
     const slot = { bench: idx };
     return html`<${Fragment} key=${slotKey(slot)}>${idx > 0 && html`<span class="amp">,</span>`}<${Slot} slot=${slot} id=${id} sel=${sel} can=${swapSlotEnabled(round, sel, slot)} onSlot=${onSlot} /></${Fragment}>`;
@@ -467,27 +438,32 @@ function RoundSection({ ri, current, marks, sel, onSlot, onDelete, titleRef }) {
 }
 
 function HeaderActions({ back = false }) {
-  const { app, dispatch } = useCtx();
+  const { app, screen, setScreen } = useCtx();
   if (back) {
     return html`
     <nav class="header-actions" aria-label="Screens">
-      <button type="button" class="icon-btn" onClick=${() => dispatch({ type: 'nav', screen: 'play' })} aria-label="Back to Play" title="Back to Play"><${REMOVE_ICON} /></button>
+      <button type="button" class="icon-btn" onClick=${() => setScreen('play')} aria-label="Back to Play" title="Back to Play"><${REMOVE_ICON} /></button>
     </nav>`;
   }
   if (!started(app.state)) return null;
   return html`
   <nav class="header-actions" aria-label="Screens">
-    <button type="button" class="icon-btn" onClick=${() => { if (screenOf(app) !== 'standings') dispatch({ type: 'nav', screen: 'standings' }); }} aria-label="Standings" title="Standings"><${STANDINGS_ICON} /></button>
-    <button type="button" class="icon-btn" onClick=${() => { if (screenOf(app) !== 'setup') dispatch({ type: 'nav', screen: 'setup' }); }} aria-label="Setup" title="Setup"><${COG_ICON} /></button>
+    <button type="button" class="icon-btn" onClick=${() => { if (screen !== 'standings') setScreen('standings'); }} aria-label="Standings" title="Standings"><${STANDINGS_ICON} /></button>
+    <button type="button" class="icon-btn" onClick=${() => { if (screen !== 'setup') setScreen('setup'); }} aria-label="Setup" title="Setup"><${COG_ICON} /></button>
   </nav>`;
 }
 
 function PlayFooter() {
   const { app, dispatch, dv } = useCtx();
   const { label, disabled, hint } = dv.footer;
-  const err = !!app.view.errorMsg || dv.info.errors.length > 0;
-  const text = app.view.errorMsg || hint || '';
-  const onNext = () => dispatch({ type: 'nextRound' });
+  const [errMsg, setErrMsg] = useState('');
+  useEffect(() => { setErrMsg(''); }, [app.state]);
+  const err = !!errMsg || dv.info.errors.length > 0;
+  const text = errMsg || hint || '';
+  const onNext = () => {
+    const before = app.state;
+    if (dispatch({ type: 'nextRound' }).state === before) setErrMsg(noRoundMessage(before));
+  };
   return html`
   <footer class="bar"><div class="inner">
     <p class=${`hint${err ? ' error' : ''}`} id="next-hint" role="status" aria-live="polite">${text ? (err ? html`<${Alert} text=${text} />` : text) : null}</p>
@@ -579,11 +555,10 @@ function StandingsScreen() {
   const [attr, setAttr] = useState(/** @type {string | null} */ (null));
   const [filter, setFilter] = useState(/** @type {{key: string, value: string} | null} */ (null));
   const paused = new Set(state.players.filter(p => p.paused).map(p => p.id));
-  const all = computeStandings(state.players, state.rounds);
-  const groups = standingsGroups(state.players, state.rounds);
-  // Selections are local; drop any that no longer match the derived groups.
-  const filterOn = filter && groups.some(g => g.key === filter.key && g.values.some(v => v.value === filter.value))
-    ? filter : null;
+  // Selections are local; the view drops any that no longer match the derived groups.
+  const view = standingsView(state.players, state.rounds, filter);
+  const { groups, rows } = view;
+  const filterOn = view.filter;
   const attrOn = attr && groups.some(g => g.key === attr) ? attr : null;
   const onAttr = key => {
     const open = attrOn === key;
@@ -595,16 +570,10 @@ function StandingsScreen() {
     setFilter(on ? null : { key, value });
     setAttr(key);
   };
-  let rows = all;
-  if (filterOn) {
-    const { key, value } = filterOn;
-    const keys = new Map(state.players.map(p => [p.id, p.keys?.[key]]));
-    rows = rankStandings(all.filter(r => keys.get(r.id) === value));
-  }
   return html`
   <${Fragment}>
     <header>
-      <div class="title"><h1 id="standings-heading" tabindex="-1">Standings</h1><p class="sub">${standingsSummary(state)}</p></div>
+      <div class="title"><h1 id="standings-heading" tabindex="-1">Standings</h1><p class="sub">${view.summary}</p></div>
       <${HeaderActions} back=${true} />
     </header>
     <${StandingsPills} groups=${groups} attr=${attrOn} filter=${filterOn} onAttr=${onAttr} onFilter=${onFilter} />
@@ -647,18 +616,17 @@ function UndoSnackbar() {
 }
 
 function Banner() {
-  const { app } = useCtx();
+  const { app, saveFailed } = useCtx();
   const state = app.state;
   return html`
   <div id="banner">
     ${state.damaged && html`<p class="hint warn"><${Alert} text="Some saved data was damaged and skipped." /></p>`}
-    ${app.view.saveFailed && html`<p class="hint warn" role="alert"><${Alert} text="Could not save to this device; changes may be lost." /></p>`}
+    ${saveFailed && html`<p class="hint warn" role="alert"><${Alert} text="Could not save to this device; changes may be lost." /></p>`}
   </div>`;
 }
 
 function Body() {
-  const { app } = useCtx();
-  const screen = screenOf(app);
+  const { screen } = useCtx();
   if (screen === 'setup') return html`<${SetupScreen} />`;
   if (screen === 'standings') return html`<${StandingsScreen} />`;
   return html`<${PlayScreen} />`;
@@ -666,13 +634,22 @@ function Body() {
 
 export function mountApp(store) {
   function Root() {
-    const [app, setApp] = useState(store.get());
-    useEffect(() => store.subscribe(setApp), []);
+    const [snap, setSnap] = useState(store.get());
+    const { app, saveFailed } = snap;
+    useEffect(() => store.subscribe(setSnap), []);
+    // Navigation is local UI state; an unstarted tournament always shows setup.
+    const [screen, setScreen] = useState('play');
+    const started = app.state.rounds.length > 0;
+    const prevStarted = useRef(started);
+    useEffect(() => {
+      if (started && !prevStarted.current) setScreen('play');
+      prevStarted.current = started;
+    }, [started]);
+    const active = screenOf(app.state, started && !prevStarted.current ? 'play' : screen);
     const dv = useMemo(() => derived(app.state), [app.state]);
     const names = useMemo(() => new Map(app.state.players.map(p => [p.id, p.name])), [app.state.players]);
-    const ctx = useMemo(() => ({ app, dispatch: store.dispatch, names, dv }), [app, names, dv]);
-    const screen = screenOf(app);
-    useEffect(() => { window.scrollTo(0, 0); }, [screen]);
+    const ctx = useMemo(() => ({ app, dispatch: store.dispatch, names, dv, screen: active, setScreen, saveFailed }), [app, names, dv, active, saveFailed]);
+    useEffect(() => { window.scrollTo(0, 0); }, [active]);
     return html`<${Ctx.Provider} value=${ctx}><${Banner} /><${UndoSnackbar} /><${Body} /></${Ctx.Provider}>`;
   }
   const container = document.getElementById('app');

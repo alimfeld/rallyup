@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
 import {
-  parseRules, validateRules, needsScores, ruleHelp,
+  parseRules, validateRules, needsScores, ruleHelp, ruleHelpPage,
 } from '../src/rules.js';
 import { defaultRules } from '../src/modes.js';
 import {
@@ -104,10 +104,15 @@ test('rule help is generated from the rule type table', () => {
   assert.deepEqual(fixed.map(s => s.category), ['match', 'balance', 'fair', 'variety']);
   assert.ok(doubles.some(s => s.category === 'team'));
   for (const section of [...doubles, ...fixed]) {
+    assert.ok(section.title, 'each section has a title');
     for (const item of section.items) {
       assert.ok(item.syntax.length && item.help.length, 'each help row has syntax and text');
     }
   }
+  const fixedPage = ruleHelpPage('fixed');
+  assert.match(fixedPage.attributes, /^Sides/);
+  assert.match(fixedPage.requirement, /every active side/);
+  assert.deepEqual(fixedPage.examples.map(e => e[2]), ['match!: different club']);
 });
 
 test('needsScores is true only for balance objectives', () => {

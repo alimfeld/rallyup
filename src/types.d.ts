@@ -40,19 +40,20 @@ export interface Slot { mi?: number; side?: 'a' | 'b'; idx?: number; bench?: num
 
 export interface UndoEntry { state: TournamentState; message: string }
 
-export interface View {
-  screen: 'setup' | 'play' | 'standings';
-  errorMsg: string;
-  saveFailed: boolean;
-}
+export interface App { state: TournamentState; undo: UndoEntry[] }
 
-export interface App { state: TournamentState; view: View; undo: UndoEntry[] }
+export type Screen = 'setup' | 'play' | 'standings';
+
+export interface Snapshot { app: App; saveFailed: boolean }
 
 export interface Action { type: string; [key: string]: any }
 
 export interface AppCtx {
   app: App;
-  dispatch: (action: Action) => void;
+  dispatch: (action: Action) => App;
   names: Map<string, string>;
   dv: Derived;
+  screen: Screen;
+  setScreen: (screen: Screen) => void;
+  saveFailed: boolean;
 }

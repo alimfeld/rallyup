@@ -1,6 +1,5 @@
-import { emptyState, clampCourts, cleanName, normName, scoreFromInput } from './model.js';
+import { emptyState, clampCourts, cleanName, normName, parseAttr, scoreFromInput } from './model.js';
 import { MODES, modeOf } from './modes.js';
-import { cleanTag } from './rules.js';
 import { hasScore } from './standings.js';
 
 export const STORE_KEY = 'rallyup';
@@ -31,9 +30,10 @@ function readPlayers(raw) {
       if (!isObj(p.keys)) damaged = true;
       else {
         for (const [rawKey, rawVal] of Object.entries(p.keys)) {
-          const key = cleanTag(rawKey), val = cleanTag(rawVal);
-          if (!key || !val || Object.hasOwn(keys, key)) { damaged = true; continue; }
-          keys[key] = val;
+          if (typeof rawVal !== 'string') { damaged = true; continue; }
+          const attr = parseAttr(`${rawKey}=${rawVal}`);
+          if (!attr || Object.hasOwn(keys, attr.key)) { damaged = true; continue; }
+          keys[attr.key] = attr.value;
         }
       }
     }

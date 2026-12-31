@@ -8,7 +8,7 @@ import {
   generateRound, canGenerate, swapRound, rngFromSeed,
 } from '../src/schedule.js';
 import {
-  computeStandings, rankStandings, standingsGroups, isMatchDone, hasScore,
+  computeStandings, rankStandings, standingsGroups, standingsView, isMatchDone, hasScore,
 } from '../src/standings.js';
 import {
   roundCharges, roundViolations, roundViolationMarks, roundViolationMarksAll,
@@ -124,4 +124,29 @@ test('standings round counts, attribute groups, subset re-rank', () => {
     { id: 'z', name: 'Z', wins: 2, losses: 0, draws: 0, pct: 1, diff: 5 },
   ]);
   assert.deepEqual(tied.map(r => [r.id, r.rank]), [['z', 1], ['x', 2], ['y', 2]]);
+});
+
+test('standingsView: summary, groups and filtered rows in one pass', () => {
+  const ps = [
+    { id: 'a', name: 'A', keys: { club: '1' } },
+    { id: 'b', name: 'B', keys: { club: '1' } },
+    { id: 'c', name: 'C', keys: { club: '2' } },
+    { id: 'd', name: 'D', keys: { club: '2' } },
+  ];
+  const unscored = standingsView(ps, [{ matches: [{ a: ['a'], b: ['b'] }], bench: ['c', 'd'] }]);
+  assert.equal(unscored.summary, 'No scores yet');
+  const rounds = [
+    { matches: [{ a: ['a', 'b'], b: ['c', 'd'], sa: 11, sb: 5 }], bench: [] },
+    { matches: [{ a: ['a', 'b'], b: ['c', 'd'], sa: 11, sb: 5 }], bench: [] },
+  ];
+  const all = standingsView(ps, rounds);
+  assert.equal(all.summary, '2/2 matches scored · 2 rounds');
+  assert.deepEqual(all.groups.map(g => g.key), ['club']);
+  assert.equal(all.filter, null);
+  // a valid filter re-ranks only the matching rows; a stale filter is dropped
+  assert.equal(all.rows.find(r => r.id === 'c').rank, 3);
+  const filtered = standingsView(ps, rounds, { key: 'club', value: '2' });
+  assert.deepEqual(filtered.rows.map(r => [r.id, r.rank]), [['c', 1], ['d', 1]]);
+  assert.deepEqual(filtered.filter, { key: 'club', value: '2' });
+  assert.equal(standingsView(ps, rounds, { key: 'club', value: '9' }).filter, null);
 });
