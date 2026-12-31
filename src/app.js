@@ -345,15 +345,9 @@ function SetupScreen() {
       <div class="section-actions">
         <button type="button" class="ghost section-btn" onClick=${() => exportStateFile(state)}><${SHARE_ICON} /><span>Export</span></button>
         <button type="button" class="ghost section-btn" onClick=${() => importStateFile(dispatch)}><${IMPORT_ICON} /><span>Import</span></button>
+        ${isStarted && html`<button type="button" class="ghost section-btn" onClick=${() => dispatch({ type: 'clearRounds' })} aria-label="Delete all rounds & scores"><${TRASH_ICON} /><span>Delete</span></button>`}
       </div>
     </section>
-    ${isStarted && html`
-    <section class="setup-section">
-      <h3 class="section-title">Danger zone</h3>
-      <div class="section-actions">
-        <button type="button" class="ghost section-btn danger" onClick=${() => dispatch({ type: 'clearRounds' })}><${TRASH_ICON} /><span>Clear all rounds & scores</span></button>
-      </div>
-    </section>`}
     </div>
     </div>
     ${!isStarted && html`<${PlayFooter} />`}
@@ -484,7 +478,7 @@ function RoundSection({ ri, current, marks }) {
     <div class="round-actions">
       ${swapHint}
       <div class="round-btns">
-        <button type="button" class="icon-btn danger" onClick=${() => dispatch({ type: 'deleteRound', ri })} aria-label=${`Delete round ${ri + 1}`} title="Delete round"><${TRASH_ICON} /></button>
+        <button type="button" class="icon-btn" onClick=${() => dispatch({ type: 'deleteRound', ri })} aria-label=${`Delete round ${ri + 1}`} title="Delete round"><${TRASH_ICON} /></button>
       </div>
     </div>
   </section>`;

@@ -76,7 +76,6 @@ button:active { transform: translateY(1px); }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
 button.primary:disabled { opacity: .45; cursor: default; }
 button.ghost { border-color: transparent; background: transparent; color: var(--muted); padding: 6px 8px; }
-button.ghost.danger { color: var(--danger); }
 button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .roster-row :focus-visible { outline-offset: -2px; }
 input, textarea {
@@ -369,7 +368,6 @@ header .sub { margin: 0; font-size: clamp(.9rem, .8rem + .3vw, 1.1rem); color: v
 .mode-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
 
 
-.icon-btn.danger:focus-visible, button.ghost.danger:focus-visible { color: var(--danger); }
 
 /* past rounds */
 .past-rounds { margin-top: 16px; }
@@ -385,7 +383,7 @@ header .sub { margin: 0; font-size: clamp(.9rem, .8rem + .3vw, 1.1rem); color: v
 @media (hover: hover) {
   button:not(:disabled):hover { background: var(--hover); }
   button.primary:not(:disabled):hover { background: var(--accent); filter: brightness(1.05); }
-  button.ghost:not(:disabled):hover:not(.danger) { color: var(--ink); }
+  button.ghost:not(:disabled):hover { color: var(--ink); }
   .mode-card:hover { border-color: var(--accent); }
   .roster-row:hover { background: var(--hover); }
   .roster-row .roster-name:hover, .roster-row .roster-action:hover { background: transparent; }
@@ -418,6 +416,7 @@ header .sub { margin: 0; font-size: clamp(.9rem, .8rem + .3vw, 1.1rem); color: v
   .standings .st-player { font-size: 1.15rem; }
   .standings .st-pct { font-size: 1.3rem; }
   .standings .st-rounds, .standings .st-wld, .standings .st-diff { font-size: 1rem; }
+  .mode-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* equal card heights only matter once the grid has multiple columns */
   .match { min-height: clamp(140px, 21vh, 230px); }
   .team .names, .bench { min-height: 2.4em; }
