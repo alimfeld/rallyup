@@ -305,7 +305,7 @@ textarea {
 }
 .bench-label { color: var(--muted); font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; }
 .round-foot { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
-.round-delete { flex: none; }
+.round-delete { flex: none; margin-left: auto; }
 .slot {
   display: inline-flex;
   align-items: center;
