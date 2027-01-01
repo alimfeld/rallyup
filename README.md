@@ -38,8 +38,7 @@ balance: matches
 - **`team: key.value with key.value` / `... not with ...`** (Doubles only) — explicit partner rules, symmetric: every player carrying the first value must partner the second value (and vice versa); `not` forbids the partnership; same value forbids two such partners. Values may mix keys. Players without the key are unconstrained.
 - **`match: key.value against key.value` / `... not against ...`** — explicit opponent rules (both modes), symmetric: teams carrying the first value must face the second (and vice versa); `not` forbids the matchup. Players without the key are unconstrained.
 - **`balance: teams`** (Doubles only) / **`balance: matches`** / **`balance: partners`** (Doubles only) — standings objectives, using combined standings rank: even strength across all teams in the round, close opponents within each match, or partners of similar strength. Scores are required before generating the next round while any balance objective is present.
-- **`fair: time`** — spread games played evenly; measured by rounds missed while eligible so late joiners and paused players start level.
-- **`fair: bench`** — avoid benching someone twice in a row while avoidable, then rest whoever has gone longest without a rest.
+- **`fair: time`** — spread games played evenly as a share of eligible rounds; ties go to whoever has gone longest without a game.
 - **`fair: burden`** — spread unavoidable soft-rule violations across players over rounds.
 - **`variety: partner`** (Doubles only) / **`variety: opponent`** — avoid repeat pairings; unavoidable repeats spread evenly.
 
@@ -47,20 +46,19 @@ Default prefill for a new tournament (Doubles; Fixed sides omits `variety: partn
 
 ```
 fair: time
-fair: bench
 variety: partner
 variety: opponent
 fair: burden
 ```
 
-Insert your own rule above `variety: partner` (Fixed sides: `variety: opponent`) to outrank variety, above `fair: bench` to outrank fairness. Balance, fair and variety rules cannot be hard.
+Insert your own rule above `variety: partner` (Fixed sides: `variety: opponent`) to outrank variety, above `fair: time` to outrank fairness. Balance, fair and variety rules cannot be hard.
 
 **Validation:** syntax errors, mode-mismatched rules (any Doubles-only rule in Fixed sides), and a `same`/`different` rule whose key some active player lacks are errors that block Start and round generation until fixed by labelling/pausing the player or changing the rule; explicit rules referencing a value no active player has show a warning only.
 
 ## Scheduling behaviour
 
 - Rules are evaluated in line order: hard rules (never violated) → soft rules top to bottom. If hard rules cannot all be met, the round is not generated and the hard rules are named.
-- A joining or returning player is treated as just rested, so they play their first round before the bench rules can pick them.
+- Eligibility counts only rounds a player was active, so joining late or pausing does not inflate a player's missed share; ties go to whoever has gone longest without a game.
 - Hard rules are checked first through the same evaluator the UI uses: round generation runs randomized restarts of a round and hill-climbs it with player swaps, scoring hard-rule breaks first and then soft rules in line order, over a fixed deterministic budget. Hard-feasible arrangements found during the walk are optimized over the soft rules.
 - Every soft rule that counts violations reports them: each match card shows a single warning on the court-badge line when any rule is violated (red if hard). Click it for a human-readable list of the violations on that court.
 - Rules are fixed once the tournament has started (edit them before Start, or clear all rounds). If hard rules force fewer legal matches than courts, the round simply has fewer matches.

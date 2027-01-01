@@ -5,7 +5,7 @@ import { MODES } from './modes.js';
 //   team|match: same|different <key>
 //   team: key.value [not] with key.value   match: key.value [not] against key.value
 //   balance: teams | matches | partners
-//   fair: bench | time | burden
+//   fair: time | burden
 //   variety: partner | opponent
 // Each rule kind is one RULE_KINDS entry: its built-in line, validation, scoring and
 // violation wording live together so parser, scheduler and view stay in sync.
@@ -92,21 +92,20 @@ export const RULE_KINDS = {
     docs: [{ category: 'balance', doublesOnly: true, syntax: ['balance: partners'], help: 'Partners of similar standings strength.' }],
   },
 
-  bench: {
-    line: 'fair: bench', objective: true,
-    evaluate(rule, ctx) {
-      let pref = 0;
-      for (const id of ctx.preferPlay) if (ctx.selected.has(id)) pref++;
-      let benchSum = 0;
-      for (const id of ctx.activeIds) if (!ctx.selected.has(id)) benchSum += ctx.lastBench.get(id) || 0;
-      return [-pref, benchSum];
-    },
-    docs: [{ category: 'fair', syntax: ['fair: bench'], help: 'Avoid benching someone twice in a row; rest whoever has gone longest without a rest.' }],
-  },
   time: {
     line: 'fair: time', objective: true,
-    evaluate: (rule, ctx) => ctx.activeIds.map(id => (ctx.missed.get(id) || 0) + (ctx.selected.has(id) ? 0 : 1)).sort((a, b) => b - a),
-    docs: [{ category: 'fair', syntax: ['fair: time'], help: 'Spread games played evenly; late joiners and returning players start level.' }],
+    evaluate(rule, ctx) {
+      const shares = [], waits = [];
+      for (const id of ctx.activeIds) {
+        const share = ((ctx.missed.get(id) || 0) + (ctx.selected.has(id) ? 0 : 1)) / ((ctx.eligible.get(id) || 0) + 1);
+        shares.push(share);
+        waits.push(ctx.selected.has(id) ? 0 : (ctx.sincePlayed.get(id) || 0) + 1);
+      }
+      shares.sort((a, b) => b - a);
+      waits.sort((a, b) => b - a);
+      return [...shares, ...waits];
+    },
+    docs: [{ category: 'fair', syntax: ['fair: time'], help: 'Spread games played evenly as a share of eligible rounds; ties go to whoever has gone longest without a game.' }],
   },
   burden: {
     line: 'fair: burden', objective: true,
@@ -278,7 +277,7 @@ function warnTokens(rule, ctx) {
  */
 export function evaluateRules(rules, matches, ctx, opts = {}) {
   const c = {
-    activeIds: [], missed: new Map(), preferPlay: new Set(), lastBench: new Map(),
+    activeIds: [], missed: new Map(), eligible: new Map(), sincePlayed: new Map(),
     ranks: new Map(), histBurden: new Map(), nameOf: id => id,
     ...ctx, matches,
   };

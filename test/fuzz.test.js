@@ -35,7 +35,7 @@ function* randomCases(rng, count) {
     }
     if (rng() < 0.35) rules.push(`team: ${pick(['same', 'different'])} gender`);
     if (rng() < 0.35) rules.push(`match: ${pick(['same', 'different'])} club`);
-    for (const r of ['fair: time', 'fair: bench', 'fair: burden', 'variety: opponent']) if (rng() < 0.5) rules.push(r);
+    for (const r of ['fair: time', 'fair: burden', 'variety: opponent']) if (rng() < 0.5) rules.push(r);
     if (!fixed && rng() < 0.5) rules.push('variety: partner');
     if (rng() < 0.25) rules.push('balance: matches');
     // Hard rule on same/different only if the key exists on everyone (it does here).
@@ -127,7 +127,7 @@ test('fuzz: serialized state round-trips and survives arbitrary corruption witho
 
 test('rule type table covers parse output and formatting round-trips', () => {
   const parsed = parseRules([
-    'fair: time', 'fair: bench', 'fair: burden', 'balance: teams', 'balance: matches',
+    'fair: time', 'fair: burden', 'balance: teams', 'balance: matches',
     'balance: partners', 'variety: partner', 'variety: opponent',
     'team: same gender', 'match: different club', 'team: gender.m with gender.f',
     'match!: club.1 not against club.2',

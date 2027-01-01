@@ -25,7 +25,7 @@ import {
   ids, players, gamesPlayed, allIds, seeded, pairKey, withRules,
 } from './helpers.js';
 
-test('default rules doubles: fair bench, no repeated partners', () => {
+test('default rules doubles: fair play share, no repeated partners', () => {
   const state = { mode: 'doubles', courts: 2, players: players(10), rulesText: defaultRules('doubles'), rounds: [] };
   for (let i = 0; i < 4; i++) state.rounds.push(generateRound(state, seeded(i + 1)));
   for (const r of state.rounds) {
@@ -50,7 +50,7 @@ test('generated rounds are deterministic per seed, ties vary by seed', () => {
 });
 
 test('fairness counts only eligible rounds: late joiners and returning players are on equal footing', () => {
-  const s = { mode: 'doubles', courts: 1, players: players(4), rulesText: 'fair: time\nfair: bench', rounds: [] };
+  const s = { mode: 'doubles', courts: 1, players: players(4), rulesText: 'fair: time', rounds: [] };
   s.rounds.push(generateRound(s, seeded(1)));
   s.rounds.push(generateRound(s, seeded(2)));
   s.players.push({ id: 'p5', name: 'p5', keys: {} });
@@ -65,7 +65,7 @@ test('fairness counts only eligible rounds: late joiners and returning players a
   const counts = s.players.map(p => gamesPlayed(since, p.id));
   assert.ok(Math.max(...counts) - Math.min(...counts) <= 1, 'newcomer is then on equal footing with everyone: ' + counts);
 
-  const t = { mode: 'doubles', courts: 1, players: players(5), rulesText: 'fair: time\nfair: bench', rounds: [] };
+  const t = { mode: 'doubles', courts: 1, players: players(5), rulesText: 'fair: time', rounds: [] };
   for (let i = 0; i < 2; i++) t.rounds.push(generateRound(t, seeded(10 + i)));
   t.players.find(p => p.id === 'p5').paused = true;
   for (let i = 0; i < 2; i++) t.rounds.push(generateRound(t, seeded(20 + i)));
@@ -116,7 +116,7 @@ test('unavoidable repeats spread over pairings instead of sticking to one', () =
   for (const n of opps.values()) assert.equal(n, 2);
 });
 
-test('default rules fixed sides: one side per line, bench fairness, avoids repeat opponents', () => {
+test('default rules fixed sides: one side per line, fair play share, avoids repeat opponents', () => {
   const state = { mode: 'fixed', courts: 2, players: players(6), rulesText: defaultRules('fixed'), rounds: [] };
   for (let i = 0; i < 3; i++) state.rounds.push(generateRound(state, seeded(i + 2)));
   for (const r of state.rounds) {

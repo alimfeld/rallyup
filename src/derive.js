@@ -85,16 +85,12 @@ export function deriveHistory(state, rounds, rules = rulesOf(state)) {
   const activeIds = (state.players || []).filter(p => !p.paused).map(p => p.id);
   const getAttr = attrGetter(state);
   const counts = new Map();
-  const lastBench = new Map();
   const histBurden = new Map();
-  // Rounds missed while eligible, seeded across late joiners and returning players
-  // so they start level with the current roster instead of entering with a 0 backlog.
+  // Eligible rounds, rounds missed while eligible, and calendar rounds since each active
+  // player last played. Eligibility counts only rounds a player was actually present for.
   const missed = new Map(activeIds.map(id => [id, 0]));
-  const wasPresent = new Map(activeIds.map(id => [id, false]));
-  const levelMissed = (peers, targets) => {
-    const top = peers.reduce((m, id) => Math.max(m, missed.get(id) ?? 0), 0);
-    for (const id of targets) missed.set(id, top);
-  };
+  const eligible = new Map(activeIds.map(id => [id, 0]));
+  const lastPlayed = new Map(activeIds.map(id => [id, 0]));
   const history = pairHistory([]);
   rounds.forEach((r, i) => {
     const present = new Set(r.bench || []);
@@ -103,34 +99,20 @@ export function deriveHistory(state, rounds, rules = rulesOf(state)) {
       for (const id of m.a) { counts.set(id, (counts.get(id) || 0) + 1); present.add(id); played.add(id); }
       for (const id of m.b) { counts.set(id, (counts.get(id) || 0) + 1); present.add(id); played.add(id); }
     }
-    for (const id of r.bench || []) lastBench.set(id, i + 1);
-    const here = activeIds.filter(id => present.has(id));
-    levelMissed(here.filter(id => wasPresent.get(id)), here.filter(id => !wasPresent.get(id)));
-    for (const id of here) {
-      if (!played.has(id)) missed.set(id, (missed.get(id) ?? 0) + 1);
-      wasPresent.set(id, true);
+    for (const id of activeIds) {
+      if (!present.has(id)) continue;
+      eligible.set(id, (eligible.get(id) || 0) + 1);
+      if (played.has(id)) lastPlayed.set(id, i + 1);
+      else missed.set(id, (missed.get(id) || 0) + 1);
     }
-    for (const id of activeIds) if (!present.has(id)) wasPresent.set(id, false);
     const charges = chargesOf(rules, r, getAttr, history);
     for (const [id, n] of Object.entries(charges)) histBurden.set(id, (histBurden.get(id) || 0) + n);
     history.addRound(r);
   });
-  const lastRound = rounds[rounds.length - 1];
-  const presentLast = lastRound
-    ? new Set([...(lastRound.bench || []), ...lastRound.matches.flatMap(m => [...m.a, ...m.b])])
-    : null;
-  if (presentLast) {
-    // Anyone absent from the latest round (new or back from a pause) counts as just rested.
-    for (const id of activeIds) if (!presentLast.has(id)) lastBench.set(id, rounds.length);
-    levelMissed(
-      activeIds.filter(id => presentLast.has(id)),
-      activeIds.filter(id => !presentLast.has(id)),
-    );
-  }
-  const preferPlay = new Set(rounds.length ? (rounds[rounds.length - 1].bench || []) : []);
+  const sincePlayed = new Map(activeIds.map(id => [id, rounds.length - (lastPlayed.get(id) || 0)]));
   const active = (state.players || []).filter(p => !p.paused);
   const ranks = new Map(computeStandings(active, rounds).map(row => [row.id, row.rank]));
-  return { counts, missed, lastBench, histBurden, preferPlay, history, ranks };
+  return { counts, missed, eligible, sincePlayed, histBurden, history, ranks };
 }
 
 export function roundSummary(state, ri) {

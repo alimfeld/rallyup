@@ -36,7 +36,6 @@ test('rule parser and validation', () => {
     'match: different club',
     'fair: time',
     'balance: teams',
-    'fair: bench',
     'variety: partner',
     'variety: opponent',
     'fair: burden',
@@ -46,7 +45,7 @@ test('rule parser and validation', () => {
   assert.deepEqual(parsed.errors, []);
   assert.deepEqual(parsed.rules.map(r => [r.kind, r.hard]), [
     ['with', true], ['against', false], ['with', false], ['same', false], ['different', false],
-    ['time', false], ['teams', false], ['bench', false],
+    ['time', false], ['teams', false],
     ['partner', false], ['opponent', false], ['burden', false], ['matches', false],
     ['partners', false],
   ]);
@@ -55,8 +54,8 @@ test('rule parser and validation', () => {
   assert.equal(parsed.rules[0].label, 'team!: gender.m with gender.f');
   assert.equal(parsed.rules[3].label, 'team: same gender');
   assert.equal(parsed.rules[4].category, 'match');
-  assert.equal(defaultRules('doubles'), 'fair: time\nfair: bench\nvariety: partner\nvariety: opponent\nfair: burden');
-  assert.equal(defaultRules('fixed'), 'fair: time\nfair: bench\nvariety: opponent\nfair: burden');
+  assert.equal(defaultRules('doubles'), 'fair: time\nvariety: partner\nvariety: opponent\nfair: burden');
+  assert.equal(defaultRules('fixed'), 'fair: time\nvariety: opponent\nfair: burden');
   assert.deepEqual(parseRules(defaultRules()).errors, []);
 
   const bad = parseRules('fair!: bench\nbalance!: teams\ntypeam!: a.b with c.d\nmatch: club.1\npower: a.b with c.d\nteam: same bad!\nteam: club.1 against club.2\nfair: same gender\nteam: gender.m with');
@@ -260,7 +259,7 @@ test('relative team rules: same/different and missing key', () => {
 
 test('missing required key blocks round generation until fixed in players or rules', () => {
   const ps = players(4, [{ gender: 'f' }, { gender: 'm' }, { gender: 'f' }, { gender: 'm' }]);
-  const st = { mode: 'doubles', courts: 1, players: ps, rulesText: 'team: different gender\nfair: time\nfair: bench', rounds: [] };
+  const st = { mode: 'doubles', courts: 1, players: ps, rulesText: 'team: different gender\nfair: time', rounds: [] };
   for (let i = 0; i < 6; i++) st.rounds.push(generateRound(st, seeded(i + 1)));
   st.players.push({ id: 'p5', name: 'E', keys: {} });
   assert.equal(generateRound(st, seeded(20)), null);
@@ -271,7 +270,7 @@ test('missing required key blocks round generation until fixed in players or rul
   st.players[4].paused = true;
   assert.ok(generateRound(st, seeded(20)), 'pausing the player unblocks generation');
   st.players[4].paused = false;
-  st.rulesText = 'fair: time\nfair: bench';
+  st.rulesText = 'fair: time';
   assert.ok(generateRound(st, seeded(20)), 'removing the rule unblocks generation');
 });
 
@@ -396,6 +395,24 @@ test('rule order is priority; criteria are never mixed units', () => {
   }
 });
 
+test('fair time scores missed share, then longest wait since playing', () => {
+  const rules = parseRules('fair: time').rules;
+  const base = { activeIds: ['a', 'b'], missed: new Map([['a', 1], ['b', 1]]) };
+  // b has more eligible rounds (10%) than a (50%), so benching b keeps the worst share lower.
+  const shares = { ...base, eligible: new Map([['a', 1], ['b', 9]]) };
+  const benchA = evaluateRules(rules, [{ a: ['b'], b: [] }], shares).blocks[0];
+  const benchB = evaluateRules(rules, [{ a: ['a'], b: [] }], shares).blocks[0];
+  assert.ok(benchB[0] < benchA[0], 'lower worst missed share wins');
+  // Equal shares: play whoever has gone longest without a game.
+  const tied = {
+    activeIds: ['a', 'b'], missed: new Map([['a', 0], ['b', 0]]),
+    eligible: new Map([['a', 5], ['b', 5]]), sincePlayed: new Map([['a', 5], ['b', 0]]),
+  };
+  const restA = evaluateRules(rules, [{ a: ['b'], b: [] }], tied).blocks[0];
+  const restB = evaluateRules(rules, [{ a: ['a'], b: [] }], tied).blocks[0];
+  assert.ok(restB < restA, 'equal shares break ties toward the longest unplayed');
+});
+
 test('violation burden is spread across rounds from derived charges', () => {
   const attrs = { a: 'm', b: 'm', c: 'm', d: 'm', e: 'm', f: 'f', g: 'f', h: 'f' };
   const ps = Object.entries(attrs).map(([id, t]) => ({ id, name: id, keys: { gender: t } }));
@@ -457,7 +474,6 @@ test('every rule kind parses, validates, evaluates and describes through the sha
     teams: 'balance: teams',
     matches: 'balance: matches',
     partners: 'balance: partners',
-    bench: 'fair: bench',
     time: 'fair: time',
     burden: 'fair: burden',
     partner: 'variety: partner',
@@ -475,7 +491,7 @@ test('every rule kind parses, validates, evaluates and describes through the sha
     const def = RULE_KINDS[kind];
     assert.ok(def.validate === undefined || typeof def.validate === 'function', `${kind}.validate`);
     assert.equal(typeof def.evaluate, 'function', `${kind}.evaluate`);
-    assert.equal(!!def.objective, ['teams', 'matches', 'partners', 'bench', 'time', 'burden'].includes(kind), `${kind}.objective`);
+    assert.equal(!!def.objective, ['teams', 'matches', 'partners', 'time', 'burden'].includes(kind), `${kind}.objective`);
     const { rules, errors } = parseRules(line);
     assert.deepEqual(errors, [], line);
     assert.equal(rules[0].kind, kind, line);
