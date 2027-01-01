@@ -142,7 +142,7 @@ test('nextRound: reproducible with a seed and score gating with balance objectiv
   assert.equal(bal.state.rounds.length, 2);
 });
 
-test('swap applies structured slots, leaves previous state untouched, and clears pending undo', () => {
+test('swap applies structured slots, leaves previous state untouched, and keeps pending undo', () => {
   let app = startedApp();
   app.dispatch({ type: 'nextRound', seed: 9 });
   app.dispatch({ type: 'nextRound', seed: 10 });
@@ -153,7 +153,7 @@ test('swap applies structured slots, leaves previous state untouched, and clears
   app.dispatch({ type: 'swap', ri: 0, a: { mi: 0, side: 'a', idx: 0 }, b: { mi: 0, side: 'b', idx: 0 } });
   assert.notEqual(JSON.stringify(app.state.rounds[0]), before);
   assert.equal(JSON.stringify(beforeState.rounds[0]), before, 'previous state is never mutated');
-  assert.equal(app.undo.length, 0);
+  assert.equal(app.undo.length, 1);
   // same-group swap is a no-op
   const snapshot = app.state;
   app.dispatch({ type: 'swap', ri: 0, a: { mi: 0, side: 'a', idx: 0 }, b: { mi: 0, side: 'a', idx: 1 } });
@@ -190,37 +190,35 @@ test('undo stack is capped and external state clears it', () => {
   assert.equal(screenOf(app.state), 'setup');
 });
 
-test('non-destructive changes clear pending undo and are not undoable', () => {
+test('non-destructive changes keep pending undo', () => {
   let app = startedApp();
   app.dispatch({ type: 'nextRound', seed: 1 });
   app.dispatch({ type: 'nextRound', seed: 2 });
   app.dispatch({ type: 'deleteRound', ri: 1, undo: 'Deleted round 2' });
   assert.equal(app.canUndo(), true);
   app.dispatch({ type: 'score', ri: 0, mi: 0, side: 'a', raw: '11' });
-  assert.equal(app.canUndo(), false);
+  assert.equal(app.canUndo(), true);
+  assert.equal(app.undo.length, 1);
   app.dispatch({ type: 'undo' });
-  assert.equal(app.state.rounds.length, 1);
-  assert.equal(app.state.rounds[0].matches[0].sa, 11);
+  assert.equal(app.state.rounds.length, 2);
+  assert.equal(app.state.rounds[0].matches[0].sa, undefined, 'undo restores the snapshot before the delete');
 
   app.dispatch({ type: 'deleteRound', ri: 0, undo: 'Deleted round 1' });
-  assert.equal(app.canUndo(), true);
   app.dispatch({ type: 'addPlayers', entries: [parseEntryLine('Eve')] });
-  assert.equal(app.canUndo(), false);
-  app.dispatch({ type: 'undo' });
-  assert.equal(app.state.rounds.length, 0);
-
-  app.dispatch({ type: 'nextRound', seed: 3 });
-  assert.equal(app.state.rounds.length, 1);
-  app.dispatch({ type: 'deleteRound', ri: 0, undo: 'Deleted round 1' });
   assert.equal(app.canUndo(), true);
-  app.dispatch({ type: 'togglePause', id: 'p1' });
-  assert.equal(app.canUndo(), false);
   app.dispatch({ type: 'undo' });
-  assert.equal(app.state.rounds.length, 0);
-  assert.equal(app.state.players[0].paused, true);
+  assert.equal(app.state.rounds.length, 2);
+  assert.equal(app.state.players.length, 4, 'undo also reverts the later add');
+
+  app.dispatch({ type: 'deleteRound', ri: 0, undo: 'Deleted round 1' });
+  app.dispatch({ type: 'togglePause', id: 'p1' });
+  assert.equal(app.canUndo(), true);
+  app.dispatch({ type: 'undo' });
+  assert.equal(app.state.rounds.length, 2);
+  assert.equal(app.state.players[0].paused, false, 'undo also reverts the later pause');
 });
 
-test('destructive undo stacks and clears on constructive action', () => {
+test('destructive undo stacks and survives constructive action', () => {
   let app = startedApp();
   app.dispatch({ type: 'nextRound', seed: 2 });
   app.dispatch({ type: 'nextRound', seed: 3 });
@@ -241,15 +239,18 @@ test('destructive undo stacks and clears on constructive action', () => {
   app.dispatch({ type: 'deleteRound', ri: 0, undo: 'Deleted round 1' });
   assert.equal(app.canUndo(), true);
   app.dispatch({ type: 'togglePause', id: 'p1' });
-  assert.equal(app.canUndo(), false);
+  assert.equal(app.canUndo(), true);
+  assert.equal(app.undo.length, 1);
   app.dispatch({ type: 'undo' });
-  assert.equal(app.state.rounds.length, 1);
-  assert.equal(app.state.players[0].paused, true);
+  assert.equal(app.state.rounds.length, 2);
+  assert.equal(app.state.players[0].paused, false);
 
   app.dispatch({ type: 'addPlayers', entries: [parseEntryLine('Eve')] });
   const eve = app.state.players.find(p => p.name === 'Eve');
   app.dispatch({ type: 'removePlayer', id: eve.id, undo: 'Removed Eve' });
   assert.equal(app.undo[app.undo.length - 1].message, 'Removed Eve');
+  app.dispatch({ type: 'dismissUndo' });
+  assert.equal(app.canUndo(), false);
 });
 
 test('undoability comes from the action label, not the action type', () => {
@@ -263,7 +264,8 @@ test('undoability comes from the action label, not the action type', () => {
   // the same action type without a label is treated as non-destructive
   const rest = app.state.players.find(p => p.name === 'Fox').id;
   app.dispatch({ type: 'removePlayer', id: rest });
-  assert.equal(app.canUndo(), false);
+  assert.equal(app.undo.length, 1);
+  assert.equal(app.undo[0].message, 'Removed Eve');
 });
 
 test('import pushes the pre-import state onto undo instead of clearing it', () => {
@@ -287,7 +289,6 @@ test('derived snapshot matches direct derivations', () => {
   assert.equal(dv.footer.label, 'Generate next round');
   assert.deepEqual(dv.summaries, ['0/1 scored']);
   assert.equal(dv.standings.summary, 'No scores yet');
-  assert.ok(dv.help.sections.length > 0);
   app.dispatch({ type: 'score', ri: 0, mi: 0, side: 'a', raw: '11' });
   assert.deepEqual(derived(app.state).marksAll, roundViolationMarksAll(app.state.rounds, app.state));
 });

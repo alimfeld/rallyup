@@ -18,7 +18,7 @@ import {
 } from '../src/storage.js';
 import {
   footerState, modeLabel, parseEntryLine, parseEntryLines, playersText,
-  swapSlotEnabled, swapRound, slotActionLabel, rosterActionLabel, scoreFromInput, clampCourts, playSummary, sortPlayers,
+  swapSlotEnabled, swapRound, slotActionLabel, scoreFromInput, clampCourts, playSummary, sortPlayers,
   emptyState, addPlayers, updatePlayer, playerEditError, removePlayer, clearPlayers, togglePaused, setMode, setScore,
   deleteRound, rulesInput, defaultsRules, maxUnits, entriesError,
 } from '../src/model.js';
@@ -175,7 +175,7 @@ test('played players can be renamed but not re-tagged', () => {
   assert.equal(updatePlayer(s, 'p1', { name: 'Alice B', keys: { club: '2' } }), null);
 });
 
-test('display helpers: slot labels, roster labels, pct/diff, round summary', () => {
+test('display helpers: slot labels, pct/diff, round summary', () => {
   assert.equal(slotActionLabel(true, false, 'Alice'), 'Select Alice');
   assert.equal(slotActionLabel(true, true, 'Alice'), 'Deselect Alice');
   assert.equal(slotActionLabel(false, false, 'Alice'), 'Alice');
@@ -184,9 +184,6 @@ test('display helpers: slot labels, roster labels, pct/diff, round summary', () 
     players: [{ id: 'p1', name: 'Alice', keys: {}, paused: false }],
     rounds: [{ matches: [{ a: ['p1'], b: ['p2'], sa: 3, sb: 1 }, { a: ['p3'], b: ['p4'] }], bench: [] }],
   };
-  assert.equal(rosterActionLabel(st, st.players[0]), 'Pause Alice');
-  assert.equal(rosterActionLabel(st, { ...st.players[0], paused: true }), 'Resume Alice');
-  assert.equal(rosterActionLabel(emptyState(), { name: 'Eve', paused: false }), 'Remove Eve');
   assert.equal(fmtPct(0.625), '62.5%');
   assert.equal(fmtDiff(4), '+4');
   assert.equal(fmtDiff(0), '0');

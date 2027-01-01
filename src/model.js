@@ -209,7 +209,6 @@ export function participated(s, id) {
 }
 
 export const slotActionLabel = (can, on, name) => (can ? `${on ? 'Deselect' : 'Select'} ${name}` : name);
-export const rosterActionLabel = (state, p) => (participated(state, p.id) ? `${p.paused ? 'Resume' : 'Pause'} ${p.name}` : `Remove ${p.name}`);
 
 // A slot addresses one position in a round: { mi, side, idx } in a match or { bench: idx }.
 export const slotKey = slot => (slot.bench !== undefined ? `b-${slot.bench}` : `${slot.mi}-${slot.side}-${slot.idx}`);

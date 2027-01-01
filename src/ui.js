@@ -3,7 +3,7 @@ import {
   rulesInput, setMode, setCourts, defaultsRules, addPlayers, updatePlayer, removePlayer,
   clearPlayers, togglePaused, setScore, deleteRound, clearRounds, swapRound,
 } from './model.js';
-import { compileRules, labelOf, ruleHelpPage } from './rules.js';
+import { compileRules, labelOf } from './rules.js';
 import { generateRound, rngFromSeed } from './schedule.js';
 import { roundViolationMarksAll, roundSummary } from './derive.js';
 import { standingsView } from './standings.js';
@@ -23,12 +23,10 @@ export function derived(state) {
     footer: footerState(state, info),
     standings: standingsView(state.players || [], rounds),
     summaries: rounds.map((_, ri) => roundSummary(state, ri)),
-    help: ruleHelpPage(state.mode),
   };
 }
 
-export function noRoundMessage(state) {
-  const info = compileRules(state);
+export function noRoundMessage(state, info = compileRules(state)) {
   const hard = info.rules.filter(r => r.hard);
   return hard.length
     ? `No round satisfies hard rules: ${hard.map(labelOf).join('; ')}.`
@@ -79,10 +77,15 @@ export function createStore(initialState = emptyState()) {
         undo = undo.slice(0, -1);
         return true;
       }
+      if (action.type === 'dismissUndo') {
+        if (!undo.length) return false;
+        undo = [];
+        return true;
+      }
       const next = reduce(state, action);
       if (!next) return false;
-      // Destructive actions carry an undo label; any other state change clears pending undo.
-      undo = action.undo ? [...undo, { state, message: action.undo }].slice(-UNDO_LIMIT) : [];
+      // Destructive actions carry an undo label; other actions keep pending undo.
+      if (action.undo) undo = [...undo, { state, message: action.undo }].slice(-UNDO_LIMIT);
       state = next;
       return true;
     },

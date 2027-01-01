@@ -4,9 +4,10 @@ import htm from 'htm';
 import {
   entryText, unit, plural, swapGroups, playSummary, scoreFromInput, sortPlayers,
   swapSlotEnabled, participated, parseEntryLine, parseEntryLines, entriesError, playerEditError,
-  slotKey, sameSlot, slotActionLabel, rosterActionLabel, isStarted, MAX_COURTS,
+  slotKey, sameSlot, slotActionLabel, isStarted, MAX_COURTS,
 } from './model.js';
 import { MODES, defaultRules } from './modes.js';
+import { ruleHelpPage } from './rules.js';
 import { hasScore, filteredStandings, fmtPct, fmtDiff } from './standings.js';
 import { serializeState, importState } from './storage.js';
 import { screenOf, derived, noRoundMessage } from './ui.js';
@@ -16,8 +17,9 @@ export const Ctx = createContext(null);
 
 const useCtx = () => useContext(Ctx);
 
-function Alert({ text }) {
-  return html`<${Fragment}><${WARN_ICON} /><span>${text}</span></${Fragment}>`;
+function Alert({ text, error = false }) {
+  const Icon = error ? ERROR_ICON : WARN_ICON;
+  return html`<${Fragment}><${Icon} /><span>${text}</span></${Fragment}>`;
 }
 
 // --- icons ---
@@ -26,11 +28,13 @@ const STANDINGS_ICON = svg(html`<${Fragment}><path d="M4 20h16" /><path d="M7 20
 const PAUSE_ICON = svg(html`<path d="M9 5v14M15 5v14" />`);
 const RESUME_ICON = () => html`<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>`;
 const REMOVE_ICON = () => html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>`;
+const BACK_ICON = svg(html`<${Fragment}><path d="M19 12H5" /><path d="m12 19-7-7 7-7" /></${Fragment}>`);
 const HELP_ICON = svg(html`<${Fragment}><circle cx="12" cy="12" r="9" /><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6" /><circle cx="12" cy="17" r="1" fill="currentColor" stroke="none" /></${Fragment}>`);
 const SHARE_ICON = svg(html`<${Fragment}><path d="M12 3v12" /><path d="M8 7l4-4 4 4" /><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" /></${Fragment}>`);
 const IMPORT_ICON = svg(html`<${Fragment}><path d="M12 15V3" /><path d="M8 11l4 4 4-4" /><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" /></${Fragment}>`);
 const WARN_ICON = svg(html`<${Fragment}><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9.5V14" /><circle cx="12" cy="17.5" r="1" fill="currentColor" stroke="none" /></${Fragment}>`);
 const INFO_ICON = svg(html`<${Fragment}><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><circle cx="12" cy="7.5" r="1" fill="currentColor" stroke="none" /></${Fragment}>`);
+const ERROR_ICON = svg(html`<${Fragment}><circle cx="12" cy="12" r="9" /><path d="M12 8v5" /><circle cx="12" cy="16.5" r="1" fill="currentColor" stroke="none" /></${Fragment}>`);
 const DEFAULT_ICON = svg(html`<${Fragment}><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></${Fragment}>`);
 const TRASH_ICON = svg(html`<${Fragment}><path d="M3 5h18" /><path d="M8 5V3h8v2" /><path d="M19 5l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 5" /><path d="M10 10v6M14 10v6" /></${Fragment}>`);
 const COG_ICON = svg(html`<${Fragment}><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></${Fragment}>`);
@@ -64,7 +68,9 @@ function importStateFile(dispatch, onError) {
   input.addEventListener('change', async () => {
     const file = input.files?.[0];
     if (!file) return;
-    const res = importState(await file.text());
+    let text;
+    try { text = await file.text(); } catch { onError('Could not read file'); return; }
+    const res = importState(text);
     onError(res.error || '');
     if (res.error) return;
     dispatch({ type: 'importState', state: res.state, undo: 'Imported tournament' });
@@ -117,8 +123,8 @@ function ViolationsDialog({ mi, marks, onClose }) {
 
 // --- setup ---
 function RulesHelpBody() {
-  const { dv } = useCtx();
-  const page = dv.help;
+  const { state } = useCtx();
+  const page = ruleHelpPage(state.mode);
   return html`
     <${Fragment}>
       <p class="hint">${page.intro}</p>
@@ -148,12 +154,12 @@ function RulesMsg() {
   const { dv } = useCtx();
   const info = dv.info;
   return html`<${Fragment}>
-    ${info.errors.map((e, i) => html`<p class="hint error" key=${'e' + i}><${Alert} text=${`Line ${e.line}: ${e.message}`} /></p>`)}
+    ${info.errors.map((e, i) => html`<p class="hint error" key=${'e' + i}><${Alert} text=${`Line ${e.line}: ${e.message}`} error /></p>`)}
     ${info.warnings.map((w, i) => html`<p class="hint warn" key=${'w' + i}><${Alert} text=${`Line ${w.line}: ${w.message}`} /></p>`)}
   </${Fragment}>`;
 }
 
-function RosterTable({ editingId, onEdit, onAction }) {
+function RosterTable({ editingId, onEdit, onTogglePause, onRemove }) {
   const { state } = useCtx();
   const list = sortPlayers(state.players);
   const keyCols = [...new Set(list.flatMap(p => Object.keys(p.keys || {})))].sort((a, b) => a.localeCompare(b));
@@ -168,20 +174,19 @@ function RosterTable({ editingId, onEdit, onAction }) {
       ${list.map(p => {
         const paused = !!p.paused;
         const editing = editingId === p.id;
-        const canPause = participated(state, p.id);
-        const label = rosterActionLabel(state, p);
-        const icon = canPause
-          ? (paused ? html`<${RESUME_ICON} />` : html`<${PAUSE_ICON} />`)
-          : html`<${REMOVE_ICON} />`;
+        const canRemove = !participated(state, p.id);
+        const pauseLabel = `${paused ? 'Resume' : 'Pause'} ${p.name}`;
+        const removeLabel = canRemove ? `Remove ${p.name}` : `Cannot remove ${p.name}: already played`;
         return html`
-        <tr key=${p.id} class=${`roster-row${paused ? ' paused' : ''}${editing ? ' editing' : ''}`}
-          onClick=${() => onEdit(p)}>
-          <td class="name-cell"><button type="button" class="roster-name" onClick=${e => { e.stopPropagation(); onEdit(p); }} aria-label=${`Edit ${entryText(p)}`}>${p.name}</button></td>
+        <tr key=${p.id} class=${`roster-row${paused ? ' paused' : ''}${editing ? ' editing' : ''}`}>
+          <td class="name-cell"><button type="button" class="roster-name" onClick=${() => onEdit(p)} aria-label=${`Edit ${entryText(p)}`}>${p.name}</button></td>
           ${keyCols.map(k => html`<td class="attr-cell" key=${k}>${(p.keys || {})[k] ?? ''}</td>`)}
-          <td class="action-cell"><button type="button" class="roster-action" onClick=${e => {
-            e.stopPropagation();
-            onAction(p, canPause);
-          }} aria-label=${label} title=${label}>${icon}</button></td>
+          <td class="action-cell"><div class="roster-actions">
+            <button type="button" class="roster-action" onClick=${() => onTogglePause(p)}
+              aria-label=${pauseLabel} title=${pauseLabel}>${paused ? html`<${RESUME_ICON} />` : html`<${PAUSE_ICON} />`}</button>
+            <button type="button" class="roster-action" disabled=${!canRemove} onClick=${() => onRemove(p)}
+              aria-label=${removeLabel} title=${removeLabel}><${REMOVE_ICON} /></button>
+          </div></td>
         </tr>`;
       })}
     </tbody>
@@ -211,6 +216,7 @@ function SetupScreen() {
 
   const clearEdit = () => { setEditingId(null); setPlayerInput(''); setAddError(''); };
   const startEdit = p => { setEditingId(p.id); setPlayerInput(entryText(p)); setAddError(''); playerInputEl.current?.focus(); };
+  const editingPlayed = editingId && participated(state, editingId);
   const submit = () => {
     const parsed = parseEntryLine(playerInput);
     if ('error' in parsed) { setAddError(parsed.error); return; }
@@ -229,7 +235,12 @@ function SetupScreen() {
     if (!/[\r\n]/.test(text.trim())) return;
     e.preventDefault();
     const { entries, errors } = parseEntryLines(text);
-    if (errors.length) { setAddError(errors[0]); return; }
+    if (errors.length) {
+      const bad = String(text).split(/\r?\n/).map(l => l.trim()).find(l => l && 'error' in parseEntryLine(l));
+      if (bad) setPlayerInput(bad);
+      setAddError(errors.join(' '));
+      return;
+    }
     if (!entries.length) return;
     const err = entriesError(state, entries);
     if (err) { setAddError(err); return; }
@@ -237,8 +248,8 @@ function SetupScreen() {
     setPlayerInput('');
     setAddError('');
   };
-  const onRosterAction = (p, canPause) => {
-    if (canPause) { dispatch({ type: 'togglePause', id: p.id }); return; }
+  const onTogglePause = p => dispatch({ type: 'togglePause', id: p.id });
+  const onRemove = p => {
     dispatch({ type: 'removePlayer', id: p.id, undo: `Removed ${p.name}` });
     if (editingId === p.id) clearEdit();
   };
@@ -256,7 +267,7 @@ function SetupScreen() {
     </header>
     <div class="setup-grid">
     <div class="setup-col">
-    ${started && html`<p class="hint" id="locked-hint">Rules and played players' attributes are fixed. Delete all rounds to edit them.</p>`}
+    ${started && html`<p class="hint" id="locked-hint">Rules and played players' attributes are fixed. Clear all rounds to edit them.</p>`}
     ${!started && html`
     <section class="setup-section">
       <h2 class="section-title">Format</h2>
@@ -271,22 +282,22 @@ function SetupScreen() {
       </div>
     </section>
     <section class="setup-section">
-      <div class="section-head">
-        <h2 class="section-title">${mode.entriesTitle} <span class="section-count">${activeCount} active${pausedCount ? ` · ${pausedCount} paused` : ''}</span></h2>
-      </div>
+      <h2 class="section-title">${mode.entriesTitle} <span class="section-count">${activeCount} active${pausedCount ? ` · ${pausedCount} paused` : ''}</span></h2>
       <form class="add-row" id="add-player" autocomplete="off" onSubmit=${e => { e.preventDefault(); submit(); }}>
         <input id="player-input" ref=${playerInputEl} value=${playerInput}
           placeholder=${mode.placeholder} aria-label=${editingId ? 'Edit ' + unit(state) : mode.entryLabel}
           onInput=${e => { setPlayerInput(e.target.value); if (addError) setAddError(''); }}
+          onKeyDown=${e => { if (e.key === 'Escape' && editingId) { e.preventDefault(); clearEdit(); } }}
           onPaste=${onPaste} />
         <button type="submit">${editingId ? 'Save' : 'Add'}</button>
         ${editingId && html`<button type="button" class="ghost" onClick=${clearEdit}>Cancel</button>`}
       </form>
-      <p class="hint error" id="add-error" role="alert">${addError ? html`<${Alert} text=${addError} />` : null}</p>
-      ${state.players.length > 0 && html`<${RosterTable} editingId=${editingId} onEdit=${startEdit} onAction=${onRosterAction} />`}
+      ${editingPlayed && html`<p class="hint" id="edit-frozen-hint">Attributes are fixed once played; only the name can change.</p>`}
+      <p class="hint error" id="add-error" role="alert">${addError ? html`<${Alert} text=${addError} error />` : null}</p>
+      ${state.players.length > 0 && html`<${RosterTable} editingId=${editingId} onEdit=${startEdit} onTogglePause=${onTogglePause} onRemove=${onRemove} />`}
       ${state.players.length > 0 && !started && html`
       <div class="section-actions">
-        <button type="button" class="ghost section-btn" onClick=${() => {
+        <button type="button" class="ghost section-btn danger" onClick=${() => {
           dispatch({ type: 'clearPlayers', undo: `Deleted all ${state.players.length} ${unit(state)}${plural(state.players.length)}` });
           clearEdit();
         }}><${TRASH_ICON} /><span>Delete all</span></button>
@@ -301,7 +312,7 @@ function SetupScreen() {
       <div class="rules-msg" id="rules-msg"><${RulesMsg} /></div>
       ${rulesHelpOpen && html`<${HelpDialog} onClose=${() => setRulesHelpOpen(false)} />`}
       <div class="section-actions">
-        ${!started && html`<button type="button" class="ghost section-btn" id="defaults-rules" hidden=${state.rulesText === defaultRules(state.mode)} onClick=${() => dispatch({ type: 'defaultsRules', undo: 'Replaced rules with defaults' })}><${DEFAULT_ICON} /><span>Defaults</span></button>`}
+        ${!started && html`<button type="button" class="ghost section-btn" id="defaults-rules" hidden=${state.rulesText === defaultRules(state.mode)} onClick=${() => dispatch({ type: 'defaultsRules', undo: 'Replaced rules with defaults' })}><${DEFAULT_ICON} /><span>Reset rules</span></button>`}
         <button type="button" class="ghost section-btn" onClick=${() => setRulesHelpOpen(true)}><${HELP_ICON} /><span>Syntax</span></button>
       </div>
     </section>
@@ -311,9 +322,9 @@ function SetupScreen() {
       <div class="section-actions">
         <button type="button" class="ghost section-btn" onClick=${() => exportStateFile(state)}><${SHARE_ICON} /><span>Export</span></button>
         <button type="button" class="ghost section-btn" onClick=${() => importStateFile(dispatch, setDataError)}><${IMPORT_ICON} /><span>Import</span></button>
-        ${started && html`<button type="button" class="ghost section-btn" onClick=${() => dispatch({ type: 'clearRounds', undo: 'Cleared all rounds and scores' })} aria-label="Delete all rounds & scores"><${TRASH_ICON} /><span>Delete</span></button>`}
+        ${started && html`<button type="button" class="ghost section-btn danger" title="Delete all rounds and scores" onClick=${() => dispatch({ type: 'clearRounds', undo: 'Cleared all rounds and scores' })}><${TRASH_ICON} /><span>Clear rounds</span></button>`}
       </div>
-      <p class="hint error" role="alert">${dataError ? html`<${Alert} text=${dataError} />` : null}</p>
+      <p class="hint error" role="alert">${dataError ? html`<${Alert} text=${dataError} error />` : null}</p>
     </section>
     </div>
     </div>
@@ -325,19 +336,30 @@ function SetupScreen() {
 function Slot({ slot, id, sel, can, onSlot }) {
   const { names } = useCtx();
   const name = names.get(id) ?? '?';
-  const key = slotKey(slot);
-  if (!can) return html`<span class="slot" data-id=${id}>${name}</span>`;
+  if (!can) return html`<span class="slot">${name}</span>`;
   const on = sameSlot(sel, slot);
   const target = !!sel && !on;
   return html`<button class=${`slot editable${on ? ' selected' : ''}${target ? ' target' : ''}`} type="button"
-    data-id=${id} data-slot=${key}
     onClick=${() => onSlot(slot)} aria-pressed=${String(on)} aria-label=${slotActionLabel(true, on, name)}>${name}</button>`;
+}
+
+function ScoreInput({ value, onRaw, label }) {
+  const [raw, setRaw] = useState(value == null ? '' : String(value));
+  useEffect(() => {
+    if (scoreFromInput(raw) !== (value ?? null)) setRaw(value == null ? '' : String(value));
+  }, [raw, value]);
+  return html`<input class="score" type="number" inputmode="numeric" min="0" step="1"
+    value=${raw}
+    onInput=${e => { setRaw(e.target.value); onRaw(e.target.value); }}
+    onBlur=${() => { const v = scoreFromInput(raw); setRaw(v == null ? '' : String(v)); }}
+    aria-label=${label} />`;
 }
 
 function MatchCard({ m, mi, ri, marks, sel, onSlot }) {
   const { state, names, dispatch } = useCtx();
   const round = state.rounds[ri];
   const [showViolations, setShowViolations] = useState(false);
+  useEffect(() => { setShowViolations(false); }, [marks, ri]);
   const nameOf = id => names.get(id) ?? '?';
   const canSlot = slot => !!round && swapSlotEnabled(round, sel, slot);
   const entries = [...(marks.match || []), ...(marks.a || []), ...(marks.b || [])];
@@ -355,23 +377,15 @@ function MatchCard({ m, mi, ri, marks, sel, onSlot }) {
       return html`<${Fragment} key=${idx}>${idx > 0 && html` <span class="amp">&</span> `}<${Slot} slot=${slot} id=${id} sel=${sel} can=${canSlot(slot)} onSlot=${onSlot} /></${Fragment}>`;
     });
     return html`
-    <div class=${`team${win ? ' winner' : ''}`} data-side=${side}>
+    <div class=${`team${win ? ' winner' : ''}`}>
       <span class="names">${slots}<span class="winner-sr sr-only">${win ? ' winner' : ''}</span></span>
       <span class="win-mark" aria-hidden="true">✓</span>
-      <input class="score" type="number" inputmode="numeric" min="0" step="1"
-        data-r=${ri} data-m=${mi} data-side=${side} value=${m['s' + side] ?? ''}
-        onInput=${e => {
-          const raw = e.target.value;
-          dispatch({ type: 'score', ri, mi, side, raw });
-          const score = scoreFromInput(raw);
-          const target = score == null ? '' : String(score);
-          if (e.target.value !== target) e.target.value = target;
-        }}
-        aria-label=${`Court ${mi + 1}, side ${side === 'a' ? 1 : 2}, score for ${nameList}`} />
+      <${ScoreInput} value=${m['s' + side]} onRaw=${raw => dispatch({ type: 'score', ri, mi, side, raw })}
+        label=${`Court ${mi + 1}, side ${side === 'a' ? 1 : 2}, score for ${nameList}`} />
     </div>`;
   };
   return html`
-  <div class="match" data-round=${ri} data-match=${mi}>
+  <div class="match">
     <div class="court"><span class="badge">Court ${mi + 1}</span>${warn}</div>
     ${team(m.a, 'a')}
     ${team(m.b, 'b')}
@@ -388,10 +402,10 @@ function RoundSection({ ri, current, marks, sel, onSlot, onDelete, titleRef }) {
     return html`<${Fragment} key=${slotKey(slot)}>${idx > 0 && html`<span class="amp">,</span>`}<${Slot} slot=${slot} id=${id} sel=${sel} can=${swapSlotEnabled(round, sel, slot)} onSlot=${onSlot} /></${Fragment}>`;
   });
   return html`
-  <section class=${current ? 'current-round' : 'past-round'} data-round=${ri}>
+  <section class=${current ? 'current-round' : 'past-round'}>
     <div class="round-head">
       <h2 class="round-title" tabindex="-1" ref=${titleRef}>Round ${ri + 1}</h2>
-      <span class="round-sum" data-sum=${`round:${ri}`}>${dv.summaries[ri]}</span>
+      <span class="round-sum">${dv.summaries[ri]}</span>
     </div>
     <div class="round-body">
       <div class="round-grid">
@@ -417,7 +431,7 @@ function HeaderActions({ back = false }) {
   if (back) {
     return html`
     <nav class="header-actions" aria-label="Screens">
-      <button type="button" class="icon-btn" onClick=${() => setScreen('play')} aria-label="Back to Play" title="Back to Play"><${REMOVE_ICON} /></button>
+      <button type="button" class="icon-btn" onClick=${() => setScreen('play')} aria-label="Back to Play" title="Back to Play"><${BACK_ICON} /></button>
     </nav>`;
   }
   if (!isStarted(state)) return null;
@@ -437,11 +451,11 @@ function PlayFooter() {
   const text = errMsg || hint || '';
   const onNext = () => {
     const before = state;
-    if (dispatch({ type: 'nextRound' }).state === before) setErrMsg(noRoundMessage(before));
+    if (dispatch({ type: 'nextRound' }).state === before) setErrMsg(noRoundMessage(before, dv.info));
   };
   return html`
   <footer class="bar"><div class="inner">
-    <p class=${`hint${err ? ' error' : ''}`} id="next-hint" role="status" aria-live="polite">${text ? (err ? html`<${Alert} text=${text} />` : text) : null}</p>
+    <p class=${`hint${err ? ' error' : ''}`} id="next-hint" role="status" aria-live="polite">${text ? (err ? html`<${Alert} text=${text} error />` : text) : null}</p>
     <button class="primary" id="next" onClick=${onNext} aria-describedby="next-hint" disabled=${!!disabled}>${label}</button>
   </div></footer>`;
 }
@@ -454,11 +468,17 @@ function PlayScreen() {
   const prevCount = useRef(state.rounds.length);
   const titleRef = useRef(null);
 
+  useEffect(() => { setSelected(null); }, [state]);
   useEffect(() => {
-    if (state.rounds.length !== prevCount.current) setSelected(null);
     if (state.rounds.length > prevCount.current) titleRef.current?.focus();
     prevCount.current = state.rounds.length;
   }, [state.rounds.length]);
+  useEffect(() => {
+    if (!selected) return;
+    const onKey = e => { if (e.key === 'Escape') setSelected(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selected]);
 
   const sel = selected && selected.ri === last ? selected.slot : null;
   const onSlot = (ri, slot) => {
@@ -533,10 +553,15 @@ function StandingsScreen() {
   const { groups, rows } = view;
   const filterOn = view.filter;
   const attrOn = attr && groups.some(g => g.key === attr) ? attr : null;
+  useEffect(() => { if (filter && !view.filter) setFilter(null); }, [filter, view.filter]);
   const onAttr = key => {
-    const open = attrOn === key;
-    setAttr(open ? null : key);
-    if (!open && filterOn && filterOn.key !== key) setFilter(null);
+    if (attrOn === key) {
+      setAttr(null);
+      if (filterOn?.key === key) setFilter(null);
+    } else {
+      setAttr(key);
+      if (filterOn && filterOn.key !== key) setFilter(null);
+    }
   };
   const onFilter = (key, value) => {
     const on = filterOn && filterOn.key === key && filterOn.value === value;
@@ -550,11 +575,12 @@ function StandingsScreen() {
       <${HeaderActions} back=${true} />
     </header>
     <${StandingsPills} groups=${groups} attr=${attrOn} filter=${filterOn} onAttr=${onAttr} onFilter=${onFilter} />
+    <div class="standings-wrap">
     <table class="standings">
       <thead><tr>
         <th scope="col">#</th>
         <th scope="col">Player</th>
-        <th scope="col">Rounds</th>
+        <th scope="col" title="Rounds played / eligible rounds">Rounds</th>
         <th scope="col">W-L-D</th>
         <th scope="col">Win%</th>
         <th scope="col">+/-</th>
@@ -574,6 +600,7 @@ function StandingsScreen() {
         })}
       </tbody>
     </table>
+    </div>
   </${Fragment}>`;
 }
 
@@ -585,6 +612,7 @@ function UndoSnackbar() {
   <div class="toast" role="status" aria-live="polite">
     <span>${entry.message}</span>
     <button type="button" class="toast-undo" aria-label="Undo" onClick=${() => dispatch({ type: 'undo' })}>Undo</button>
+    <button type="button" class="toast-undo" aria-label="Dismiss undo" onClick=${() => dispatch({ type: 'dismissUndo' })}>Dismiss</button>
   </div>`;
 }
 
@@ -633,7 +661,7 @@ export function mountApp(store) {
       if (hasRounds && !prevStarted.current) setScreen('play');
       prevStarted.current = hasRounds;
     }, [hasRounds]);
-    const active = screenOf(state, hasRounds && !prevStarted.current ? 'play' : screen);
+    const active = screenOf(state, screen);
     const dv = useMemo(() => derived(state), [state]);
     const names = useMemo(() => new Map(state.players.map(p => [p.id, p.name])), [state.players]);
     const ctx = useMemo(() => ({ state, undo, dispatch: store.dispatch, names, dv, screen: active, setScreen, saveFailed, damaged }), [state, undo, names, dv, active, saveFailed, damaged]);
