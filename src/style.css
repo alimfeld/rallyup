@@ -206,18 +206,24 @@ textarea[readonly] { color: var(--muted); cursor: default; }
   text-decoration: underline;
 }
 
-.round-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 10px; }
+.round-head { display: flex; align-items: center; gap: 4px 16px; margin-bottom: 8px; }
 .round-title { margin: 0; font-size: clamp(1.35rem, 1.1rem + 1vw, 2.1rem); font-weight: 700; }
 .round-title:focus { outline: none; }
 .round-sum { margin-left: auto; font-size: clamp(.9rem, .8rem + .3vw, 1.1rem); color: var(--muted); font-variant-numeric: tabular-nums; }
 .round-grid {
   display: grid;
-  /* 340px minimum keeps tablets at 2-3 columns; width depends on viewport only. */
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  /* Narrow phones get 1 column; 2 columns from 840px and 3 from 1300px keep cards ~390-610px wide so names rarely wrap. */
+  grid-template-columns: 1fr;
   gap: clamp(10px, 1.4vw, 16px);
   align-items: stretch;
 }
-.match, .bench-card {
+@media (min-width: 840px) {
+  .round-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1300px) {
+  .round-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.match {
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 16px;
@@ -228,20 +234,13 @@ textarea[readonly] { color: var(--muted); cursor: default; }
   gap: clamp(4px, .7vh, 10px);
   min-width: 0;
 }
-.round-actions { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
-.round-actions .round-btns { margin-left: auto; display: flex; align-items: center; gap: 2px; flex: none; }
-.round-actions button { flex: none; }
-.round-actions .hint { margin: 0 auto 0 0; }
 .court { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: clamp(.82rem, .76rem + .2vw, .95rem); text-transform: uppercase; letter-spacing: .05em; }
 .badge { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; background: var(--chip-bg); font-weight: 600; white-space: nowrap; }
-.bench-card { align-self: start; }
 .team { display: flex; align-items: center; gap: 10px; padding: 2px 0; }
-.team .names, .bench {
+.team .names {
   font-weight: 700;
   font-size: clamp(1.15rem, .95rem + 1.05vw, 1.75rem);
   line-height: 1.2;
-}
-.team .names {
   flex: 1;
   min-width: 0;
   display: flex;
@@ -275,28 +274,32 @@ textarea[readonly] { color: var(--muted); cursor: default; }
 .bench {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  align-content: center;
+  align-items: baseline;
+  gap: .2em .4em;
+  padding: 0;
   flex: 1;
-  gap: .2em .3em;
-  padding: 2px 0;
   min-width: 0;
+  font-weight: 600;
+  font-size: clamp(1rem, .9rem + .35vw, 1.15rem);
 }
+.bench-label { color: var(--muted); font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; }
+.round-foot { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.round-delete { flex: none; }
 .slot {
   display: inline-flex;
   align-items: center;
   font: inherit;
   color: var(--ink);
   background: transparent;
-  border: 1px solid transparent;
+  border: 0;
   border-radius: 8px;
-  padding: 0 .25em;
-  margin: 0 -.25em;
+  padding: 0 .2em;
+  margin: 0;
   cursor: default;
 }
-.slot.editable { cursor: pointer; min-width: 24px; border-color: var(--line); background: var(--bg); padding: 0 .35em; margin: 0; }
-.slot.editable.selected { background: var(--accent); color: var(--accent-ink); }
-.slot.editable.target { background: color-mix(in srgb, var(--accent) 15%, transparent); }
+.slot.editable { cursor: pointer; text-decoration: underline dotted var(--muted); text-underline-offset: .18em; }
+.slot.editable.selected { background: var(--accent); color: var(--accent-ink); text-decoration: none; }
+.slot.editable.target { background: color-mix(in srgb, var(--accent) 15%, transparent); text-decoration: none; }
 /* standings */
 .filters { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; align-items: flex-start; }
 .filter-group { display: flex; flex-direction: column; align-items: center; gap: 6px; }
@@ -391,8 +394,6 @@ header .sub { margin: 0; font-size: clamp(.9rem, .8rem + .3vw, 1.1rem); color: v
 .past-head::after { content: '▸'; font-size: .8rem; }
 .past-rounds[open] > .past-head::after { content: '▾'; }
 .past-list { display: flex; flex-direction: column; gap: 22px; margin-top: 8px; }
-.round-actions .icon-btn { opacity: .55; }
-.round-actions .icon-btn:focus-visible, .round-actions .icon-btn:active { opacity: 1; }
 
 /* hover feedback on desktop */
 @media (hover: hover) {
@@ -404,7 +405,7 @@ header .sub { margin: 0; font-size: clamp(.9rem, .8rem + .3vw, 1.1rem); color: v
   .roster-row .roster-name:hover { background: transparent; text-decoration: underline; }
   .roster-action:not(:disabled):hover { color: var(--ink); }
   .roster-action.danger:not(:disabled):hover { color: var(--danger); }
-  .slot.editable:not(.selected):hover { border-color: var(--accent); }
+  .slot.editable:not(.selected):hover { background: var(--chip-bg); text-decoration: none; }
 }
 
 /* touch targets: 48px minimum on touch devices */
@@ -433,7 +434,7 @@ header .sub { margin: 0; font-size: clamp(.9rem, .8rem + .3vw, 1.1rem); color: v
   .mode-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* equal card heights only matter once the grid has multiple columns */
   .match { min-height: clamp(140px, 21vh, 230px); }
-  .team .names, .bench { min-height: 2.4em; }
+  .team .names { min-height: 2.4em; }
 }
 
 

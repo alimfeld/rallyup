@@ -2,7 +2,7 @@ import { h, render, Fragment, createContext } from 'preact';
 import { useState, useEffect, useRef, useContext, useMemo } from 'preact/hooks';
 import htm from 'htm';
 import {
-  entryText, unit, plural, swapGroups, playSummary, scoreFromInput, sortPlayers,
+  entryText, unit, plural, playSummary, scoreFromInput, sortPlayers,
   swapSlotEnabled, participated, parseEntryLine, parseEntryLines, entriesError, playerEditError,
   slotKey, sameSlot, slotActionLabel, isStarted, MAX_COURTS,
 } from './model.js';
@@ -115,8 +115,9 @@ function ViolationsDialog({ mi, marks, onClose }) {
   }
   if (!items.length) return null;
   items.sort((x, y) => (y.hard ? 1 : 0) - (x.hard ? 1 : 0) || x.line - y.line);
+  const hard = items.some(it => it.hard);
   return html`
-  <${Dialog} id="violations-dialog" titleId="violations-title" title=${`Rule violations — Court ${mi + 1}`} backdrop=${true} onClose=${onClose}>
+  <${Dialog} id="violations-dialog" titleId="violations-title" title=${`${hard ? 'Rule violations' : 'Rule notes'} — Court ${mi + 1}`} backdrop=${true} onClose=${onClose}>
     <ul class="dialog-list">${items.map((it, i) => html`<li key=${i}>${it.text}</li>`)}</ul>
   </${Dialog}>`;
 }
@@ -352,23 +353,26 @@ function ScoreInput({ value, onRaw, label }) {
   }, [raw, value]);
   return html`<input class="score" type="number" inputmode="numeric" min="0" step="1"
     value=${raw}
-    onInput=${e => { setRaw(e.target.value); onRaw(e.target.value); }}
+    onInput=${e => {
+      const next = e.target.value;
+      setRaw(next);
+      // Ignore transient non-numeric input so typing '-' doesn't clear the stored score.
+      if (next === '' || scoreFromInput(next) !== null) onRaw(next);
+    }}
     onBlur=${() => { const v = scoreFromInput(raw); setRaw(v == null ? '' : String(v)); }}
     aria-label=${label} />`;
 }
 
-function MatchCard({ m, mi, ri, marks, sel, onSlot }) {
+function MatchCard({ m, mi, ri, marks, sel, onSlot, onWarn }) {
   const { state, names, dispatch } = useCtx();
   const round = state.rounds[ri];
-  const [showViolations, setShowViolations] = useState(false);
-  useEffect(() => { setShowViolations(false); }, [marks, ri]);
   const nameOf = id => names.get(id) ?? '?';
   const canSlot = slot => !!round && ri === state.rounds.length - 1 && swapSlotEnabled(round, sel, slot);
   const entries = [...(marks.match || []), ...(marks.a || []), ...(marks.b || [])];
   const hard = entries.some(e => e.rule.hard);
   const warn = entries.length > 0 && html`
     <button type="button" class=${`rule-warn${hard ? ' hard' : ''}`}
-      onClick=${() => setShowViolations(true)}
+      onClick=${() => onWarn(ri, mi)}
       aria-label=${hard ? 'Show hard rule violations' : 'Show rule notes'}
       title=${hard ? 'Rule violations' : 'Rule notes'}><${hard ? WARN_ICON : INFO_ICON} /></button>`;
   const team = (ids, side) => {
@@ -391,41 +395,35 @@ function MatchCard({ m, mi, ri, marks, sel, onSlot }) {
     <div class="court"><span class="badge">Court ${mi + 1}</span>${warn}</div>
     ${team(m.a, 'a')}
     ${team(m.b, 'b')}
-    ${showViolations && html`<${ViolationsDialog} mi=${mi} marks=${marks} onClose=${() => setShowViolations(false)} />`}
   </div>`;
 }
 
-function RoundSection({ ri, current, marks, sel, onSlot, onDelete, titleRef }) {
+function RoundSection({ ri, marks, sel, onSlot, onDelete, onWarn, titleRef }) {
   const { state, dv } = useCtx();
   const round = state.rounds[ri];
   const isLast = ri === state.rounds.length - 1;
-  const swapHint = swapGroups(round).length >= 2 && html`<p class="hint swap-hint">Tap two names to swap them.</p>`;
   const bench = round.bench.map((id, idx) => {
     const slot = { bench: idx };
     return html`<${Fragment} key=${slotKey(slot)}>${idx > 0 && html`<span class="amp">,</span>`}<${Slot} slot=${slot} id=${id} sel=${sel} can=${isLast && swapSlotEnabled(round, sel, slot)} onSlot=${onSlot} /></${Fragment}>`;
   });
   return html`
-  <section class=${current ? 'current-round' : 'past-round'}>
+  <section class="round">
     <div class="round-head">
       <h2 class="round-title" tabindex="-1" ref=${titleRef}>Round ${ri + 1}</h2>
-      <span class="round-sum">${dv.summaries[ri]}</span>
+      ${isLast && html`<span class="round-sum">${dv.summaries[ri]}</span>`}
     </div>
-    <div class="round-body">
-      <div class="round-grid">
-        ${round.matches.map((m, mi) => html`<${MatchCard} key=${mi} m=${m} mi=${mi} ri=${ri} marks=${marks[mi]} sel=${sel} onSlot=${onSlot} />`)}
-        ${bench.length > 0 && html`
-        <div class="bench-card">
-          <div class="court"><span class="badge">Bench</span></div>
-          <div class="bench">${bench}</div>
-        </div>`}
-      </div>
+    <div class="round-grid">
+      ${round.matches.map((m, mi) => html`<${MatchCard} key=${mi} m=${m} mi=${mi} ri=${ri} marks=${marks[mi]} sel=${sel} onSlot=${onSlot} onWarn=${onWarn} />`)}
     </div>
-    ${isLast && html`
-    <div class="round-actions">
-      ${swapHint}
-      <div class="round-btns">
-        <button type="button" class="icon-btn" onClick=${() => onDelete(ri)} aria-label=${`Delete round ${ri + 1}`} title="Delete round"><${TRASH_ICON} /></button>
-      </div>
+    ${(bench.length > 0 || isLast) && html`
+    <div class="round-foot">
+      ${bench.length > 0 && html`
+      <div class="bench" role="group" aria-label="Bench">
+        <span class="bench-label">Bench</span>
+        ${bench}
+      </div>`}
+      ${isLast && html`
+      <button type="button" class="icon-btn round-delete" onClick=${() => onDelete(ri)} aria-label=${`Delete round ${ri + 1}`} title="Delete round"><${TRASH_ICON} /></button>`}
     </div>`}
   </section>`;
 }
@@ -446,13 +444,14 @@ function HeaderActions({ back = false }) {
   </nav>`;
 }
 
-function PlayFooter() {
+function PlayFooter({ swapHint = '' }) {
   const { state, dispatch, dv } = useCtx();
   const { label, disabled, hint } = dv.footer;
   const [errMsg, setErrMsg] = useState('');
   useEffect(() => { setErrMsg(''); }, [state]);
   const err = !!errMsg || dv.info.errors.length > 0;
-  const text = errMsg || hint || '';
+  // A blocked button always explains itself; the swap hint only takes over when nothing blocks generation.
+  const text = errMsg || (disabled ? hint : swapHint || hint) || '';
   const onNext = () => {
     const before = state;
     if (dispatch({ type: 'nextRound' }).state === before) setErrMsg(noRoundMessage(before, dv.info));
@@ -465,10 +464,11 @@ function PlayFooter() {
 }
 
 function PlayScreen() {
-  const { state, dispatch, dv } = useCtx();
+  const { state, dispatch, dv, names } = useCtx();
   const marks = dv.marksAll;
   const last = state.rounds.length - 1;
   const [selected, setSelected] = useState(null);
+  const [violation, setViolation] = useState(null);
   const prevCount = useRef(state.rounds.length);
   const titleRef = useRef(null);
 
@@ -484,18 +484,16 @@ function PlayScreen() {
     return () => window.removeEventListener('keydown', onKey);
   }, [selected]);
 
-  const sel = selected && selected.ri === last ? selected.slot : null;
-  const onSlot = (ri, slot) => {
-    if (selected && selected.ri === ri) {
-      if (sameSlot(selected.slot, slot)) { setSelected(null); return; }
-      dispatch({ type: 'swap', ri, a: selected.slot, b: slot });
-      setSelected(null);
-      return;
-    }
-    setSelected({ ri, slot });
-    return;
+  const onSlot = slot => {
+    if (!selected) { setSelected(slot); return; }
+    if (sameSlot(selected, slot)) { setSelected(null); return; }
+    dispatch({ type: 'swap', ri: last, a: selected, b: slot });
+    setSelected(null);
   };
-  const onDelete = ri => { setSelected(null); dispatch({ type: 'deleteRound', ri, undo: `Deleted round ${ri + 1}` }); };
+  const onDelete = ri => { setSelected(null); setViolation(null); dispatch({ type: 'deleteRound', ri, undo: `Deleted round ${ri + 1}` }); };
+  const onWarn = (ri, mi) => setViolation({ ri, mi });
+  const currentRound = state.rounds[last];
+  const selName = selected && names.get(selected.bench !== undefined ? currentRound.bench[selected.bench] : currentRound.matches[selected.mi]?.[selected.side]?.[selected.idx]);
   const past = [];
   for (let ri = last - 1; ri >= 0; ri--) past.push(ri);
   return html`
@@ -504,16 +502,16 @@ function PlayScreen() {
       <div class="title"><h1 id="play-heading">RallyUp</h1><p class="sub">${playSummary(state)}</p></div>
       <${HeaderActions} />
     </header>
-    <${RoundSection} ri=${last} current=${true} marks=${marks[last]} sel=${sel} onSlot=${slot => onSlot(last, slot)} onDelete=${onDelete} titleRef=${titleRef} />
+    <${RoundSection} ri=${last} marks=${marks[last]} sel=${selected} onSlot=${onSlot} onDelete=${onDelete} onWarn=${onWarn} titleRef=${titleRef} />
     ${past.length > 0 && html`
     <details class="past-rounds">
       <summary class="past-head">Past rounds (${past.length})</summary>
       <div class="past-list">
-        ${past.map(ri => html`<${RoundSection} key=${ri} ri=${ri} current=${false} marks=${marks[ri]}
-          sel=${selected && selected.ri === ri ? selected.slot : null} onSlot=${slot => onSlot(ri, slot)} onDelete=${onDelete} />`)}
+        ${past.map(ri => html`<${RoundSection} key=${ri} ri=${ri} marks=${marks[ri]} onWarn=${onWarn} />`)}
       </div>
     </details>`}
-    <${PlayFooter} />
+    ${violation && html`<${ViolationsDialog} mi=${violation.mi} marks=${marks[violation.ri]?.[violation.mi]} onClose=${() => setViolation(null)} />`}
+    <${PlayFooter} swapHint=${selName ? `Tap where to swap ${selName}, or tap ${selName} again to cancel.` : ''} />
   </${Fragment}>`;
 }
 

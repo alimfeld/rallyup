@@ -185,13 +185,13 @@ test('display helpers: slot labels, pct/diff, round summary', () => {
   assert.equal(slotActionLabel(true, false, 'Alice'), 'Select Alice');
   assert.equal(slotActionLabel(true, true, 'Alice'), 'Deselect Alice');
   assert.equal(slotActionLabel(false, false, 'Alice'), 'Alice');
+  assert.equal(fmtPct(0.625), '62.5%');
+  assert.equal(fmtDiff(4), '+4');
+  assert.equal(fmtDiff(0), '0');
   const st = {
     ...emptyState(),
     players: [{ id: 'p1', name: 'Alice', keys: {}, paused: false }],
     rounds: [{ matches: [{ a: ['p1'], b: ['p2'], sa: 3, sb: 1 }, { a: ['p3'], b: ['p4'] }], bench: [] }],
   };
-  assert.equal(fmtPct(0.625), '62.5%');
-  assert.equal(fmtDiff(4), '+4');
-  assert.equal(fmtDiff(0), '0');
   assert.equal(roundSummary(st, 0), '1/2 scored');
 });

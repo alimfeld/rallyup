@@ -117,7 +117,6 @@ export function deriveHistory(state, rounds, rules = rulesOf(state)) {
   const ranks = new Map(computeStandings(active, rounds).map(row => [row.id, row.rank]));
   return { counts, missed, eligible, sincePlayed, histCharges, history, ranks };
 }
-
 export function roundSummary(state, ri) {
   const r = state.rounds[ri];
   const done = r.matches.filter(isMatchDone).length;
