@@ -130,9 +130,9 @@ textarea {
   min-height: 4.5em;
   overflow-x: hidden;
   font: 17px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
-  background: var(--bg);
+  background: var(--card);
 }
-textarea[readonly] { color: var(--muted); cursor: default; }
+textarea[readonly] { background: var(--bg); color: var(--muted); cursor: default; }
 .rules-msg { display: flex; flex-direction: column; gap: 2px; }
 .rules-msg:empty { display: none; }
 .help-dialog {
