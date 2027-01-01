@@ -34,7 +34,7 @@ export const RULE_KINDS = {
   },
   with: {
     doublesOnly: true, validate: warnTokens,
-    docs: [{ category: 'team', doublesOnly: true, syntax: ['team: key.value with key.value', 'team: key.value not with key.value'], help: 'Require / forbid partnerships between values. Symmetric; values may mix keys; unlabelled players are unconstrained.' }],
+    docs: [{ category: 'team', doublesOnly: true, syntax: ['team: key.value with key.value', 'team: key.value not with key.value'], help: 'Require / forbid partnerships between the values. Symmetric; keys may mix; players without the key are ignored.' }],
     evaluate(rule, { matches, getAttr, nameOf }) {
       const violations = [];
       matches.forEach((m, mi) => {
@@ -51,7 +51,7 @@ export const RULE_KINDS = {
   },
   against: {
     validate: warnTokens,
-    docs: [{ category: 'match', syntax: ['match: key.value against key.value', 'match: key.value not against key.value'], help: 'Require / forbid matchups between values. Symmetric; values may mix keys; unlabelled players are unconstrained.' }],
+    docs: [{ category: 'match', syntax: ['match: key.value against key.value', 'match: key.value not against key.value'], help: 'Require / forbid matchups between the values. Symmetric; keys may mix; players without the key are ignored.' }],
     evaluate(rule, { matches, getAttr, nameOf }) {
       const violations = [];
       matches.forEach((m, mi) => {
@@ -105,7 +105,7 @@ export const RULE_KINDS = {
       waits.sort((a, b) => b - a);
       return [...shares, ...waits];
     },
-    docs: [{ category: 'fair', syntax: ['fair: time'], help: 'Spread games played evenly as a share of eligible rounds; ties go to whoever has gone longest without a game.' }],
+    docs: [{ category: 'fair', syntax: ['fair: time'], help: 'Spread games evenly by share of eligible rounds; longest waiting first.' }],
   },
 
   partner: {
@@ -449,7 +449,7 @@ export function ruleHelp(mode = 'doubles') {
     }
     if (!items.length) continue;
     const notes = [];
-    if (doublesOnly) notes.push('Doubles only');
+    if (doublesOnly) notes.push('doubles only');
     if (needsScores) notes.push('needs scores');
     sections.push({ category, title: `${category}:${notes.length ? ` (${notes.join('; ')})` : ''}`, items });
   }
@@ -462,11 +462,11 @@ export function ruleHelpPage(mode = 'doubles') {
   const unit = MODES[fixed ? 'fixed' : 'doubles'].unit;
   const side = fixed ? 'Sides' : 'Players';
   return {
-    intro: 'One rule per line, top to bottom: higher lines win. Categories: team:, match:, balance:, fair:, variety:.',
-    attributes: `${side} can have optional key=value attributes, set in the ${side} section. team: and match: rules test them; other categories do not.`,
+    intro: 'One rule per line, top to bottom: higher lines win.',
+    attributes: `${side} can have optional key=value attributes, set in the ${side} section. Only team: and match: rules use them.`,
     sections: ruleHelp(mode),
-    requirement: `same/different rules require the key on every active ${unit} — a missing key blocks generation. key.value rules ignore ${unit}s without the key.`,
-    hard: 'Add ! after team or match (team!:, match!:); only those categories can be hard. A hard rule must never be broken; all other rules are soft preferences.',
+    requirement: `same/different requires the key on every active ${unit} (a missing key is an error); key.value rules ignore ${unit}s without it.`,
+    hard: 'Add ! to team: or match: (e.g. team!: same club). Hard rules are never broken; all others are soft.',
     examples: RULE_EXAMPLES[fixed ? 'fixed' : 'doubles'],
   };
 }

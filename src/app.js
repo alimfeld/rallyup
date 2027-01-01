@@ -85,6 +85,10 @@ function Dialog({ id, titleId, title, full = false, backdrop = false, onClose, c
     const d = ref.current;
     if (d && !d.open) d.showModal();
     d?.querySelector('.dialog-title')?.focus();
+    const root = document.documentElement;
+    const overflow = root.style.overflow;
+    root.style.overflow = 'hidden';
+    return () => { root.style.overflow = overflow; };
   }, []);
   return html`
   <dialog ref=${ref} class=${`help-dialog${full ? ' full-screen' : ''}`} id=${id} aria-labelledby=${titleId}
@@ -94,7 +98,7 @@ function Dialog({ id, titleId, title, full = false, backdrop = false, onClose, c
       <h2 class="dialog-title" id=${titleId} tabindex="-1">${title}</h2>
       <button type="button" class="icon-btn" onClick=${onClose} aria-label="Close" title="Close"><${REMOVE_ICON} /></button>
     </div>
-    ${children}
+    <div class="dialog-body">${children}</div>
   </dialog>`;
 }
 
@@ -128,9 +132,9 @@ function RulesHelpBody() {
   const page = ruleHelpPage(state.mode);
   return html`
     <${Fragment}>
-      <p class="hint">${page.intro}</p>
+      <p class="hint">${page.intro} ${page.hard}</p>
       <h3>Attributes</h3>
-      <p class="hint">${page.attributes}</p>
+      <p class="hint">${page.attributes} ${page.requirement}</p>
       ${page.sections.map(({ category, title, items }) => html`
         <${Fragment} key=${category}>
           <h3>${title}</h3>
@@ -140,9 +144,6 @@ function RulesHelpBody() {
             </li>`)}
           </ul>
         </${Fragment}>`)}
-      <p class="hint">${page.requirement}</p>
-      <h3>Hard rules</h3>
-      <p class="hint">${page.hard}</p>
       <h3>Examples</h3>
       ${page.examples.map(([title, note, text], i) => html`<${Fragment} key=${i}>
         <p class="hint"><strong>${title}</strong> — ${note}</p>
