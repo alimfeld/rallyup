@@ -21,7 +21,7 @@ import {
 import {
   footerState, modeLabel, parseEntryLine, parseEntryLines, playersText,
   swapSlotEnabled, swapRound, scoreFromInput, clampCourts, playSummary, sortPlayers,
-  emptyState, addPlayers, updatePlayer, removePlayer, togglePaused, setMode, setScore, deleteRound,
+  emptyState, addPlayers, updatePlayer, removePlayer, togglePaused, setMode, setScore,
 } from '../src/model.js';
 import {
   ids, players, gamesPlayed, allIds, seeded, pairKey, withRules,
@@ -482,7 +482,7 @@ test('derived violations and charges follow deletion of an earlier round', () =>
   };
   assert.equal(roundViolations(state.rounds[1], state, state.rounds.slice(0, 1)).length, 1);
   assert.deepEqual(roundCharges(state.rounds[1], state, state.rounds.slice(0, 1)), { a1: 1, a2: 1, b1: 1, b2: 1 });
-  const after = deleteRound(state, 0);
+  const after = { ...state, rounds: state.rounds.slice(1) };
   assert.deepEqual(roundViolations(after.rounds[0], after, []), []);
   assert.deepEqual(roundCharges(after.rounds[0], after, []), {});
 });

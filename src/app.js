@@ -363,7 +363,7 @@ function MatchCard({ m, mi, ri, marks, sel, onSlot }) {
   const [showViolations, setShowViolations] = useState(false);
   useEffect(() => { setShowViolations(false); }, [marks, ri]);
   const nameOf = id => names.get(id) ?? '?';
-  const canSlot = slot => !!round && swapSlotEnabled(round, sel, slot);
+  const canSlot = slot => !!round && ri === state.rounds.length - 1 && swapSlotEnabled(round, sel, slot);
   const entries = [...(marks.match || []), ...(marks.a || []), ...(marks.b || [])];
   const hard = entries.some(e => e.rule.hard);
   const warn = entries.length > 0 && html`
@@ -398,10 +398,11 @@ function MatchCard({ m, mi, ri, marks, sel, onSlot }) {
 function RoundSection({ ri, current, marks, sel, onSlot, onDelete, titleRef }) {
   const { state, dv } = useCtx();
   const round = state.rounds[ri];
+  const isLast = ri === state.rounds.length - 1;
   const swapHint = swapGroups(round).length >= 2 && html`<p class="hint swap-hint">Tap two names to swap them.</p>`;
   const bench = round.bench.map((id, idx) => {
     const slot = { bench: idx };
-    return html`<${Fragment} key=${slotKey(slot)}>${idx > 0 && html`<span class="amp">,</span>`}<${Slot} slot=${slot} id=${id} sel=${sel} can=${swapSlotEnabled(round, sel, slot)} onSlot=${onSlot} /></${Fragment}>`;
+    return html`<${Fragment} key=${slotKey(slot)}>${idx > 0 && html`<span class="amp">,</span>`}<${Slot} slot=${slot} id=${id} sel=${sel} can=${isLast && swapSlotEnabled(round, sel, slot)} onSlot=${onSlot} /></${Fragment}>`;
   });
   return html`
   <section class=${current ? 'current-round' : 'past-round'}>
@@ -419,12 +420,13 @@ function RoundSection({ ri, current, marks, sel, onSlot, onDelete, titleRef }) {
         </div>`}
       </div>
     </div>
+    ${isLast && html`
     <div class="round-actions">
       ${swapHint}
       <div class="round-btns">
         <button type="button" class="icon-btn" onClick=${() => onDelete(ri)} aria-label=${`Delete round ${ri + 1}`} title="Delete round"><${TRASH_ICON} /></button>
       </div>
-    </div>
+    </div>`}
   </section>`;
 }
 

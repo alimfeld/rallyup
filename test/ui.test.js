@@ -165,7 +165,8 @@ test('deleteRound and clearRounds are undoable; clearRounds returns to setup', (
   app.dispatch({ type: 'nextRound', seed: 1 });
   app.dispatch({ type: 'score', ri: 0, mi: 0, side: 'a', raw: '11' });
   app.dispatch({ type: 'nextRound', seed: 2 });
-  app.dispatch({ type: 'deleteRound', ri: 0, undo: 'Deleted round 1' });
+  assert.equal(app.dispatch({ type: 'deleteRound', ri: 0, undo: 'Deleted round 1' }), false, 'earlier rounds cannot be deleted');
+  app.dispatch({ type: 'deleteRound', ri: 1, undo: 'Deleted round 2' });
   assert.equal(app.state.rounds.length, 1);
   app.dispatch({ type: 'undo' });
   assert.equal(app.state.rounds.length, 2);
@@ -203,14 +204,14 @@ test('non-destructive changes keep pending undo', () => {
   assert.equal(app.state.rounds.length, 2);
   assert.equal(app.state.rounds[0].matches[0].sa, undefined, 'undo restores the snapshot before the delete');
 
-  app.dispatch({ type: 'deleteRound', ri: 0, undo: 'Deleted round 1' });
+  app.dispatch({ type: 'deleteRound', ri: 1, undo: 'Deleted round 2' });
   app.dispatch({ type: 'addPlayers', entries: [parseEntryLine('Eve')] });
   assert.equal(app.canUndo(), true);
   app.dispatch({ type: 'undo' });
   assert.equal(app.state.rounds.length, 2);
   assert.equal(app.state.players.length, 4, 'undo also reverts the later add');
 
-  app.dispatch({ type: 'deleteRound', ri: 0, undo: 'Deleted round 1' });
+  app.dispatch({ type: 'deleteRound', ri: 1, undo: 'Deleted round 2' });
   app.dispatch({ type: 'togglePause', id: 'p1' });
   assert.equal(app.canUndo(), true);
   app.dispatch({ type: 'undo' });
@@ -236,7 +237,7 @@ test('destructive undo stacks and survives constructive action', () => {
   assert.equal(app.state.rounds.length, 2);
   assert.equal(app.undo.length, 0);
 
-  app.dispatch({ type: 'deleteRound', ri: 0, undo: 'Deleted round 1' });
+  app.dispatch({ type: 'deleteRound', ri: 1, undo: 'Deleted round 2' });
   assert.equal(app.canUndo(), true);
   app.dispatch({ type: 'togglePause', id: 'p1' });
   assert.equal(app.canUndo(), true);

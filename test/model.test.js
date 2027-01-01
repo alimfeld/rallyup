@@ -143,6 +143,8 @@ test('state transitions are pure and reject invalid changes', () => {
   assert.ok(!('sb' in cleared.rounds[0].matches[0]));
   assert.equal(deleteRound(st, 0).rounds.length, 0);
   assert.equal(deleteRound(emptyState(), 0), null);
+  // earlier rounds are frozen once a later round exists
+  assert.equal(deleteRound({ ...st, rounds: [...st.rounds, ...st.rounds] }, 0), null);
   // frozen after start
   assert.equal(setMode(st, 'doubles'), null);
   assert.equal(rulesInput(st, 'fair: time'), null);

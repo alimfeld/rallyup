@@ -99,6 +99,11 @@ test('manual swap: unscored slots only, same-team ignored, violations are derive
   const unlocked = setScore(swapped, 0, 0, 'a', '');
   assert.ok(!('sa' in unlocked.rounds[0].matches[0]));
   assert.notEqual(swapRound(unlocked, 0, { mi: 0, side: 'a', idx: 0 }, { bench: 0 }), null);
+
+  // only the last round can be swapped: once a later round exists, this one is history
+  const twoRounds = { ...unlocked, rounds: [unlocked.rounds[0], unlocked.rounds[0]] };
+  assert.equal(swapRound(twoRounds, 0, { mi: 0, side: 'a', idx: 0 }, { bench: 0 }), null);
+  assert.notEqual(swapRound(twoRounds, 1, { mi: 0, side: 'a', idx: 0 }, { bench: 0 }), null);
 });
 
 test('manual swap: hard violations are flagged and swapping back clears them', () => {
@@ -122,7 +127,7 @@ test('manual swap: hard violations are flagged and swapping back clears them', (
   assert.deepEqual(roundViolations(state.rounds[0], state, []), []);
 });
 
-test('manual swap works in any round, and derived violations follow edits', () => {
+test('manual swap works only in the last round, and derived violations follow edits', () => {
   const rulesText = 'team: role.a not with role.a';
   let state = {
     mode: 'doubles', courts: 1, rulesText,
@@ -137,10 +142,11 @@ test('manual swap works in any round, and derived violations follow edits', () =
   };
   // round 0 is scored, so its sides are locked
   assert.equal(swapRound(state, 0, { mi: 0, side: 'a', idx: 0 }, { mi: 0, side: 'b', idx: 0 }), null);
-  // round 1 is unscored and editable even though it is not the last round after appending
+  // unscored round 1 becomes history once round 2 exists
   state = { ...state, rounds: [...state.rounds, { matches: [{ a: ['a1', 'b1'], b: ['a2', 'b2'] }], bench: [] }] };
-  state = swapRound(state, 1, { mi: 0, side: 'a', idx: 1 }, { mi: 0, side: 'b', idx: 0 });
-  assert.deepEqual(state.rounds[1].matches[0], { a: ['a1', 'a2'], b: ['b1', 'b2'] });
-  assert.deepEqual(roundViolations(state.rounds[1], state, state.rounds.slice(0, 1)).map(v => v.rule), [rulesText]);
+  assert.equal(swapRound(state, 1, { mi: 0, side: 'a', idx: 1 }, { mi: 0, side: 'b', idx: 0 }), null);
+  state = swapRound(state, 2, { mi: 0, side: 'a', idx: 1 }, { mi: 0, side: 'b', idx: 0 });
+  assert.deepEqual(state.rounds[2].matches[0], { a: ['a1', 'a2'], b: ['b1', 'b2'] });
+  assert.deepEqual(roundViolations(state.rounds[2], state, state.rounds.slice(0, 2)).map(v => v.rule), [rulesText]);
   assert.equal(state.rounds[0].violations, undefined);
 });

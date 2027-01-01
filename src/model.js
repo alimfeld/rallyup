@@ -188,8 +188,9 @@ export function setScore(s, ri, mi, side, raw) {
   };
 }
 
+// Only the last round can be deleted: an earlier round is history the later rounds were generated from.
 export function deleteRound(s, ri) {
-  return s.rounds[ri] ? { ...s, rounds: s.rounds.filter((_, i) => i !== ri) } : null;
+  return ri === s.rounds.length - 1 ? { ...s, rounds: s.rounds.slice(0, -1) } : null;
 }
 
 export function clearRounds(s) {
@@ -255,7 +256,7 @@ export function swapSlotEnabled(round, selectedSlot, slot) {
 // Manual swap of two slots in a round; violations are derived, so nothing to recheck.
 export function swapRound(state, ri, a, b) {
   const round = state.rounds?.[ri];
-  if (!round) return null;
+  if (!round || ri !== state.rounds.length - 1) return null;
   const ra = swappableSlot(round, a), rb = swappableSlot(round, b);
   if (!ra || !rb || slotGroup(ra) === slotGroup(rb)) return null;
   const matches = round.matches.map(m => ({ ...m, a: [...m.a], b: [...m.b] }));
