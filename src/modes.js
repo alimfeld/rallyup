@@ -10,7 +10,7 @@ export const MODES = {
     entryLabel: 'Player',
     entriesTitle: 'Players',
     placeholder: 'e.g. Alice gender=f club=a',
-    defaultRules: ['fair: time', 'variety: partner', 'variety: opponent', 'fair: burden'],
+    defaultRules: ['fair: time', 'variety: partner', 'variety: opponent'],
   },
   fixed: {
     name: 'Fixed sides',
@@ -20,7 +20,7 @@ export const MODES = {
     entryLabel: 'Side',
     entriesTitle: 'Sides',
     placeholder: 'e.g. Alice & Bob club=a',
-    defaultRules: ['fair: time', 'variety: opponent', 'fair: burden'],
+    defaultRules: ['fair: time', 'variety: opponent'],
   },
 };
 

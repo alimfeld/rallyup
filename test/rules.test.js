@@ -13,7 +13,7 @@ import {
 } from '../src/standings.js';
 import {
   roundCharges, roundViolations, roundViolationMarks, roundViolationMarksAll,
-  pairHistory, attrGetter,
+  pairHistory, attrGetter, deriveHistory,
 } from '../src/derive.js';
 import {
   parseState, serializeState, importState,
@@ -38,7 +38,6 @@ test('rule parser and validation', () => {
     'balance: teams',
     'variety: partner',
     'variety: opponent',
-    'fair: burden',
     'balance: matches',
     'balance: partners',
   ].join('\n'));
@@ -46,7 +45,7 @@ test('rule parser and validation', () => {
   assert.deepEqual(parsed.rules.map(r => [r.kind, r.hard]), [
     ['with', true], ['against', false], ['with', false], ['same', false], ['different', false],
     ['time', false], ['teams', false],
-    ['partner', false], ['opponent', false], ['burden', false], ['matches', false],
+    ['partner', false], ['opponent', false], ['matches', false],
     ['partners', false],
   ]);
   assert.equal(parsed.rules[2].neg, true);
@@ -54,8 +53,8 @@ test('rule parser and validation', () => {
   assert.equal(parsed.rules[0].label, 'team!: gender.m with gender.f');
   assert.equal(parsed.rules[3].label, 'team: same gender');
   assert.equal(parsed.rules[4].category, 'match');
-  assert.equal(defaultRules('doubles'), 'fair: time\nvariety: partner\nvariety: opponent\nfair: burden');
-  assert.equal(defaultRules('fixed'), 'fair: time\nvariety: opponent\nfair: burden');
+  assert.equal(defaultRules('doubles'), 'fair: time\nvariety: partner\nvariety: opponent');
+  assert.equal(defaultRules('fixed'), 'fair: time\nvariety: opponent');
   assert.deepEqual(parseRules(defaultRules()).errors, []);
 
   const bad = parseRules('fair!: bench\nbalance!: teams\ntypeam!: a.b with c.d\nmatch: club.1\npower: a.b with c.d\nteam: same bad!\nteam: club.1 against club.2\nfair: same gender\nteam: gender.m with');
@@ -413,10 +412,10 @@ test('fair time scores missed share, then longest wait since playing', () => {
   assert.ok(restB < restA, 'equal shares break ties toward the longest unplayed');
 });
 
-test('violation burden is spread across rounds from derived charges', () => {
+test('each rule spreads its own violations across rounds from derived charges', () => {
   const attrs = { a: 'm', b: 'm', c: 'm', d: 'm', e: 'm', f: 'f', g: 'f', h: 'f' };
   const ps = Object.entries(attrs).map(([id, t]) => ({ id, name: id, keys: { gender: t } }));
-  const rulesText = 'team: gender.m with gender.f\nfair: burden';
+  const rulesText = 'team: gender.m with gender.f';
   const prev = {
     matches: [{ a: ['a', 'f'], b: ['b', 'g'] }, { a: ['c', 'h'], b: ['d', 'e'] }],
     bench: [], rulesText: rulesText,
@@ -429,6 +428,29 @@ test('violation burden is spread across rounds from derived charges', () => {
   assert.equal(charged.length, 2);
   assert.ok(charged.every(id => attrs[id] === 'm'));
   assert.ok(!charged.includes('d') && !charged.includes('e'), 'next violation goes to low-burden gender=m: ' + charged);
+});
+
+test('charges from one rule do not feed another rule\'s spread', () => {
+  const state = {
+    mode: 'doubles', rulesText: 'team: gender.m with gender.f\nvariety: partner',
+    players: [
+      { id: 'm1', name: 'm1', keys: { gender: 'm' } }, { id: 'm2', name: 'm2', keys: { gender: 'm' } },
+      { id: 'f1', name: 'f1', keys: { gender: 'f' } }, { id: 'f2', name: 'f2', keys: { gender: 'f' } },
+    ],
+    rounds: [],
+  };
+  // Same pairing twice: gender is always valid, variety breaks on the second round.
+  const round = { matches: [{ a: ['m1', 'f1'], b: ['m2', 'f2'] }], bench: [] };
+  const { rules } = parseRules(state.rulesText);
+  const derived = deriveHistory({ ...state, rounds: [round, round] }, [round, round], rules);
+  assert.deepEqual(Object.fromEntries(derived.histCharges[0]), {}, 'gender rule never broke');
+  assert.deepEqual(Object.fromEntries(derived.histCharges[1]), { m1: 1, m2: 1, f1: 1, f2: 1 });
+  const res = evaluateRules(rules, round.matches, {
+    activeIds: ['m1', 'm2', 'f1', 'f2'], getAttr: attrGetter(state),
+    history: derived.history, histCharges: derived.histCharges,
+  });
+  assert.deepEqual(res.blocks[0], [0, 0, 0, 0, 0], 'gender rule sees none of the repeat charges');
+  assert.deepEqual(res.blocks[1], [4, 3, 3, 3, 3], 'repeat rule spreads its own charges over time');
 });
 
 test('derived charges and violations use the tournament rules and player attributes', () => {
@@ -475,7 +497,6 @@ test('every rule kind parses, validates, evaluates and describes through the sha
     matches: 'balance: matches',
     partners: 'balance: partners',
     time: 'fair: time',
-    burden: 'fair: burden',
     partner: 'variety: partner',
     opponent: 'variety: opponent',
   };
@@ -491,7 +512,7 @@ test('every rule kind parses, validates, evaluates and describes through the sha
     const def = RULE_KINDS[kind];
     assert.ok(def.validate === undefined || typeof def.validate === 'function', `${kind}.validate`);
     assert.equal(typeof def.evaluate, 'function', `${kind}.evaluate`);
-    assert.equal(!!def.objective, ['teams', 'matches', 'partners', 'time', 'burden'].includes(kind), `${kind}.objective`);
+    assert.equal(!!def.objective, ['teams', 'matches', 'partners', 'time'].includes(kind), `${kind}.objective`);
     const { rules, errors } = parseRules(line);
     assert.deepEqual(errors, [], line);
     assert.equal(rules[0].kind, kind, line);

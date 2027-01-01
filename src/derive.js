@@ -85,7 +85,8 @@ export function deriveHistory(state, rounds, rules = rulesOf(state)) {
   const activeIds = (state.players || []).filter(p => !p.paused).map(p => p.id);
   const getAttr = attrGetter(state);
   const counts = new Map();
-  const histBurden = new Map();
+  // shortcut: per-rule history keyed by rule index; rules are locked once a round exists
+  const histCharges = rules.map(() => new Map());
   // Eligible rounds, rounds missed while eligible, and calendar rounds since each active
   // player last played. Eligibility counts only rounds a player was actually present for.
   const missed = new Map(activeIds.map(id => [id, 0]));
@@ -105,14 +106,16 @@ export function deriveHistory(state, rounds, rules = rulesOf(state)) {
       if (played.has(id)) lastPlayed.set(id, i + 1);
       else missed.set(id, (missed.get(id) || 0) + 1);
     }
-    const charges = chargesOf(rules, r, getAttr, history);
-    for (const [id, n] of Object.entries(charges)) histBurden.set(id, (histBurden.get(id) || 0) + n);
+    const { ruleCharges } = evaluateRules(rules, r.matches || [], { getAttr, history });
+    ruleCharges.forEach((rc, i) => {
+      for (const [id, n] of rc) histCharges[i].set(id, (histCharges[i].get(id) || 0) + n);
+    });
     history.addRound(r);
   });
   const sincePlayed = new Map(activeIds.map(id => [id, rounds.length - (lastPlayed.get(id) || 0)]));
   const active = (state.players || []).filter(p => !p.paused);
   const ranks = new Map(computeStandings(active, rounds).map(row => [row.id, row.rank]));
-  return { counts, missed, eligible, sincePlayed, histBurden, history, ranks };
+  return { counts, missed, eligible, sincePlayed, histCharges, history, ranks };
 }
 
 export function roundSummary(state, ri) {

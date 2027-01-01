@@ -5,7 +5,7 @@ import { MODES } from './modes.js';
 //   team|match: same|different <key>
 //   team: key.value [not] with key.value   match: key.value [not] against key.value
 //   balance: teams | matches | partners
-//   fair: time | burden
+//   fair: time
 //   variety: partner | opponent
 // Each rule kind is one RULE_KINDS entry: its built-in line, validation, scoring and
 // violation wording live together so parser, scheduler and view stay in sync.
@@ -106,13 +106,6 @@ export const RULE_KINDS = {
       return [...shares, ...waits];
     },
     docs: [{ category: 'fair', syntax: ['fair: time'], help: 'Spread games played evenly as a share of eligible rounds; ties go to whoever has gone longest without a game.' }],
-  },
-  burden: {
-    line: 'fair: burden', objective: true,
-    evaluate: (rule, ctx) => ctx.activeIds
-      .map(id => (ctx.histBurden.get(id) || 0) + (ctx.charges.get(id) || 0))
-      .sort((a, b) => b - a),
-    docs: [{ category: 'fair', syntax: ['fair: burden'], help: 'Spread unavoidable rule breaks across players.' }],
   },
 
   partner: {
@@ -271,14 +264,16 @@ function warnTokens(rule, ctx) {
 
 /**
  * Single evaluation path shared by the scheduler and the violation display.
- * Pass 1 collects constraint violations, charges and (optionally) display marks.
- * Pass 2 evaluates objectives in rule order, with the charges from pass 1 available
- * to `fair: burden`. Cost blocks stay aligned with rule order so line order is priority.
+ * Pass 1 collects constraint violations, charges and (optionally) display marks;
+ * each soft constraint rule scores [total violations, ...per-player cumulative charges
+ * for that rule, worst first] so its own violations spread across players.
+ * Pass 2 evaluates objective rules in rule order. Cost blocks stay aligned with rule
+ * order so line order is priority.
  */
 export function evaluateRules(rules, matches, ctx, opts = {}) {
   const c = {
     activeIds: [], missed: new Map(), eligible: new Map(), sincePlayed: new Map(),
-    ranks: new Map(), histBurden: new Map(), nameOf: id => id,
+    ranks: new Map(), histCharges: [], nameOf: id => id,
     ...ctx, matches,
   };
   const selected = new Set();
@@ -292,30 +287,38 @@ export function evaluateRules(rules, matches, ctx, opts = {}) {
   };
   const marks = opts.marks ? matches.map(() => ({ match: [], a: [], b: [] })) : null;
   const charges = new Map();
+  const ruleCharges = rules.map(() => new Map());
   const blocks = rules.map(() => []);
   let hard = 0;
   rules.forEach((rule, i) => {
     const def = RULE_KINDS[rule.kind];
     if (!def || def.objective) return;
     let count = 0;
+    const own = ruleCharges[i];
     for (const v of def.evaluate(rule, c)) {
       count += v.count;
       if (marks) marks[v.mi][v.where].push({ rule, count: v.count, text: v.text });
       if (!rule.hard) {
         for (const [team, n] of v.charge || []) {
-          for (const id of team) charges.set(id, (charges.get(id) || 0) + n);
+          for (const id of team) {
+            charges.set(id, (charges.get(id) || 0) + n);
+            own.set(id, (own.get(id) || 0) + n);
+          }
         }
       }
     }
-    if (rule.hard) hard += count;
-    else blocks[i] = [count];
+    if (rule.hard) { hard += count; return; }
+    const past = c.histCharges[i];
+    const spread = c.activeIds
+      .map(id => (past?.get(id) || 0) + (own.get(id) || 0))
+      .sort((a, b) => b - a);
+    blocks[i] = [count, ...spread];
   });
-  c.charges = charges;
   rules.forEach((rule, i) => {
     const def = RULE_KINDS[rule.kind];
     if (def?.objective) blocks[i] = def.evaluate(rule, c);
   });
-  return { marks, charges, blocks, hard };
+  return { marks, charges, ruleCharges, blocks, hard };
 }
 
 // --- parsing ---
