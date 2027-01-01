@@ -133,17 +133,14 @@ export const RULE_KINDS = {
     evaluate(rule, { matches, history, nameOf }) {
       const violations = [];
       matches.forEach((m, mi) => {
-        let n = 0;
-        const met = [];
         for (const x of m.a) for (const y of m.b) {
-          const k = history.opp(x, y);
-          if (k) { n += k; met.push([x, y, k]); }
+          const n = history.opp(x, y);
+          if (!n) continue;
+          violations.push({
+            mi, where: 'match', count: n, charge: [[m.a, n], [m.b, n]],
+            text: `${nameOf(x)} and ${nameOf(y)} have met before${n > 1 ? ` (${n} times)` : ''}`,
+          });
         }
-        if (!n) return;
-        violations.push({
-          mi, where: 'match', count: n, charge: [[m.a, n], [m.b, n]],
-          text: met.map(([x, y, k]) => `${nameOf(x)} and ${nameOf(y)} have met before${k > 1 ? ` (${k} times)` : ''}`).join('; '),
-        });
       });
       return violations;
     },

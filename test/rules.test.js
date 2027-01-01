@@ -173,9 +173,9 @@ test('roundViolationMarks marks repeat rules with counts', () => {
   assert.equal(marks[0].a[0].rule.kind, 'partner');
   assert.equal(marks[0].a[0].count, 1);
   assert.equal(marks[0].b[0].rule.kind, 'partner');
-  assert.equal(marks[0].match[0].rule.kind, 'opponent');
-  assert.equal(marks[0].match[0].count, 4);
-  assert.equal(marks[0].match[0].text, 'p1 and p3 have met before; p1 and p4 have met before; p2 and p3 have met before; p2 and p4 have met before');
+  assert.deepEqual(marks[0].match.map(e => e.rule.kind), ['opponent', 'opponent', 'opponent', 'opponent']);
+  assert.deepEqual(marks[0].match.map(e => e.count), [1, 1, 1, 1]);
+  assert.deepEqual(marks[0].match.map(e => e.text), ['p1 and p3 have met before', 'p1 and p4 have met before', 'p2 and p3 have met before', 'p2 and p4 have met before']);
   assert.equal(marks[0].a[0].text, 'p1 & p2 have partnered before');
   const all = roundViolationMarksAll([prior[0], round], state);
   assert.deepEqual(all[1], marks);
