@@ -112,12 +112,15 @@ button.ghost.section-btn.danger { color: var(--danger); }
 .roster-row.paused .attr-cell { color: var(--muted); }
 .roster .name-cell { padding: 0; }
 .roster-name { display: block; width: 100%; text-align: left; border: 0; border-radius: 0; background: transparent; padding: 7px 10px; font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
-.roster .action-cell { padding: 0; box-shadow: inset 1px 0 0 var(--divider), inset 0 -1px 0 var(--divider); }
+.roster .action-cell { padding: 0; width: 1%; box-shadow: inset 1px 0 0 var(--divider), inset 0 -1px 0 var(--divider); position: sticky; right: 0; background: var(--card); }
+.roster-row.editing .action-cell { background: var(--chip-bg); }
 .roster tbody tr:last-child .action-cell { box-shadow: inset 1px 0 0 var(--divider); }
-.roster-actions { display: flex; }
+.roster-actions { display: flex; justify-content: flex-end; }
 .roster-action { display: inline-flex; align-items: center; justify-content: center; width: 44px; min-height: 38px; border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 0; }
 .roster-action:not(:disabled):active { background: var(--hover); }
-.roster-action:disabled { opacity: .3; cursor: default; }
+.roster-action + .roster-action { box-shadow: inset 1px 0 0 var(--divider); }
+.roster-action:disabled { cursor: default; }
+.roster-action:disabled svg { opacity: .3; }
 .roster-action svg { width: 16px; height: 16px; }
 .add-row { display: flex; gap: 8px; }
 .add-row input { flex: 1; }
@@ -398,14 +401,16 @@ header .sub { margin: 0; font-size: clamp(.9rem, .8rem + .3vw, 1.1rem); color: v
   button.ghost:not(:disabled):hover { color: var(--ink); }
   button.ghost.section-btn.danger:not(:disabled):hover { color: var(--danger); }
   .mode-card:hover { border-color: var(--accent); }
-  .roster-row:hover { background: var(--hover); }
-  .roster-row .roster-name:hover, .roster-row .roster-action:hover { background: transparent; }
+  .roster-row .roster-name:hover { background: transparent; text-decoration: underline; }
+  .roster-action:not(:disabled):hover { color: var(--ink); }
+  .roster-action.danger:not(:disabled):hover { color: var(--danger); }
   .slot.editable:not(.selected):hover { border-color: var(--accent); }
 }
 
 /* touch targets: 48px minimum on touch devices */
 @media (pointer: coarse) {
   .add-row button, .section-btn, .roster-name, .roster-action, .filter-btn, .toast-undo { min-height: 48px; }
+  .roster-name { text-decoration: underline; text-decoration-color: var(--divider); }
   .roster-action { min-width: 48px; }
   input:not([type='range']):not([type='radio']):not([type='checkbox']), textarea { min-height: 48px; }
   #courts { min-height: 48px; }

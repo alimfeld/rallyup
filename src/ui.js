@@ -1,7 +1,7 @@
 import {
   emptyState, isStarted, blockReason, footerState, minUnitsHint,
   rulesInput, setMode, setCourts, defaultsRules, addPlayers, updatePlayer, removePlayer,
-  clearPlayers, togglePaused, setScore, deleteRound, clearRounds, swapRound,
+  clearPlayers, togglePaused, pauseAll, setScore, deleteRound, clearRounds, swapRound,
 } from './model.js';
 import { compileRules, labelOf } from './rules.js';
 import { generateRound, rngFromSeed } from './schedule.js';
@@ -51,6 +51,7 @@ export function reduce(state, action) {
     case 'updatePlayer': return updatePlayer(state, action.id, action.entry);
     case 'removePlayer': return removePlayer(state, action.id);
     case 'togglePause': return togglePaused(state, action.id);
+    case 'pauseAll': return pauseAll(state);
     case 'clearPlayers': return clearPlayers(state);
     case 'score': return setScore(state, action.ri, action.mi, action.side, action.raw);
     case 'swap': return swapRound(state, action.ri, action.a, action.b);

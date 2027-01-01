@@ -184,7 +184,7 @@ function RosterTable({ editingId, onEdit, onTogglePause, onRemove }) {
           <td class="action-cell"><div class="roster-actions">
             <button type="button" class="roster-action" onClick=${() => onTogglePause(p)}
               aria-label=${pauseLabel} title=${pauseLabel}>${paused ? html`<${RESUME_ICON} />` : html`<${PAUSE_ICON} />`}</button>
-            <button type="button" class="roster-action" disabled=${!canRemove} onClick=${() => onRemove(p)}
+            <button type="button" class="roster-action danger" disabled=${!canRemove} onClick=${() => onRemove(p)}
               aria-label=${removeLabel} title=${removeLabel}><${REMOVE_ICON} /></button>
           </div></td>
         </tr>`;
@@ -295,12 +295,14 @@ function SetupScreen() {
       ${editingPlayed && html`<p class="hint" id="edit-frozen-hint">Attributes are fixed once played; only the name can change.</p>`}
       <p class="hint error" id="add-error" role="alert">${addError ? html`<${Alert} text=${addError} error />` : null}</p>
       ${state.players.length > 0 && html`<${RosterTable} editingId=${editingId} onEdit=${startEdit} onTogglePause=${onTogglePause} onRemove=${onRemove} />`}
-      ${state.players.length > 0 && !started && html`
+      ${state.players.length > 0 && html`
       <div class="section-actions">
-        <button type="button" class="ghost section-btn danger" onClick=${() => {
+        <button type="button" class="ghost section-btn" onClick=${() => dispatch({ type: 'pauseAll' })}>
+          ${activeCount > 0 ? html`<${PAUSE_ICON} />` : html`<${RESUME_ICON} />`}<span>${activeCount > 0 ? 'Pause all' : 'Resume all'}</span></button>
+        ${!started && html`<button type="button" class="ghost section-btn danger" onClick=${() => {
           dispatch({ type: 'clearPlayers', undo: `Deleted all ${state.players.length} ${unit(state)}${plural(state.players.length)}` });
           clearEdit();
-        }}><${TRASH_ICON} /><span>Delete all</span></button>
+        }}><${TRASH_ICON} /><span>Delete all</span></button>`}
       </div>`}
     </section>
     </div>

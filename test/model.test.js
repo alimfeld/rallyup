@@ -19,7 +19,7 @@ import {
 import {
   footerState, modeLabel, parseEntryLine, parseEntryLines, playersText,
   swapSlotEnabled, swapRound, slotActionLabel, scoreFromInput, clampCourts, playSummary, sortPlayers,
-  emptyState, addPlayers, updatePlayer, playerEditError, removePlayer, clearPlayers, togglePaused, setMode, setScore,
+  emptyState, addPlayers, updatePlayer, playerEditError, removePlayer, clearPlayers, togglePaused, pauseAll, setMode, setScore,
   deleteRound, rulesInput, defaultsRules, maxUnits, entriesError,
 } from '../src/model.js';
 import { fmtPct, fmtDiff } from '../src/standings.js';
@@ -120,6 +120,10 @@ test('state transitions are pure and reject invalid changes', () => {
   assert.equal(two.players[1].name, 'Bob');
   const paused = togglePaused(renamed, bob.id);
   assert.equal(paused.players[1].paused, true);
+  assert.equal(pauseAll(renamed).players.every(p => p.paused), true, 'any active → pause all');
+  assert.equal(pauseAll(paused).players.every(p => p.paused), true, 'mixed → pause all');
+  assert.equal(pauseAll(pauseAll(paused)).players.some(p => p.paused), false, 'all paused → resume all');
+  assert.equal(pauseAll(emptyState()), null);
   const one = removePlayer(paused, bob.id);
   assert.deepEqual(one.players.map(p => p.name), ['Alice']);
 

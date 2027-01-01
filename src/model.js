@@ -167,6 +167,13 @@ export function togglePaused(s, id) {
   return { ...s, players: s.players.map(p => (p.id === id ? { ...p, paused: !p.paused } : p)) };
 }
 
+// Any active player → pause everyone; everyone already paused → resume all.
+export function pauseAll(s) {
+  if (!s.players.length) return null;
+  const paused = s.players.some(p => !p.paused);
+  return { ...s, players: s.players.map(p => (!!p.paused === paused ? p : { ...p, paused })) };
+}
+
 export function setScore(s, ri, mi, side, raw) {
   const m = s.rounds[ri]?.matches[mi];
   if (!m) return null;
