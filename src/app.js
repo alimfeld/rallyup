@@ -4,7 +4,7 @@ import htm from 'htm';
 import {
   entryText, unit, plural, swapGroups, playSummary, scoreFromInput, sortPlayers,
   swapSlotEnabled, participated, parseEntryLine, parseEntryLines, entriesError, playerEditError,
-  slotKey, sameSlot, slotActionLabel, rosterActionLabel, isStarted, MAX_COURTS,
+  slotKey, sameSlot, slotActionLabel, rosterActionLabel, isStarted, MAX_COURTS, maxUnits,
 } from './model.js';
 import { MODES, defaultRules } from './modes.js';
 import { hasScore, filteredStandings, fmtPct, fmtDiff } from './standings.js';
@@ -267,12 +267,12 @@ function SetupScreen() {
       <div class="court-control">
         <input id="courts" type="range" min="1" max=${MAX_COURTS} step="1" value=${state.courts}
           onInput=${e => dispatch({ type: 'setCourts', raw: e.target.value })} />
-        <output for="courts">${state.courts}</output>
+        <output for="courts">${state.courts}/${MAX_COURTS}</output>
       </div>
     </section>
     <section class="setup-section">
       <div class="section-head">
-        <h2 class="section-title">${mode.entriesTitle} <span class="section-count">${activeCount} active${pausedCount ? ` · ${pausedCount} paused` : ''}</span></h2>
+        <h2 class="section-title">${mode.entriesTitle} <span class="section-count">${activeCount} active${pausedCount ? ` · ${pausedCount} paused` : ''} · max ${maxUnits(state)}</span></h2>
       </div>
       <form class="add-row" id="add-player" autocomplete="off" onSubmit=${e => { e.preventDefault(); submit(); }}>
         <input id="player-input" ref=${playerInputEl} value=${playerInput}

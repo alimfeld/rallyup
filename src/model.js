@@ -8,7 +8,8 @@ export function emptyState() {
 }
 
 export const MAX_COURTS = 10;
-export const MAX_UNITS = 80;
+// Twice the largest field that can play on 10 courts: 80 players (Doubles) / 40 sides (Fixed).
+export const maxUnits = s => MAX_COURTS * 2 * minActiveUnits(s);
 
 export const clampCourts = (v, fallback = 2) => {
   const n = v === '' || v == null ? NaN : Number(v);
@@ -86,7 +87,8 @@ export const modeLabel = s => MODES[s.mode].name;
 
 export function entriesError(s, entries, editingId = null) {
   const total = s.players.length - (editingId ? 1 : 0) + entries.length;
-  if (total > MAX_UNITS) return `At most ${MAX_UNITS} ${unit(s)}${plural(MAX_UNITS)} allowed`;
+  const max = maxUnits(s);
+  if (total > max) return `At most ${max} ${unit(s)}${plural(max)} allowed`;
   const names = new Set(s.players.filter(p => p.id !== editingId).map(p => normName(p.name)));
   for (const e of entries) {
     const key = normName(e.name);

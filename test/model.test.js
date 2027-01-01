@@ -20,7 +20,7 @@ import {
   footerState, modeLabel, parseEntryLine, parseEntryLines, playersText,
   swapSlotEnabled, swapRound, slotActionLabel, rosterActionLabel, scoreFromInput, clampCourts, playSummary, sortPlayers,
   emptyState, addPlayers, updatePlayer, playerEditError, removePlayer, clearPlayers, togglePaused, setMode, setScore,
-  deleteRound, rulesInput, defaultsRules, MAX_UNITS, entriesError,
+  deleteRound, rulesInput, defaultsRules, maxUnits, entriesError,
 } from '../src/model.js';
 import { fmtPct, fmtDiff } from '../src/standings.js';
 import {
@@ -147,17 +147,21 @@ test('state transitions are pure and reject invalid changes', () => {
   assert.equal(defaultsRules(emptyState()), null, 'defaults are already in place');
 });
 
-test('players are capped at MAX_UNITS, batch add rejects overflow, editing at cap works', () => {
-  const full = { ...emptyState(), players: players(MAX_UNITS) };
-  assert.equal(entriesError(full, [parseEntryLine('Extra')]), `At most ${MAX_UNITS} players allowed`);
-  assert.equal(addPlayers(full, [parseEntryLine('Extra')]), null);
-  const last = full.players[MAX_UNITS - 1];
-  assert.equal(entriesError(full, [parseEntryLine('Renamed')], last.id), '');
-  assert.ok(updatePlayer(full, last.id, parseEntryLine('Renamed')));
-  const almost = { ...emptyState(), players: players(MAX_UNITS - 1) };
-  assert.match(entriesError(almost, [parseEntryLine('A'), parseEntryLine('B')]), /At most/);
-  assert.ok(addPlayers(almost, [parseEntryLine('Last')]));
-  assert.equal(entriesError({ ...emptyState(), mode: 'fixed', players: players(MAX_UNITS) }, [parseEntryLine('Extra')]), `At most ${MAX_UNITS} sides allowed`);
+test('roster is capped at twice max-court capacity: 80 Doubles players / 40 Fixed sides', () => {
+  assert.equal(maxUnits(emptyState()), 80);
+  const fixed = { ...emptyState(), mode: 'fixed' };
+  assert.equal(maxUnits(fixed), 40);
+  for (const [base, cap, noun] of [[emptyState(), 80, 'players'], [{ ...emptyState(), mode: 'fixed' }, 40, 'sides']]) {
+    const full = { ...base, players: players(cap) };
+    assert.equal(entriesError(full, [parseEntryLine('Extra')]), `At most ${cap} ${noun} allowed`);
+    assert.equal(addPlayers(full, [parseEntryLine('Extra')]), null);
+    const last = full.players[cap - 1];
+    assert.equal(entriesError(full, [parseEntryLine('Renamed')], last.id), '');
+    assert.ok(updatePlayer(full, last.id, parseEntryLine('Renamed')));
+    const almost = { ...base, players: players(cap - 1) };
+    assert.match(entriesError(almost, [parseEntryLine('A'), parseEntryLine('B')]), /At most/);
+    assert.ok(addPlayers(almost, [parseEntryLine('Last')]));
+  }
 });
 
 test('played players can be renamed but not re-tagged', () => {

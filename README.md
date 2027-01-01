@@ -1,6 +1,6 @@
 # RallyUp
 
-Minimal single-screen PWA to run a small tournament (pickleball, etc.).
+Minimal single-screen PWA to run a small tournament (pickleball, etc.). Capped at 10 courts and rosters up to twice what can play at once (80 players in Doubles, 40 sides in Fixed sides), keeping round generation responsive and the roster easy to manage.
 
 1. On the Setup screen pick **Format**: **Doubles** (two players per side, teams picked each round) or **Fixed sides** (one player or pair per side — `Alice` or `Alice & Bob`), set courts, add players and optionally add rules, then press **Start tournament**.
 2. Enter scores on the Play screen; standings update live. The footer action **Generate next round** lives on the Play screen (when scores are required by a rules objective, they must be entered first).
