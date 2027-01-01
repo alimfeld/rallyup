@@ -7,9 +7,12 @@ export function emptyState() {
   return { mode: 'doubles', courts: 2, players: [], rulesText: defaultRules('doubles'), rounds: [] };
 }
 
+export const MAX_COURTS = 10;
+export const MAX_UNITS = 80;
+
 export const clampCourts = (v, fallback = 2) => {
   const n = v === '' || v == null ? NaN : Number(v);
-  return Math.min(10, Math.max(1, Math.round(Number.isFinite(n) ? n : fallback)));
+  return Math.min(MAX_COURTS, Math.max(1, Math.round(Number.isFinite(n) ? n : fallback)));
 };
 
 export const cleanName = s => String(s || '').trim().replace(/\s+/g, ' ');
@@ -82,6 +85,8 @@ export function footerState(s, info = compileRules(s)) {
 export const modeLabel = s => MODES[s.mode].name;
 
 export function entriesError(s, entries, editingId = null) {
+  const total = s.players.length - (editingId ? 1 : 0) + entries.length;
+  if (total > MAX_UNITS) return `At most ${MAX_UNITS} ${unit(s)}${plural(MAX_UNITS)} allowed`;
   const names = new Set(s.players.filter(p => p.id !== editingId).map(p => normName(p.name)));
   for (const e of entries) {
     const key = normName(e.name);

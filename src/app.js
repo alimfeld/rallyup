@@ -4,7 +4,7 @@ import htm from 'htm';
 import {
   entryText, unit, plural, swapGroups, playSummary, scoreFromInput, sortPlayers,
   swapSlotEnabled, participated, parseEntryLine, parseEntryLines, entriesError, playerEditError,
-  slotKey, sameSlot, slotActionLabel, rosterActionLabel, isStarted,
+  slotKey, sameSlot, slotActionLabel, rosterActionLabel, isStarted, MAX_COURTS,
 } from './model.js';
 import { MODES, defaultRules } from './modes.js';
 import { hasScore, filteredStandings, fmtPct, fmtDiff } from './standings.js';
@@ -264,8 +264,11 @@ function SetupScreen() {
     </section>`}
     <section class="setup-section">
       <h2 class="section-title"><label for="courts">Courts</label></h2>
-      <input id="courts" type="number" min="1" max="10" inputmode="numeric" value=${state.courts}
-        onChange=${e => dispatch({ type: 'setCourts', raw: e.target.value })} />
+      <div class="court-control">
+        <input id="courts" type="range" min="1" max=${MAX_COURTS} step="1" value=${state.courts}
+          onInput=${e => dispatch({ type: 'setCourts', raw: e.target.value })} />
+        <output for="courts">${state.courts}</output>
+      </div>
     </section>
     <section class="setup-section">
       <div class="section-head">

@@ -287,6 +287,7 @@ export function evaluateRules(rules, matches, ctx, opts = {}) {
   };
   const marks = opts.marks ? matches.map(() => ({ match: [], a: [], b: [] })) : null;
   const charges = new Map();
+  const hardCharges = new Map();
   const ruleCharges = rules.map(() => new Map());
   const blocks = rules.map(() => []);
   let hard = 0;
@@ -298,9 +299,10 @@ export function evaluateRules(rules, matches, ctx, opts = {}) {
     for (const v of def.evaluate(rule, c)) {
       count += v.count;
       if (marks) marks[v.mi][v.where].push({ rule, count: v.count, text: v.text });
-      if (!rule.hard) {
-        for (const [team, n] of v.charge || []) {
-          for (const id of team) {
+      for (const [team, n] of v.charge || []) {
+        for (const id of team) {
+          if (rule.hard) hardCharges.set(id, (hardCharges.get(id) || 0) + n);
+          else {
             charges.set(id, (charges.get(id) || 0) + n);
             own.set(id, (own.get(id) || 0) + n);
           }
@@ -318,7 +320,7 @@ export function evaluateRules(rules, matches, ctx, opts = {}) {
     const def = RULE_KINDS[rule.kind];
     if (def?.objective) blocks[i] = def.evaluate(rule, c);
   });
-  return { marks, charges, ruleCharges, blocks, hard };
+  return { marks, charges, hardCharges, ruleCharges, blocks, hard };
 }
 
 // --- parsing ---

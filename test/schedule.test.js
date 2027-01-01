@@ -195,6 +195,30 @@ test('infeasible max court count falls back to a smaller court count', () => {
   }
 });
 
+test('interlocking hard rules are feasible across seeds (conflict-directed search)', () => {
+  const ps = Array.from({ length: 16 }, (_, i) => ({
+    id: 'p' + i, name: 'P' + i,
+    keys: { gender: i % 2 ? 'm' : 'f', club: 'c' + ((i >> 1) % 2) },
+  }));
+  const state = {
+    mode: 'doubles', courts: 4, players: ps, rounds: [],
+    rulesText: 'team!: gender.m with gender.f\nmatch!: different club',
+  };
+  for (let seed = 1; seed <= 10; seed++) {
+    const r = generateRound(state, seeded(seed));
+    assert.ok(r, 'seed ' + seed);
+    assert.equal(r.matches.length, 4);
+    for (const m of r.matches) {
+      for (const team of [m.a, m.b]) {
+        assert.equal(team.map(id => ps.find(p => p.id === id).keys.gender).sort().join(''), 'fm');
+      }
+      const aClub = m.a.map(id => ps.find(p => p.id === id).keys.club);
+      const bClub = m.b.map(id => ps.find(p => p.id === id).keys.club);
+      assert.notEqual(aClub[0], bClub[0]);
+    }
+  }
+});
+
 test('tight hard rules still fill a smaller court count', () => {
   const ps = [
     ...Array.from({ length: 22 }, (_, i) => ({ id: 'm' + i, name: 'm' + i, keys: { gender: 'm' } })),

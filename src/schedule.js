@@ -6,7 +6,8 @@ import { attrGetter, deriveHistory, nameGetter } from './derive.js';
 // results depend only on the rng. Upgrade to exact search if optimality on small fields matters.
 const RESTARTS = 8;
 const STEPS = 25;
-const NEIGHBORS = 6;
+// Sample budget grows with the field so uniform swaps still see enough pairs at 40-80 players.
+const neighborsFor = n => Math.min(16, Math.max(6, Math.ceil(n / 4)));
 
 // Deterministic PRNG so a generated round can be reproduced from its seed.
 export function rngFromSeed(seed) {
@@ -84,14 +85,16 @@ export function generateRound(state, rng = Math.random, compiled = compileRules(
   const ctx = buildContext(state, rounds, compiled);
   if (!ctx) return null;
   const { sideSize, activeIds, evaluate } = ctx;
+  const neighbors = neighborsFor(activeIds.length);
   const perMatch = sideSize * 2;
   const maxK = Math.floor(Math.min(state.courts ?? 2, Math.floor(activeIds.length / perMatch)));
   if (maxK < 1) return null;
 
   for (let k = maxK; k >= 1; k--) {
+    const slots = k * perMatch;
     const score = arr => {
       const res = evaluate(toMatches(arr, k, sideSize));
-      return { hard: res.hard, blocks: res.blocks };
+      return { hard: res.hard, blocks: res.blocks, charged: res.hardCharges };
     };
     let best = null;
     let bestCost = null;
@@ -107,8 +110,16 @@ export function generateRound(state, rng = Math.random, compiled = compileRules(
       keep();
       for (let step = 0; step < STEPS; step++) {
         let bi = -1, bj = -1, bc = cost;
-        for (let n = 0; n < NEIGHBORS; n++) {
-          const i = Math.floor(rng() * arr.length), j = Math.floor(rng() * arr.length);
+        // Bias swaps toward players charged with hard violations so feasibility is found faster.
+        let hot = null;
+        if (cost.hard > 0 && cost.charged.size) {
+          hot = [...cost.charged.keys()].map(id => arr.indexOf(id)).filter(i => i >= 0);
+          if (!hot.length) hot = null;
+        }
+        for (let n = 0; n < neighbors; n++) {
+          // Only swaps touching a playing slot change the round; bench-bench swaps are no-ops.
+          const i = hot ? hot[Math.floor(rng() * hot.length)] : Math.floor(rng() * slots);
+          const j = Math.floor(rng() * arr.length);
           if (i === j) continue;
           swap(arr, i, j);
           const c = score(arr);
@@ -120,7 +131,7 @@ export function generateRound(state, rng = Math.random, compiled = compileRules(
           cost = bc;
         } else {
           // Kick: accept a random swap to leave a local minimum.
-          const i = Math.floor(rng() * arr.length), j = Math.floor(rng() * arr.length);
+          const i = Math.floor(rng() * slots), j = Math.floor(rng() * arr.length);
           if (i === j) continue;
           swap(arr, i, j);
           cost = score(arr);
