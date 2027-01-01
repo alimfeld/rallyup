@@ -181,25 +181,42 @@ textarea {
 }
 #banner:empty { display: none; }
 
-.toast {
+.toast-wrap {
   position: fixed;
-  left: 50%;
+  left: max(12px, env(safe-area-inset-left, 0px));
+  right: max(12px, env(safe-area-inset-right, 0px));
   bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-  transform: translateX(-50%);
   z-index: 30;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+#app:has(footer.bar) .toast-wrap { bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+.toast {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 4px 12px;
-  max-width: calc(100vw - 24px);
+  gap: 2px 12px;
+  width: max-content;
+  max-width: min(420px, 100%);
   padding: 10px 14px;
+  pointer-events: auto;
   background: var(--ink);
   color: var(--bg);
   border-radius: 12px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, .25);
 }
-#app:has(footer.bar) .toast { bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+.toast-msg {
+  min-width: 0;
+  max-width: 100%;
+  font-size: .95rem;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.toast-actions { display: flex; justify-content: center; gap: 4px; }
 .toast-undo {
   flex: none;
   border-color: transparent;

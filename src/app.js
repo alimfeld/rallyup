@@ -617,10 +617,14 @@ function UndoSnackbar() {
   const entry = undo[undo.length - 1];
   if (!entry) return null;
   return html`
-  <div class="toast" role="status" aria-live="polite">
-    <span>${entry.message}</span>
-    <button type="button" class="toast-undo" aria-label="Undo" onClick=${() => dispatch({ type: 'undo' })}>Undo</button>
-    <button type="button" class="toast-undo" aria-label="Dismiss undo" onClick=${() => dispatch({ type: 'dismissUndo' })}>Dismiss</button>
+  <div class="toast-wrap">
+    <div class="toast" role="status" aria-live="polite">
+      <span class="toast-msg">${entry.message}</span>
+      <div class="toast-actions">
+        <button type="button" class="toast-undo" aria-label="Undo" onClick=${() => dispatch({ type: 'undo' })}>Undo</button>
+        <button type="button" class="toast-undo" aria-label="Dismiss undo" onClick=${() => dispatch({ type: 'dismissUndo' })}>Dismiss</button>
+      </div>
+    </div>
   </div>`;
 }
 
