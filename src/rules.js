@@ -21,20 +21,20 @@ export const RULE_KINDS = {
   same: {
     validate: requireKey, evaluate: relationEvaluate,
     docs: [
-      { category: 'team', doublesOnly: true, syntax: ['team: same <key>'], help: 'Partners must share the attribute.' },
-      { category: 'match', syntax: ['match: same <key>'], help: 'Every opposing pair must share the attribute.' },
+      { category: 'team', doublesOnly: true, syntax: ['team: same <key>'], help: 'Partners share the attribute.' },
+      { category: 'match', syntax: ['match: same <key>'], help: 'Every opposing pair shares the attribute.' },
     ],
   },
   different: {
     validate: requireKey, evaluate: relationEvaluate,
     docs: [
-      { category: 'team', doublesOnly: true, syntax: ['team: different <key>'], help: 'Partners must differ in the attribute.' },
-      { category: 'match', syntax: ['match: different <key>'], help: 'Every opposing pair must differ in the attribute.' },
+      { category: 'team', doublesOnly: true, syntax: ['team: different <key>'], help: 'Partners have different values for the attribute.' },
+      { category: 'match', syntax: ['match: different <key>'], help: 'Every opposing pair has different values for the attribute.' },
     ],
   },
   with: {
     doublesOnly: true, validate: warnTokens,
-    docs: [{ category: 'team', doublesOnly: true, syntax: ['team: key.value with key.value', 'team: key.value not with key.value'], help: 'Require / forbid partnerships between the values. Symmetric; keys may mix; players without the key are ignored.' }],
+    docs: [{ category: 'team', doublesOnly: true, syntax: ['team: key.value with key.value', 'team: key.value not with key.value'], help: 'First value must partner the second, and vice versa. not forbids it.' }],
     evaluate(rule, { matches, getAttr, nameOf }) {
       const violations = [];
       matches.forEach((m, mi) => {
@@ -51,7 +51,7 @@ export const RULE_KINDS = {
   },
   against: {
     validate: warnTokens,
-    docs: [{ category: 'match', syntax: ['match: key.value against key.value', 'match: key.value not against key.value'], help: 'Require / forbid matchups between the values. Symmetric; keys may mix; players without the key are ignored.' }],
+    docs: [{ category: 'match', syntax: ['match: key.value against key.value', 'match: key.value not against key.value'], help: 'First value must face the second, and vice versa. not forbids it.' }],
     evaluate(rule, { matches, getAttr, nameOf }) {
       const violations = [];
       matches.forEach((m, mi) => {
@@ -72,12 +72,12 @@ export const RULE_KINDS = {
   teams: {
     line: 'balance: teams', doublesOnly: true, needsScores: true, objective: true,
     evaluate: (rule, ctx) => [balanceValue('teams', ctx.getStrengths())],
-    docs: [{ category: 'balance', doublesOnly: true, syntax: ['balance: teams'], help: 'Even combined standings strength across teams.' }],
+    docs: [{ category: 'balance', doublesOnly: true, syntax: ['balance: teams'], help: 'Minimize standings spread across teams.' }],
   },
   matches: {
     line: 'balance: matches', needsScores: true, objective: true,
     evaluate: (rule, ctx) => [balanceValue('matches', ctx.getStrengths())],
-    docs: [{ category: 'balance', syntax: ['balance: matches'], help: 'Closest opponents within each match.' }],
+    docs: [{ category: 'balance', syntax: ['balance: matches'], help: 'Minimize standings gap in each match.' }],
   },
   partners: {
     line: 'balance: partners', doublesOnly: true, needsScores: true, objective: true,
@@ -89,7 +89,7 @@ export const RULE_KINDS = {
       }
       return [value];
     },
-    docs: [{ category: 'balance', doublesOnly: true, syntax: ['balance: partners'], help: 'Partners of similar standings strength.' }],
+    docs: [{ category: 'balance', doublesOnly: true, syntax: ['balance: partners'], help: 'Minimize standings gap between partners.' }],
   },
 
   time: {
@@ -105,12 +105,12 @@ export const RULE_KINDS = {
       waits.sort((a, b) => b - a);
       return [...shares, ...waits];
     },
-    docs: [{ category: 'fair', syntax: ['fair: time'], help: 'Spread games evenly by share of eligible rounds; longest waiting first.' }],
+    docs: [{ category: 'fair', syntax: ['fair: time'], help: 'Minimize share of rounds missed; longest wait breaks ties.' }],
   },
 
   partner: {
     line: 'variety: partner', doublesOnly: true,
-    docs: [{ category: 'variety', doublesOnly: true, syntax: ['variety: partner'], help: 'Avoid repeat partners; unavoidable repeats spread out.' }],
+    docs: [{ category: 'variety', doublesOnly: true, syntax: ['variety: partner'], help: 'Avoid repeat partners; spread unavoidable repeats.' }],
     evaluate(rule, { matches, history, nameOf }) {
       const violations = [];
       matches.forEach((m, mi) => {
@@ -129,7 +129,7 @@ export const RULE_KINDS = {
   },
   opponent: {
     line: 'variety: opponent',
-    docs: [{ category: 'variety', syntax: ['variety: opponent'], help: 'Avoid repeat opponents; unavoidable repeats spread out.' }],
+    docs: [{ category: 'variety', syntax: ['variety: opponent'], help: 'Avoid repeat opponents; spread unavoidable repeats.' }],
     evaluate(rule, { matches, history, nameOf }) {
       const violations = [];
       matches.forEach((m, mi) => {
@@ -381,6 +381,26 @@ export function parseRules(text) {
 }
 
 export const labelOf = rule => rule?.label || '';
+
+// Plain-language description for the read-only rules list.
+export function ruleText(rule) {
+  if (RULE_KINDS[rule.kind]?.line) return RULE_KINDS[rule.kind].docs?.[0]?.help || labelOf(rule);
+  const hard = rule.hard, must = hard ? 'must' : 'should';
+  if (rule.kind === 'same' || rule.kind === 'different') {
+    const who = rule.category === 'team' ? 'Partners' : 'Opposing pairs';
+    return `${who} ${must} ${rule.kind === 'same' ? 'share' : 'differ in'} ${rule.key}.`;
+  }
+  const a = dotText(rule.a), b = dotText(rule.b);
+  if (rule.kind === 'with') {
+    if (rule.neg) return hard ? `Never pair ${a} with ${b}.` : `Avoid pairing ${a} with ${b}.`;
+    return hard ? `Must pair ${a} with ${b}.` : `Prefer pairing ${a} with ${b}.`;
+  }
+  if (rule.kind === 'against') {
+    if (rule.neg) return hard ? `Never match ${a} against ${b}.` : `Avoid matching ${a} against ${b}.`;
+    return hard ? `Must match ${a} against ${b}.` : `Prefer matching ${a} against ${b}.`;
+  }
+  return labelOf(rule);
+}
 
 export const doublesOnlyRule = r => !!RULE_KINDS[r?.kind]?.doublesOnly;
 

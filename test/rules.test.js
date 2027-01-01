@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
 import {
-  parseRules, validateRules, needsScores, ruleHelp, ruleHelpPage,
+  parseRules, validateRules, needsScores, ruleHelp, ruleHelpPage, ruleText,
   RULE_KINDS, evaluateRules,
 } from '../src/rules.js';
 import { defaultRules } from '../src/modes.js';
@@ -26,6 +26,23 @@ import {
 import {
   ids, players, gamesPlayed, allIds, seeded, pairKey, withRules,
 } from './helpers.js';
+
+test('rules render as human-readable text', () => {
+  const { rules } = parseRules([
+    'team!: gender.m with gender.f',
+    'match: club.1 not against club.2',
+    'team: same role',
+    'match: different club',
+    'fair: time',
+  ].join('\n'));
+  assert.deepEqual(rules.map(ruleText), [
+    'Must pair gender.m with gender.f.',
+    'Avoid matching club.1 against club.2.',
+    'Partners should share role.',
+    'Opposing pairs should differ in club.',
+    'Minimize share of rounds missed; longest wait breaks ties.',
+  ]);
+});
 
 test('rule parser and validation', () => {
   const parsed = parseRules([

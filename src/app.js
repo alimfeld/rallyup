@@ -7,7 +7,7 @@ import {
   slotKey, sameSlot, slotActionLabel, isStarted, MAX_COURTS,
 } from './model.js';
 import { MODES, defaultRules } from './modes.js';
-import { ruleHelpPage } from './rules.js';
+import { ruleHelpPage, ruleText, labelOf } from './rules.js';
 import { hasScore, filteredStandings, fmtPct, fmtDiff } from './standings.js';
 import { serializeState, importState } from './storage.js';
 import { screenOf, derived, noRoundMessage } from './ui.js';
@@ -310,15 +310,20 @@ function SetupScreen() {
     </div>
     <div class="setup-col">
     <section class="setup-section">
-      <h2 class="section-title"><label for="rules">Rules</label> <span class="section-count" id="rules-count">${info.rules.length} rule${plural(info.rules.length)}</span></h2>
-      <textarea id="rules" spellcheck="false" aria-describedby=${started ? 'rules-msg locked-hint' : 'rules-msg'} aria-invalid=${info.errors.length ? 'true' : 'false'}
-        readOnly=${started} value=${state.rulesText} onInput=${e => dispatch({ type: 'rulesInput', value: e.target.value })}></textarea>
+      <h2 class="section-title">${started ? 'Rules' : html`<label for="rules">Rules</label>`} <span class="section-count" id="rules-count">${info.rules.length} rule${plural(info.rules.length)}</span></h2>
+      ${started
+        ? (info.rules.length
+          ? html`<dl class="rules-list" id="rules" aria-describedby="rules-msg locked-hint">${info.rules.map((r, i) => html`<div class="rule-row" key=${i}><dt>${labelOf(r)}</dt><dd>${ruleText(r)}</dd></div>`)}</dl>`
+          : html`<p class="hint" id="rules">No rules.</p>`)
+        : html`<textarea id="rules" spellcheck="false" aria-describedby="rules-msg" aria-invalid=${info.errors.length ? 'true' : 'false'}
+          value=${state.rulesText} onInput=${e => dispatch({ type: 'rulesInput', value: e.target.value })}></textarea>`}
       <div class="rules-msg" id="rules-msg"><${RulesMsg} /></div>
+      ${!started && html`
       ${rulesHelpOpen && html`<${HelpDialog} onClose=${() => setRulesHelpOpen(false)} />`}
       <div class="section-actions">
-        ${!started && html`<button type="button" class="ghost section-btn" id="defaults-rules" hidden=${state.rulesText === defaultRules(state.mode)} onClick=${() => dispatch({ type: 'defaultsRules', undo: 'Replaced rules with defaults' })}><${DEFAULT_ICON} /><span>Reset rules</span></button>`}
+        <button type="button" class="ghost section-btn" id="defaults-rules" hidden=${state.rulesText === defaultRules(state.mode)} onClick=${() => dispatch({ type: 'defaultsRules', undo: 'Replaced rules with defaults' })}><${DEFAULT_ICON} /><span>Reset rules</span></button>
         <button type="button" class="ghost section-btn" onClick=${() => setRulesHelpOpen(true)}><${HELP_ICON} /><span>Syntax</span></button>
-      </div>
+      </div>`}
     </section>
 
     <section class="setup-section">
