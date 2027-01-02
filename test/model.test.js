@@ -97,7 +97,7 @@ test('screen sublines', () => {
   const base = { mode: 'doubles', courts: 2, players: players(4), rulesText: '', rounds: [] };
   assert.equal(playSummary(base), 'Doubles · 2 courts · 4 players');
   const fixedTwo = players(2).map(p => ({ ...p, paused: p.id === 'p1' }));
-  assert.equal(playSummary({ ...base, mode: 'fixed', courts: 1, players: fixedTwo }), 'Fixed sides · 1 court · 2 sides · 1 paused');
+  assert.equal(playSummary({ ...base, mode: 'fixed', courts: 1, players: fixedTwo }), 'Fixed sides · 1 court · 1/2 sides');
 });
 
 test('player pills sort case-insensitively with numeric names', () => {

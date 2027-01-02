@@ -209,7 +209,8 @@ export const sortPlayers = list => [...list].sort((a, b) => a.name.localeCompare
 export function playSummary(s) {
   const n = s.players.length;
   const paused = s.players.filter(p => p.paused).length;
-  return `${modeLabel(s)} · ${s.courts} court${plural(s.courts)} · ${n} ${unit(s)}${plural(n)}${paused ? ` · ${paused} paused` : ''}`;
+  const active = paused ? `${n - paused}/${n}` : `${n}`;
+  return `${modeLabel(s)} · ${s.courts} court${plural(s.courts)} · ${active} ${unit(s)}${plural(n)}`;
 }
 
 export function participated(s, id) {
