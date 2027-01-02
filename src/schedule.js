@@ -2,8 +2,9 @@ import { compileRules, evaluateRules } from './rules.js';
 import { MODES } from './modes.js';
 import { attrGetter, deriveHistory, nameGetter } from './derive.js';
 
-// shortcut: random restarts + downhill hill climbing with swap moves; deterministic budgets so
-// results depend only on the rng. Upgrade to exact search if optimality on small fields matters.
+// Hard rules are solved exactly (CSP backtracking over attribute types, see feasibleArrangement),
+// then soft rules are optimized by deterministic random-restart hill climbing with swap moves.
+// shortcut: soft optimization is local-search heuristic; upgrade to exact search if soft optimality matters.
 const RESTARTS = 8;
 const STEPS = 25;
 // Sample budget grows with the field so uniform swaps still see enough pairs at 40-80 players.
@@ -77,14 +78,142 @@ function buildContext(state, rounds, compiled) {
   const history = deriveHistory(state, rounds, compiled.rules);
   const ctx = { ...history, activeIds, getAttr: attrGetter(state), nameOf: nameGetter(state) };
   const evaluate = matches => evaluateRules(compiled.rules, matches, ctx);
-  return { sideSize: MODES[state.mode].sideSize, activeIds, evaluate };
+  return {
+    sideSize: MODES[state.mode].sideSize, activeIds, evaluate,
+    getAttr: ctx.getAttr, nameOf: ctx.nameOf, rules: compiled.rules,
+  };
+}
+
+function cachedPair(n, fn) {
+  const memo = new Map();
+  return (a, b) => {
+    const key = a < b ? a * n + b : b * n + a;
+    let v = memo.get(key);
+    if (v === undefined) { v = fn(a, b); memo.set(key, v); }
+    return v;
+  };
+}
+
+// Exact hard-feasibility search (CSP with MRV + forward checking). Players with identical
+// values for every key used by a hard rule are interchangeable during search, and all
+// constraint predicates come from the shared rule evaluator. Soft rules stay in hill-climbing.
+function feasibleArrangement({ activeIds, sideSize, k, hardRules, getAttr, rng }) {
+  const perMatch = sideSize * 2;
+  const nSlots = k * perMatch;
+  if (activeIds.length < nSlots) return null;
+
+  const keys = new Set();
+  for (const r of hardRules) {
+    if (r.key) keys.add(r.key);
+    if (r.a?.key) keys.add(r.a.key);
+    if (r.b?.key) keys.add(r.b.key);
+  }
+  const keyList = [...keys];
+  const typeMap = new Map();
+  const types = [];
+  for (const id of activeIds) {
+    const sig = JSON.stringify(keyList.map(key => getAttr(id, key) ?? null));
+    let ti = typeMap.get(sig);
+    if (ti === undefined) {
+      ti = types.length;
+      typeMap.set(sig, ti);
+      types.push({ rep: id, ids: [] });
+    }
+    types[ti].ids.push(id);
+  }
+  const tCount = types.length;
+  const remaining = types.map(x => x.ids.length);
+  const typeCtx = { getAttr: (tid, key) => getAttr(types[tid].rep, key), nameOf: tid => 't' + tid };
+
+  const teamRules = hardRules.filter(r => r.category === 'team');
+  const pairRules = hardRules.filter(r => r.category === 'match' && (r.kind === 'same' || r.kind === 'different'));
+  const teamOk = sideSize === 2 && teamRules.length
+    ? cachedPair(tCount, (a, b) => evaluateRules(teamRules, [{ a: [a, b], b: [] }], typeCtx).hard === 0)
+    : null;
+  const pairOk = pairRules.length
+    ? cachedPair(tCount, (a, b) => evaluateRules(pairRules, [{ a: [a], b: [b] }], typeCtx).hard === 0)
+    : null;
+
+  // Related slots per slot: its teammate (team rules) and the opposing team's slots (match rules).
+  const related = [];
+  for (let s = 0; s < nSlots; s++) {
+    const base = Math.floor(s / perMatch) * perMatch;
+    const teamStart = base + Math.floor((s % perMatch) / sideSize) * sideSize;
+    const oppStart = teamStart === base ? base + sideSize : base;
+    const list = [];
+    if (sideSize === 2) list.push({ slot: s === teamStart ? teamStart + 1 : teamStart, team: true });
+    for (let o = 0; o < sideSize; o++) list.push({ slot: oppStart + o, team: false });
+    related.push(list);
+  }
+
+  const slotType = new Int16Array(nSlots).fill(-1);
+  const order = shuffle([...Array(tCount).keys()], rng);
+  const fullMemo = new Map();
+  const fullMatchOk = base => {
+    const a = [], b = [];
+    for (let i = 0; i < sideSize; i++) a.push(slotType[base + i]);
+    for (let i = 0; i < sideSize; i++) b.push(slotType[base + sideSize + i]);
+    const key = a.join(',') + '|' + b.join(',');
+    let ok = fullMemo.get(key);
+    if (ok === undefined) {
+      ok = evaluateRules(hardRules, [{ a, b }], typeCtx).hard === 0;
+      fullMemo.set(key, ok);
+    }
+    return ok;
+  };
+
+  const domainFor = s => {
+    const dom = [];
+    const rel = related[s];
+    for (const t of order) {
+      if (remaining[t] <= 0) continue;
+      let ok = true;
+      for (const { slot: q, team } of rel) {
+        const qt = slotType[q];
+        if (qt < 0) continue;
+        if (team ? (teamOk && !teamOk(t, qt)) : (pairOk && !pairOk(t, qt))) { ok = false; break; }
+      }
+      if (ok) dom.push(t);
+    }
+    return dom;
+  };
+
+  const solve = assigned => {
+    if (assigned === nSlots) return true;
+    let pick = -1, pickDom = null;
+    for (let s = 0; s < nSlots; s++) {
+      if (slotType[s] >= 0) continue;
+      const dom = domainFor(s);
+      if (!dom.length) return false;
+      if (!pickDom || dom.length < pickDom.length) { pick = s; pickDom = dom; if (dom.length === 1) break; }
+    }
+    const base = Math.floor(pick / perMatch) * perMatch;
+    for (const t of pickDom) {
+      slotType[pick] = t;
+      remaining[t]--;
+      let complete = true;
+      for (let i = 0; i < perMatch; i++) if (slotType[base + i] < 0) { complete = false; break; }
+      if ((!complete || fullMatchOk(base)) && solve(assigned + 1)) return true;
+      remaining[t]++;
+      slotType[pick] = -1;
+    }
+    return false;
+  };
+  if (!solve(0)) return null;
+
+  const cursor = new Array(tCount).fill(0);
+  const playing = [];
+  for (let s = 0; s < nSlots; s++) playing.push(types[slotType[s]].ids[cursor[slotType[s]]++]);
+  const used = new Set(playing);
+  return [...playing, ...activeIds.filter(id => !used.has(id))];
 }
 
 export function generateRound(state, rng = Math.random, compiled = compileRules(state)) {
   const rounds = state.rounds || [];
   const ctx = buildContext(state, rounds, compiled);
   if (!ctx) return null;
-  const { sideSize, activeIds, evaluate } = ctx;
+  const { sideSize, activeIds, evaluate, getAttr, rules } = ctx;
+  const hardRules = rules.filter(r => r.hard);
   const neighbors = neighborsFor(activeIds.length);
   const perMatch = sideSize * 2;
   const maxK = Math.floor(Math.min(state.courts ?? 2, Math.floor(activeIds.length / perMatch)));
@@ -92,14 +221,18 @@ export function generateRound(state, rng = Math.random, compiled = compileRules(
 
   for (let k = maxK; k >= 1; k--) {
     const slots = k * perMatch;
+    const seedArr = hardRules.length
+      ? feasibleArrangement({ activeIds, sideSize, k, hardRules, getAttr, rng })
+      : null;
+    if (hardRules.length && !seedArr) continue;
     const score = arr => {
       const res = evaluate(toMatches(arr, k, sideSize));
       return { hard: res.hard, blocks: res.blocks, charged: res.hardCharges };
     };
-    let best = null;
-    let bestCost = null;
+    let best = seedArr ? seedArr.slice() : null;
+    let bestCost = best ? score(best) : null;
     for (let restart = 0; restart < RESTARTS; restart++) {
-      const arr = shuffle(activeIds.slice(), rng);
+      const arr = restart === 0 && seedArr ? seedArr.slice() : shuffle(activeIds.slice(), rng);
       let cost = score(arr);
       const keep = () => {
         if (cost.hard === 0 && (!bestCost || compareCosts(cost, bestCost) < 0)) {
@@ -109,25 +242,46 @@ export function generateRound(state, rng = Math.random, compiled = compileRules(
       };
       keep();
       for (let step = 0; step < STEPS; step++) {
-        let bi = -1, bj = -1, bc = cost;
-        // Bias swaps toward players charged with hard violations so feasibility is found faster.
+        let bestMove = null, bc = cost;
+        // Bias moves toward players charged with hard violations so a kicked state recovers feasibility faster.
         let hot = null;
         if (cost.hard > 0 && cost.charged.size) {
           hot = [...cost.charged.keys()].map(id => arr.indexOf(id)).filter(i => i >= 0);
           if (!hot.length) hot = null;
         }
+        const teams = k * 2;
+        const hotTeams = hot ? [...new Set(hot.map(p => Math.floor(p / 2)))] : null;
+        const apply = move => { for (const [x, y] of move) swap(arr, x, y); };
         for (let n = 0; n < neighbors; n++) {
-          // Only swaps touching a playing slot change the round; bench-bench swaps are no-ops.
-          const i = hot ? hot[Math.floor(rng() * hot.length)] : Math.floor(rng() * slots);
-          const j = Math.floor(rng() * arr.length);
-          if (i === j) continue;
-          swap(arr, i, j);
+          let move;
+          // Whole-team swaps cross barriers single swaps cannot (e.g. club-vs-club match fix).
+          if (sideSize === 2 && rng() < 0.35) {
+            const ta = hotTeams ? hotTeams[Math.floor(rng() * hotTeams.length)] : Math.floor(rng() * teams);
+            const bench = arr.length - slots;
+            if (bench >= 2 && rng() < 0.5) {
+              const b1 = slots + Math.floor(rng() * bench);
+              const b2 = slots + Math.floor(rng() * bench);
+              if (b1 === b2) continue;
+              move = [[ta * 2, b1], [ta * 2 + 1, b2]];
+            } else if (teams > 1) {
+              const other = Math.floor(rng() * (teams - 1));
+              const tb = other >= ta ? other + 1 : other;
+              move = [[ta * 2, tb * 2], [ta * 2 + 1, tb * 2 + 1]];
+            } else continue;
+          } else {
+            // Only swaps touching a playing slot change the round; bench-bench swaps are no-ops.
+            const i = hot ? hot[Math.floor(rng() * hot.length)] : Math.floor(rng() * slots);
+            const j = Math.floor(rng() * arr.length);
+            if (i === j) continue;
+            move = [[i, j]];
+          }
+          apply(move);
           const c = score(arr);
-          swap(arr, i, j);
-          if (compareCosts(c, bc) < 0) { bi = i; bj = j; bc = c; }
+          apply(move);
+          if (compareCosts(c, bc) < 0) { bestMove = move; bc = c; }
         }
-        if (bi >= 0) {
-          swap(arr, bi, bj);
+        if (bestMove) {
+          apply(bestMove);
           cost = bc;
         } else {
           // Kick: accept a random swap to leave a local minimum.

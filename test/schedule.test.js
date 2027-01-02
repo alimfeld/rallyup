@@ -233,3 +233,25 @@ test('tight hard rules still fill a smaller court count', () => {
   }
   assert.deepEqual(generateRound(state, seeded(9)), round);
 });
+
+test('tight club hard rules keep the full court count every round', () => {
+  const ps = [];
+  for (const [club, n] of [['a', 8], ['b', 4]]) {
+    for (let i = 0; i < n; i++) ps.push({ id: `${club}${i}`, name: `${club}${i}`, keys: { club }, paused: false });
+  }
+  const base = {
+    mode: 'doubles', courts: 2, players: ps, rounds: [],
+    rulesText: 'team!: same club\nmatch!: different club\nfair: time\nvariety: partner\nvariety: opponent',
+  };
+  for (let seed = 1; seed <= 5; seed++) {
+    const state = { ...base, rounds: [] };
+    const rng = rngFromSeed(seed * 100003 + 7);
+    for (let round = 0; round < 12; round++) {
+      const r = generateRound(state, rng);
+      assert.ok(r, `seed ${seed} round ${round + 1} generated`);
+      assert.equal(r.matches.length, 2, `seed ${seed} round ${round + 1} fills both courts`);
+      assert.deepEqual(roundViolations(r, state, state.rounds).filter(v => v.hard), [], `seed ${seed} round ${round + 1} hard rules`);
+      state.rounds.push(r);
+    }
+  }
+});
