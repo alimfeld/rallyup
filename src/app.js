@@ -284,7 +284,7 @@ function SetupScreen() {
       </div>
     </section>
     <section class="setup-section">
-      <h2 class="section-title">${mode.entriesTitle} <span class="section-count">${activeCount} active${pausedCount ? ` · ${pausedCount} paused` : ''}</span></h2>
+      <h2 class="section-title">${mode.entriesTitle} <span class="section-count">${pausedCount ? `${activeCount}/${state.players.length}` : activeCount} active</span></h2>
       <form class="add-row" id="add-player" autocomplete="off" onSubmit=${e => { e.preventDefault(); submit(); }}>
         <input id="player-input" ref=${playerInputEl} value=${playerInput}
           placeholder=${mode.placeholder} aria-label=${editingId ? 'Edit ' + unit(state) : mode.entryLabel}
